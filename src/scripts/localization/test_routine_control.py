@@ -12,6 +12,7 @@ from unittest import mock
 
 from localization import test_fusion as fusion_helpers
 from localization.test_fusion import quaternion, twist
+from localization.fusion import rotate
 from localization.test_ros_node import Pose, Stamp
 
 
@@ -25,7 +26,8 @@ class RoutineControlTest(unittest.TestCase):
         self.ros.Timer = mock.Mock()
         self.ros.Duration = lambda seconds: seconds
         self.ros.is_shutdown = lambda: False
-        sys.modules['pidrone_pkg.msg'].Battery = sys.modules['pidrone_pkg.msg'].PeerState = NS
+        msgs = sys.modules['pidrone_pkg.msg']
+        msgs.Battery = msgs.PeerState = msgs.AnchorLayout = NS
         sys.modules['geometry_msgs.msg'].Pose = lambda: Pose().pose.pose
         sys.modules['geometry_msgs.msg'].Twist = twist
         sys.modules['std_msgs.msg'].Bool = lambda value: NS(data=value)
@@ -625,6 +627,52 @@ class RoutineControlTest(unittest.TestCase):
             drone.move_to(1, 2.2, 'other')
         with self.assertRaisesRegex(RuntimeError, 'room changed'):
             drone.move_to(1, 3, 'map', check=mock.Mock(side_effect=RuntimeError('room changed')))
+        final = self.fusion.messages['/pidrone/desired/twist'][-1]
+        self.assertEqual((final.linear.x, final.linear.y), (0, 0))
+
+    def test_timed_move_follows_eased_path_then_locks_or_fails_off_target(self):
+        drone = self.drone
+        drone.mode, drone.height, drone.voltage = 'FLYING', .5, 16.
+        drone._anchors_received(NS(header=NS(frame_id='map'), anchor_ids=['1', '2', '3', '4'],
+                                   positions=[NS(x=x, y=y) for x, y in ((0, 0), (4, 0), (4, 6), (0, 6))]))
+        drone.check_in_room([(1.4, 2)])
+        with self.assertRaisesRegex(ValueError, 'outside the anchor outline'):
+            drone.check_in_room([(4.5, 2)])
+        poses = [(copy.deepcopy(drone.fused_pose), drone._fused_received),
+                 (copy.deepcopy(drone.local_pose), drone._local_received)]
+        speeds, moving = [], [True]
+
+        def tick(seconds):
+            command = (self.fusion.messages.get('/pidrone/desired/twist') or [twist()])[-1]
+            speeds.append(math.hypot(command.linear.x, command.linear.y))
+            vx, vy = rotate((command.linear.x, command.linear.y), math.pi / 2) if moving[0] else (0, 0)
+            self.fusion.now += seconds
+            self.fusion.ros_now += seconds
+            drone.battery_at = drone.mode_at = drone.height_at = self.fusion.now
+            for pose, receive in poses:
+                pose.pose.pose.position.x += vx * seconds
+                pose.pose.pose.position.y += vy * seconds
+                pose.header.stamp = Stamp(self.fusion.ros_now)
+                receive(pose)
+
+        for pose, receive in poses:
+            q = pose.pose.pose.orientation
+            q.x, q.y, q.z, q.w = quaternion(yaw=math.pi / 2)  # body commands rotate into the room
+        tick(0)
+        self.ros.sleep = tick
+        check, start = mock.Mock(), self.fusion.now
+        drone.move_to_at(1.4, 2, start, start + 8, start + 11, check)
+        p = drone.fused_pose.pose.pose.position
+        self.assertLess(math.hypot(p.x - 1.4, p.y - 2), .06)
+        self.assertIsNotNone(drone.xy_anchor)
+        self.assertLess(speeds[1], .01, 'eased start')
+        self.assertGreater(max(speeds), .06, 'peak above the 0.05 m/s average')
+        self.assertLessEqual(max(speeds), .1 + 1e-9)
+        self.assertTrue(check.called)
+        moving[0], start = False, self.fusion.now
+        with self.assertRaisesRegex(RuntimeError, 'Move did not end within 0.06 m'):
+            drone.move_to_at(1.8, 2, start, start + 8, start + 11, check)
+        self.assertIsNone(drone.xy_anchor)
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
         self.assertEqual((final.linear.x, final.linear.y), (0, 0))
 

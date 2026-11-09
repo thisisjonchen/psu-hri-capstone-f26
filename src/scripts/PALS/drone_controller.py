@@ -8,11 +8,11 @@ import rospy
 import tf
 from geometry_msgs.msg import Pose, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry
-from pidrone_pkg.msg import Battery, Mode, PeerState
+from pidrone_pkg.msg import AnchorLayout, Battery, Mode, PeerState
 from sensor_msgs.msg import Range
 from std_msgs.msg import Bool, Empty, Float32
 from altitude_controller import AltitudeController
-from localization.fusion import rotate, target_velocity, XY_PREDICTION_TIMEOUT
+from localization.fusion import inside_outline, rotate, target_velocity, XY_PREDICTION_TIMEOUT
 
 
 class Drone(object):
@@ -32,6 +32,7 @@ class Drone(object):
     TOUCHDOWN_PROGRESS_M = 0.01 # A new lowest height must be this much lower to count as descending
     TOUCHDOWN_STALL_SECONDS = 1.0 # Disarm after this long without descending below the threshold
     PEER_ATTACHED_SECONDS = 1.0 # Peer telemetry this recent means both drones are connected
+    MOVE_TOLERANCE_M = 0.06 # A timed room move must end this close to its target
     YAW_GAIN = 2.0 # RC microseconds of yaw stick per degree of heading error
     YAW_COMMAND_LIMIT = 50.0 # Same stick deflection as the dashboard yaw keys
     YAW_SETTLE_SECONDS = 0.5 # How long heading must stay within tolerance
@@ -67,8 +68,10 @@ class Drone(object):
         self.heartbeat_pub = rospy.Publisher(
             '/pidrone/heartbeat/web_interface', Empty, queue_size=1)
         # The dashboard's peer relay streams the other drone's pose while both are connected.
-        self.peer_at = None
+        self.peer = self.peer_at = None
         rospy.Subscriber('/pidrone/coordination/peer', PeerState, self._peer_received, queue_size=1)
+        self.anchors = None
+        rospy.Subscriber('/pidrone/localization/anchors', AnchorLayout, self._anchors_received, queue_size=1)
         rospy.Subscriber('/pidrone/mode', Mode, self._mode_received)
         rospy.Subscriber('/pidrone/range', Range, self._range_received)
         rospy.Subscriber('/pidrone/localization/fused', PoseWithCovarianceStamped,
@@ -92,7 +95,11 @@ class Drone(object):
                 raise
 
     def _peer_received(self, msg):
-        self.peer_at = time.time()
+        self.peer, self.peer_at = msg, time.time()
+
+    def _anchors_received(self, msg):
+        if len(msg.positions) == 4:  # partial reports do not replace the layout
+            self.anchors = msg
 
     def _mode_received(self, msg):
         self.mode = msg.mode
@@ -124,6 +131,30 @@ class Drone(object):
                 q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w < 1e-12):
             raise RuntimeError('Fused position is invalid')
         return msg
+
+    def room_xy(self):
+        p = self._hold_pose().pose.pose.position
+        return p.x, p.y
+
+    def peer_xy(self):
+        """The other drone's room position from the peer relay."""
+        frame = self._hold_pose().header.frame_id
+        if self.peer is None or time.time() - self.peer_at > self.PEER_ATTACHED_SECONDS:
+            raise RuntimeError('Peer position is missing/stale')
+        if self.peer.header.frame_id != frame:
+            raise RuntimeError('Peer position is in a different frame')
+        p = self.peer.pose.pose.position
+        return p.x, p.y
+
+    def check_in_room(self, points):
+        """Raise unless every room point lies inside the four-anchor outline."""
+        anchors, frame = self.anchors, self._hold_pose().header.frame_id
+        if anchors is None or anchors.header.frame_id != frame or len(set(anchors.anchor_ids)) != 4:
+            raise RuntimeError('Anchor layout is missing')
+        corners = [(p.x, p.y) for p in anchors.positions]
+        for point in points:
+            if not inside_outline(corners, point):
+                raise ValueError('({:.2f}, {:.2f}) is outside the anchor outline'.format(*point))
 
     def _battery_received(self, msg):
         voltage = msg.vbat
@@ -344,6 +375,50 @@ class Drone(object):
         if settled_since is None or end - settled_since < self.ALTITUDE_SETTLE_SECONDS:
             raise RuntimeError('Takeoff was not settled within 5 cm of {:.2f} m by the plan end'.format(height))
         rospy.loginfo('Timed takeoff settled at %.2f m', self.height)
+
+    def move_to_at(self, x, y, start, arrive, end, check):
+        """Timed room move for paired plans: from start, follow an eased straight path
+        to (x, y) arriving at `arrive`, be within MOVE_TOLERANCE_M for the last
+        ALTITUDE_SETTLE_SECONDS before end, then lock X/Y. check() is called every cycle."""
+        msg = self._hold_pose()
+        frame = msg.header.frame_id
+        x0, y0 = msg.pose.pose.position.x, msg.pose.pose.position.y
+        dx, dy, span = x - x0, y - y0, arrive - start
+        self.unlock_xy()
+        settled_since = None
+        try:
+            while True:
+                check()
+                self._check_flight('movement')
+                msg = self._hold_pose(allow_prediction=True)
+                if msg.header.frame_id != frame:
+                    raise RuntimeError('Position frame changed during movement')
+                p, q = msg.pose.pose.position, msg.pose.pose.orientation
+                now = time.time()
+                u = min(1.0, max(0.0, (now - start) / span)) if span > 0 else 1.0
+                s = (1 - math.cos(math.pi * u)) / 2
+                rate = math.pi / 2 * math.sin(math.pi * u) / span if 0 < u < 1 else 0.0
+                # Path velocity plus a correction toward the path point (room frame).
+                vx = dx * rate + self.xy_hold_gain * (x0 + dx * s - p.x)
+                vy = dy * rate + self.xy_hold_gain * (y0 + dy * s - p.y)
+                yaw = tf.transformations.euler_from_quaternion((q.x, q.y, q.z, q.w))[2]
+                command = Twist()
+                command.linear.x, command.linear.y = rotate((vx, vy), -yaw)
+                self._limit_planar_speed(command, self.xy_speed_limit)
+                self.twist_pub.publish(command)
+                close = math.hypot(x - p.x, y - p.y) <= self.MOVE_TOLERANCE_M
+                settled_since = (settled_since or now) if close else None
+                if now >= end:
+                    break
+                rospy.sleep(min(0.1, end - now))
+            if settled_since is None or end - settled_since < self.ALTITUDE_SETTLE_SECONDS:
+                raise RuntimeError('Move did not end within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
+                    self.MOVE_TOLERANCE_M, x, y, p.x, p.y))
+        except Exception:
+            self.twist_pub.publish(Twist())
+            raise
+        self.lock_xy()
+        rospy.loginfo('Timed move reached %.3f, %.3f (target %.3f, %.3f)', p.x, p.y, x, y)
 
     def takeoff(self, hold_xy=False, continue_after=None, height=None):
         """Solo takeoff, refused while the other drone is connected; optionally

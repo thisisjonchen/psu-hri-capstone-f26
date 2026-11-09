@@ -45,7 +45,7 @@ rebuild this from scratch.
 | Takeoff end | A shared end time = arm (1 s) + climb from the leader's ground height + 3 s settle pad, computed by the leader and sent in the plan. Must be within ±5 cm for the last 1 s. |
 | Takeoff X/Y | `lock_xy()` on the existing EKF odometry (rate-limited EKF position). Requires the EKF local and room estimates to be fresh before acceptance. |
 | Code layout | Layers and conventions are in `src/scripts/PALS/README.md`: flight behaviour and its timing in `Drone`, the protocol in `coordination.py`, thin blocks in `actions.py`. |
-| Formation (agreed, not built) | Move targets `(X ± D/2, Y)`, D = `nominal_separation_m` from `src/params/payload_geometry.yaml` (1.0 m). The follower couples Y to the leader and keeps D along X. |
+| Formation | Move targets `(X ± D/2, Y)`, D = `nominal_separation_m` from `src/params/payload_geometry.yaml` (0.762 m). The move is built (`move_to`); follower coupling of Y and D is deferred. |
 
 Owner workflow preference: implement in **small, reviewed steps**, explain each one
 before building it, delete obsolete code instead of leaving it dormant, and keep
@@ -259,8 +259,9 @@ Landing, mode changes and reset still cancel the ramp. One side effect: the dash
 |---|---|---|
 | `src/scripts/PALS/README.md` | architecture and conventions (follow this) | new |
 | `src/scripts/PALS/coordination.py` | handshake protocol and action registry | new |
-| `src/scripts/PALS/actions.py` | paired blocks (`Takeoff`, `Land`) | new |
+| `src/scripts/PALS/actions.py` | paired blocks (`Takeoff`, `MoveTo`, `Land`) | new |
 | `src/scripts/PALS/routines/paired_hover.py` | reference paired routine (both drones, one Run) | new |
+| `src/scripts/PALS/routines/paired_move.py` | takeoff, `move_to`, land | new |
 | `src/scripts/PALS/drone_controller.py` | `takeoff_at`, `_check_ground_start`, `_set_mode(timeout)` | modified |
 | `src/scripts/pid_controller.py` | guard removed; ramp retarget | modified |
 | `src/scripts/localization/state_checks.py` | `fresh`, `finite`, `uncertainty`, timeouts (moved from the deleted guard) | new |
@@ -268,10 +269,10 @@ Landing, mode changes and reset still cancel the ramp. One side effect: the dash
 | `src/CMakeLists.txt` | registers the new messages | modified |
 | `tools/peer_relay.py` | forwards plan and status; imports from `state_checks` | modified |
 | `src/scripts/flight_controller_node.py` | import moved to `state_checks` | modified |
-| `src/params/payload_geometry.yaml` | comments only (D = `nominal_separation_m`) | modified |
+| `src/params/payload_geometry.yaml` | D = `nominal_separation_m` = 0.762 m (2.5 ft) | modified |
 | `src/scripts/PALS/routines/README.md` | Paired routines section | modified |
 | `src/scripts/localization/test_coordination.py` | handshake protocol tests | new |
-| `src/scripts/localization/test_actions.py` | block tests (`Takeoff`, `Land`) | new |
+| `src/scripts/localization/test_actions.py` | block tests (`Takeoff`, `MoveTo`, `Land`) | new |
 | `src/scripts/localization/test_peer_relay.py` | relay parser tests (moved) plus a forwarding test | new |
 | `src/scripts/localization/test_fusion.py` | + ramp retarget test | modified |
 | `src/scripts/localization/test_routine_control.py` | + timed takeoff test | modified |
@@ -320,16 +321,15 @@ checked by reading the code only.
    rates. The `Land` block (`actions.py`) sends `[landing_seconds + 3 s]` and runs
    `drone.land(hold_xy=True, check=check, deadline=end)`. Routines call it as `pair.land()`:
    every registered block is a `Leader` method.
-5. **`move` action to the formation midpoint.**
-   - Params `[mid_x, mid_y, T]`; each drone targets `(mid_x ± D/2, mid_y)`.
-   - The leader's `prepare` picks T from the longer of the two travel distances and the speed limit
-     (the leader limit is about 0.067 m/s). It needs the follower's position, which can come from
-     the relay's `PeerState`.
-   - Each drone follows a time-based reference `p0 + (p1 − p0)·s((t − start)/T)` in the room frame:
-     feedforward velocity plus a proportional correction. It ends held.
-   - **Open decisions:** which drone takes −D/2 (fixed, or by current X order so they never cross),
-     and whether to hold on the smoothed EKF odometry or the raw room pose.
-6. **Follower formation coupling.** With the leader L, follower F and side s = ±1:
+5. **`move_to` action** (done, not flown). `pair.move_to(x, y[, d])`, D default 0.762 m
+   (`nominal_separation_m`). The leader picks sides by X order (peer pose from the relay) and
+   T = its distance / 0.05 m/s + 3 s; each drone follows an eased straight path on the room pose
+   (`Drone.move_to_at`), must be within 6 cm for the last 1 s, then locks X/Y. Each drone rejects
+   paths over 0.06 m/s, targets outside the anchor outline, or a changed X order.
+   Test routine: `paired_move.py`. Build the separation check (item 6) before flying it with props.
+6. **Separation check** in `pid_controller` (agreed, not built): project the peer pose forward;
+   closer than D/3 lands both drones, latched until disarm.
+7. **Follower formation coupling (future).** With the leader L, follower F and side s = ±1:
    ```
    ex = (Fx − Lx) − s·D      # spacing error along X
    ey =  Fy − Ly             # alignment error
@@ -340,7 +340,7 @@ checked by reading the code only.
    as the tolerance. The leader pauses the plan clock if `|ey|` or `|ex|` exceeds a threshold
    (proposed: 5 cm and 10 cm).
    - **Decide with the owner** whether the existing relay pose stream (`PeerState`) carries L.
-7. **Validate the formation error's accuracy before trusting it.**
+8. **Validate the formation error's accuracy before trusting it.**
    - **Static, props off:** place both drones on tape marks exactly D apart on a chalk line and
      record 60 s; the mean is the bias and the spread is the noise. Swap the drones and repeat
      at 2–3 room spots.
@@ -350,7 +350,10 @@ checked by reading the code only.
      example 95% under 2 cm for a 5 cm tolerance).
    - The EKF covariance is optimistic, because UWB noise is correlated (about 1.9 cm per axis
      with a 1 s correlation).
-8. **Payload actions** (pickup and others) on the same registry.
+9. **Payload actions** on the same registry. Payload: a board with two hooks 0.762 m apart and one
+   cord through both hooks to the two drones (`payload_geometry.yaml`). Pickup is deferred. The board
+   is heavier than the altitude integral can absorb (about 7% of a drone), so carrying needs a
+   thrust change first.
 
 ## 11. Constraints worth repeating
 

@@ -10,9 +10,9 @@ roadmap for the leader–follower work: `LEADER_FOLLOWER_HANDOFF.md` at the repo
 |---|---|---|---|
 | 1. Physics | `../altitude_controller.py` | Takeoff ramp (`takeoff_rate`), landing descent rates (`LAND_RATE`, `LAND_FINAL_RATE`, `LAND_SLOW_HEIGHT`), throttle | Knows about routines or pairing |
 | 2. Control node | `../pid_controller.py` | Topics → physics: FLYING starts the ramp, `/pidrone/desired/land` starts the descent, height targets retarget the ramp | Sequences steps |
-| 3. Drone | `drone_controller.py` | One drone's flight behaviour **and how long it takes**: `takeoff`, `takeoff_at`, `land`, `finish`, holds, moves, `takeoff_seconds`, `landing_seconds` | Knows about the peer or plans |
+| 3. Drone | `drone_controller.py` | One drone's flight behaviour **and how long it takes**: `takeoff`, `takeoff_at`, `land`, `finish`, holds, moves, `move_to_at`, `takeoff_seconds`, `landing_seconds` | Knows about the peer or plans |
 | 4. Protocol | `coordination.py` | Handshake: `Leader`, `Follower`, shared start and end, peer watch, hold window; the `Action` contract and registry | Contains blocks or flight control |
-| 5. Blocks | `actions.py` | Paired actions (`Takeoff`, `Land`, …): plan params, validation, shared duration, one `Drone` call each | Re-derives physics or commands topics directly |
+| 5. Blocks | `actions.py` | Paired actions (`Takeoff`, `MoveTo`, `Land`, …): plan params, validation, shared duration, one `Drone` call each | Re-derives physics or commands topics directly |
 | 6. Routines | `routines/*.py` | Order of blocks / `Drone` calls for a mission | Contains control, timing or sensor logic |
 
 Transport: `../../msg/Plan.msg`, `PlanStatus.msg`; the laptop relay `tools/peer_relay.py`

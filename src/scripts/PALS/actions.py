@@ -5,12 +5,22 @@ gives the shared duration, and calls one Drone method. Flight behaviour and
 its timing belong to Drone; pads and limits here are mission policy.
 """
 import math
+import os
 
-from coordination import Action, register
+from coordination import LEADER, Action, identity, register
+
+GEOMETRY = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'params',
+                        'payload_geometry.yaml')
 
 
 def finite(params):
     return all(not math.isnan(v) and not math.isinf(v) for v in params)
+
+
+def nominal_separation():
+    import yaml
+    with open(GEOMETRY) as stream:
+        return float(yaml.safe_load(stream)['nominal_separation_m'])
 
 
 @register
@@ -86,3 +96,74 @@ class Land(Action):
 
     def run(self, drone, start, end, params, check):
         drone.land(hold_xy=True, check=check, deadline=end)
+
+
+@register
+class MoveTo(Action):
+    """Routine params [x, y] or [x, y, d]; plan params [x, y, d, drone1 side, seconds].
+
+    The pair moves to the room midpoint (x, y), d apart along room X: the drone
+    with the lower X takes x - d/2, so they never cross. Both follow eased timed
+    paths arriving SETTLE_PAD_S before the shared end, then hold. The leader sets
+    the time from its own distance; this assumes the drones start in formation.
+    """
+    name = 'move_to'
+    SPEED = 0.05         # leader's average path speed (m/s)
+    MAX_SPEED = 0.06     # fastest average speed a drone accepts for its own path
+    SETTLE_PAD_S = 3.0
+    MIN_SPACING = 0.5
+    MIN_ORDER_M = 0.25   # drones closer than this along X have no clear side order
+    MAX_SECONDS = 300.0
+
+    @staticmethod
+    def _target(params):
+        x, y, d, side = params[:4]
+        if identity() != LEADER:
+            side = -side
+        return x + side * d / 2, y
+
+    def _side(self, drone):
+        own, peer = drone.room_xy()[0], drone.peer_xy()[0]
+        if abs(own - peer) < self.MIN_ORDER_M:
+            raise ValueError('drones are not side by side along X ({:.2f} m apart)'.format(abs(own - peer)))
+        return -1.0 if own < peer else 1.0
+
+    def prepare(self, drone, params):
+        if len(params) not in (2, 3):
+            raise ValueError('move_to takes [x, y] or [x, y, d]')
+        x, y = params[:2]
+        d = params[2] if len(params) == 3 else nominal_separation()
+        side = self._side(drone)
+        tx, ty = self._target([x, y, d, side])
+        ox, oy = drone.room_xy()
+        return [x, y, d, side, math.hypot(tx - ox, ty - oy) / self.SPEED + self.SETTLE_PAD_S]
+
+    def validate(self, drone, params):
+        if len(params) != 5 or not finite(params):
+            raise ValueError('move_to params are [x, y, d, side, seconds]')
+        x, y, d, side, seconds = params
+        if d < self.MIN_SPACING:
+            raise ValueError('move_to spacing must be at least {} m'.format(self.MIN_SPACING))
+        if side not in (-1.0, 1.0):
+            raise ValueError('move_to side must be -1 or 1')
+        if not self.SETTLE_PAD_S <= seconds <= self.MAX_SECONDS:
+            raise ValueError('move_to time must be {:.0f}-{:.0f} s'.format(self.SETTLE_PAD_S, self.MAX_SECONDS))
+        if drone.mode != 'FLYING':
+            raise ValueError('move_to starts in flight')
+        own_side = side if identity() == LEADER else -side
+        if self._side(drone) != own_side:
+            raise ValueError('drone X order does not match the planned sides')
+        drone.check_in_room([(x - d / 2, y), (x + d / 2, y)])
+        tx, ty = self._target(params)
+        ox, oy = drone.room_xy()
+        distance, path = math.hypot(tx - ox, ty - oy), seconds - self.SETTLE_PAD_S
+        if distance > self.MAX_SPEED * path:
+            raise ValueError('move_to needs {:.2f} m in {:.1f} s, over {} m/s'.format(
+                distance, path, self.MAX_SPEED))
+
+    def duration(self, params):
+        return params[4]
+
+    def run(self, drone, start, end, params, check):
+        tx, ty = self._target(params)
+        drone.move_to_at(tx, ty, start, end - self.SETTLE_PAD_S, end, check)

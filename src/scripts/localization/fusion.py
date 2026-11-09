@@ -55,6 +55,16 @@ def vertical_acceleration(acceleration, attitude):
     return -sp * forward + cp * (-sr * right + cr * up)
 
 
+def inside_outline(corners, point):
+    """True if point lies inside (or on) the convex outline of the corner points."""
+    xy = np.asarray(corners, dtype=float)
+    center = xy.mean(axis=0)
+    hull = xy[np.argsort(np.arctan2(xy[:, 1] - center[1], xy[:, 0] - center[0]))]
+    edges = np.roll(hull, -1, axis=0) - hull
+    offsets = np.asarray(point, dtype=float) - hull
+    return not np.any(edges[:, 0] * offsets[:, 1] - edges[:, 1] * offsets[:, 0] < -1e-6)
+
+
 def target_velocity(target, position, angle, gain, limit):
     velocity = rotate(np.asarray(target) - position, -angle) * gain
     speed = np.linalg.norm(velocity)

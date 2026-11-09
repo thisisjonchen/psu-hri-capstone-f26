@@ -16,7 +16,7 @@ from velocity_controller import VelocityController
 from geometry_msgs.msg import Pose, Twist, PoseStamped, PoseWithCovarianceStamped
 from pidrone_pkg.msg import Mode, RC, State, FlightReadiness
 from std_msgs.msg import Empty, Bool, UInt32, Float32
-from localization.fusion import rotate, target_velocity, XY_PREDICTION_TIMEOUT
+from localization.fusion import inside_outline, rotate, target_velocity, XY_PREDICTION_TIMEOUT
 from localization.uwb_locator import monotonic
 from pidrone_pkg.msg import AnchorLayout
 from three_dim_vec import Position, Velocity, Error, RPY
@@ -176,12 +176,8 @@ class PIDController(object):
         xy = np.array([(p.x, p.y) for p in anchors.positions])
         if not np.all(np.isfinite(xy)):
             return
-        center = xy.mean(axis=0)
-        hull = xy[np.argsort(np.arctan2(xy[:, 1] - center[1], xy[:, 0] - center[0]))]
         point = np.array([msg.pose.position.x, msg.pose.position.y])
-        edges = np.roll(hull, -1, axis=0) - hull
-        offsets = point - hull
-        if np.any(edges[:, 0] * offsets[:, 1] - edges[:, 1] * offsets[:, 0] < -1e-6):
+        if not inside_outline(xy, point):
             rospy.logwarn('Ignoring room target outside anchor outline')
             return
         self.room_target = point

@@ -51,6 +51,8 @@ Room frame: `map` (UWB), yaw counterclockwise, 0 = facing +Y, 180 = facing -Y.
 | `land(hold_xy=False, check=None, deadline=None)` | Descend and disarm at ground + 5 cm, or after 1 s stalled below ground + 10 cm. Default timeout: at least 10 s. |
 | `finish(hold_xy=False)` | Land if flying, else disarm; the safe `finally` exit. |
 | `takeoff_seconds(height)` / `landing_seconds()` | Arm + climb time from the ground; descent time from the current height. Used by paired blocks. |
+| `move_to_at(x, y, start, arrive, end, check)` | Timed room move used by the paired `move_to` action (see below). |
+| `room_xy()` / `peer_xy()` / `check_in_room(points)` | Own and peer room position (peer from the relay); raise if a point is outside the four-anchor outline. |
 
 Movement calls block until done and raise `RuntimeError` on timeout, no progress,
 stale sensors, low battery or a mode change; `finally: drone.finish()` then lands.
@@ -105,15 +107,17 @@ Adding a block: follow the architecture, contract and checklist in `../README.md
 |---|---|---|
 | `takeoff` | `[height]` (0.25-1.0 m) | Arm at the start; at +1 s lock X/Y and fly; ramp to the height at `takeoff_rate` (0.10 m/s); be within 5 cm for the last 1 s before the end. The leader sets the action time to arm + climb from its ground height + 3 s. Requires `ready()`, battery >= 15.2 V and fresh EKF local and room estimates. |
 | `land` | none | Descend holding X/Y; disarm at ground + 5 cm, or after 1 s stalled below ground + 10 cm, by the end. The leader sets the action time to its own descent time (`LAND_RATE`, then `LAND_FINAL_RATE` below 0.15 m) + 1 s stall window + 3 s; each drone rejects a plan shorter than its own descent. Requires flight with the X/Y lock. |
+| `move_to` | `[x, y]` or `[x, y, d]` (d ≥ 0.5 m, default `nominal_separation_m` = 0.762 m) | Move to the room midpoint (x, y) with the drones d apart along room X: the drone at lower X takes `x − d/2`, so they never cross. Each follows a straight eased path (`s = (1 − cos πu)/2`, room pose, X/Y unlocked) that arrives 3 s before the end, then must be within 6 cm for the last 1 s and locks X/Y. The leader sets the time to its own distance / 0.05 m/s + 3 s. Each drone rejects the plan if its own path would need over 0.06 m/s, if either target is outside the anchor outline, or if the drones are not at least 0.25 m apart along X in the planned order. Assumes they start in formation (same Y, about d apart). |
 
 ### Paired routines available
 
 | Routine | Leader calls |
 |---|---|
 | `paired_hover.py --fly [--height 0.5] [--seconds 10]` | `pair.takeoff(h, hold_s=N + 5)`, `pair.land(lead_s=N, hold_s=5)`; the drones hold X/Y during the land plan's lead time |
+| `paired_move.py --fly --x X --y Y [--d D] [--height 0.5]` | `pair.takeoff(h)`, `pair.move_to(X, Y[, D])`, `pair.land()` |
 
-Planned blocks for the payload mission (not built): `move_to`, `lower`/`lift`, `sweep`,
-`center_on_payload`.
+Payload blocks (pickup, lift, lower) are not built; see `../../../params/payload_geometry.yaml`
+for the two-hook board and cord.
 
 ## Troubleshooting a routine that won't start or stops early
 
@@ -131,6 +135,8 @@ Read the routine's terminal output (and the PID/FC windows for refusals). Common
 | `Plan N rejected: …` (other) | The follower failed the block's `validate` (not held, battery, stale EKF, plan shorter than its own descent); the reason text says which. |
 | `Plan N cancelled: no acceptance 0.5 s before start` | The follower's acceptance arrived late; increase `lead_s` or check the relay. |
 | `No new plan started within the hold` | The leader did something other than propose the next block before `end + hold_s`. |
+| `move_to needs X m in Y s` / `X order does not match` / `not side by side` / `outside the anchor outline` | The drones are out of formation or the midpoint is too close to a wall; reposition, or choose a midpoint with both `x ± d/2` inside the anchors. `Peer position is missing/stale` means the relay is not streaming poses. |
+| `Move did not end within 0.06 m …` | A drone did not reach its target by the plan end (logged position vs. target); both land. |
 | `Takeoff was not settled …` / `Landing was not confirmed` | The block's physical timing did not fit the plan; the drone lands itself. Compare the logged heights with `takeoff_seconds` / `landing_seconds`. |
 | FC `Refusing ARMED: preflight_unavailable` / `local_estimate_unavailable` | The PID's preflight readiness (`/pidrone/coordination/preflight`) is missing or the EKF local estimate is not ready. |
 
