@@ -1,11 +1,13 @@
 #!/usr/bin/env python
 
+import logging
 import math
 import time
 
 import rosnode
 import rospy
 import tf
+from rosgraph.roslogging import RosStreamHandler
 from geometry_msgs.msg import Pose, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry
 from pidrone_pkg.msg import AnchorLayout, Battery, Mode, PeerState
@@ -13,6 +15,15 @@ from sensor_msgs.msg import Range
 from std_msgs.msg import Bool, Empty, Float32
 from altitude_controller import AltitudeController
 from localization.fusion import inside_outline, rotate, target_velocity, XY_PREDICTION_TIMEOUT
+
+
+class _RoutineConsoleFilter(logging.Filter):
+    def filter(self, record):
+        return not (record.name == 'rosout' and record.levelno == logging.WARNING and
+                    record.getMessage() ==
+                    'Inbound TCP/IP connection failed: connection from sender terminated '
+                    'before handshake header received. 0 bytes were received. '
+                    'Please check sender for additional details.')
 
 
 class Drone(object):
@@ -38,6 +49,11 @@ class Drone(object):
     YAW_SETTLE_SECONDS = 0.5 # How long heading must stay within tolerance
 
     def __init__(self):
+        # Routines initialize rospy first. Quiet this exact console warning while
+        # retaining it in the node's log file and on /rosout for diagnosis.
+        for handler in logging.getLogger('rosout').handlers:
+            if isinstance(handler, RosStreamHandler):
+                handler.addFilter(_RoutineConsoleFilter())
         self.estimate_timeout = float(rospy.get_param('/pidrone/altitude/measurement_timeout', 0.5))
         self.takeoff_height = float(rospy.get_param('/pidrone/altitude/takeoff_height', 0.25))
         self.takeoff_rate = float(dict(rospy.get_param('/pidrone/altitude/controller', {})).get('takeoff_rate', 0.10))

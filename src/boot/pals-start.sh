@@ -54,21 +54,39 @@ wait_for_localization() {
 from __future__ import print_function
 import sys
 import threading
+import math
+import time
 import rospy
 from diagnostic_msgs.msg import DiagnosticArray
+from sensor_msgs.msg import Range
 from std_msgs.msg import Bool
 rospy.init_node('restart_readiness', anonymous=True)
 ready = threading.Event()
 reason = ['No localization diagnostics received; check the SE window']
+range_stamp = [None]
+def range_received(message):
+    value = message.range
+    if not math.isnan(value) and not math.isinf(value) and message.min_range <= value <= message.max_range:
+        range_stamp[0] = message.header.stamp.to_sec()
+def fresh_range():
+    return range_stamp[0] is not None and 0 <= rospy.get_time() - range_stamp[0] <= .5
 def diagnostic(message):
     for status in message.status:
         if status.name == 'fusion_localization':
             reason[0] = status.message
 rospy.Subscriber('/pidrone/localization/fusion_status', DiagnosticArray, diagnostic)
 rospy.Subscriber('/pidrone/localization/local_ready', Bool,
-                 lambda message: ready.set() if message.data else None)
-if not ready.wait(75):
-    print('Localization is not ready: ' + reason[0])
+                 lambda message: ready.set() if message.data else ready.clear())
+rospy.Subscriber('/pidrone/range', Range, range_received)
+for attempt in range(750):
+    if (ready.is_set() and fresh_range()) or rospy.is_shutdown():
+        break
+    if attempt >= 150 and not fresh_range():
+        break
+    time.sleep(.1)
+if rospy.is_shutdown() or not ready.is_set() or not fresh_range():
+    print(('Localization is not ready: ' + reason[0]) if fresh_range() else
+          'ToF has no fresh valid range; check the TOF terminal. Restart did not complete.')
     sys.exit(1)
 print('EKF initialized facing map +Y at the UWB position.')
 PY
@@ -95,24 +113,6 @@ check_gyro() {
     result=$(python3 "$worker" check 2>&1) || { echo "$result"; return 1; }
 }
 
-stop_session() {
-    docker exec "$container" screen -S "$session" -X quit >/dev/null 2>&1 ||
-        { echo "Could not stop the screen session; nodes were not restarted." >&2; return 1; }
-    # Wait for serial owners as well as the master, in a single container call.
-    docker exec "$container" bash -c '
-        for _ in $(seq 60); do
-            pgrep -f "[r]osmaster|[f]light_controller_node.py|[u]wb_localization_node" >/dev/null
-            status=$?
-            [[ $status == 1 ]] && exit 0
-            [[ $status == 0 ]] || exit 1
-            sleep 0.25
-        done
-        echo "Old ROS or serial processes did not stop; check the onboard processes before retrying." >&2
-        exit 1' || return 1
-    session_running && { echo "Old screen session is still running; nodes were not restarted." >&2; return 1; }
-    return 0
-}
-
 case "${1:-}" in
     status) session_running; exit ;;
     start) ;;
@@ -137,17 +137,9 @@ case "${1:-}" in
         exit
         ;;
     restart)
-        session_running || { echo "Nodes are not started; connect before restarting."; exit 1; }
-        mode=$(drone_mode)
-        if [[ "$mode" != DISARMED ]]; then
-            echo "Refusing to restart: drone mode is ${mode:-unknown}; it must be DISARMED."
-            exit 1
-        fi
-        # Catch a missing or misassigned UWB device before stopping working nodes.
-        resolve_ports || exit 1
-        echo "Rebooting the warm FC, then restarting all nodes and checking gyro readings."
-        warm_reboot || exit 1
-        stop_session || exit 1
+        docker start "$container" >/dev/null || exit 1
+        echo "Stopping all nodes, rebooting the FC, and restarting."
+        result=$(sudo -n python3 "$worker" restart 2>&1) || { echo "$result"; exit 1; }
         ;;
     *) echo "Usage: $0 start|restart|align|warm-reboot|status" >&2; exit 2 ;;
 esac

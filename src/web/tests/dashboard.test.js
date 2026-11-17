@@ -40,7 +40,7 @@ test('branch picker shows both revisions and switches both to a shared branch', 
   const snapshot = { drone1: { branch: 'dual-hover', revision: '111', branches: ['dual-hover', 'new', 'only-one'] },
     drone2: { branch: 'dual-hover', revision: '222', branches: ['dual-hover', 'new'] } };
   const app = branchPicker(options => options.method === 'POST' ? { phase: 'build', drones: {
-    drone1: { branch: 'new', revision: '333' }, drone2: { branch: 'new', revision: '333' }
+    drone1: { branch: 'new', revision: '333', restart: true }, drone2: { branch: 'new', revision: '333', restart: true }
   } } : { drones: snapshot }, message => { prompt = message; return confirmed; });
   app.picker.panel.open = true;
   await app.picker.panel.listeners.toggle();
@@ -52,7 +52,7 @@ test('branch picker shows both revisions and switches both to a shared branch', 
   await app.picker.switchSelected();
   assert.equal(app.requests.length, 1, 'cancel must not update or restart anything');
   assert.deepEqual(app.restarts, []);
-  assert.match(prompt, /Switch and restart Drone 1 and Drone 2 to new/);
+  assert.match(prompt, /Switch Drone 1 and Drone 2 to new/);
   assert.match(prompt, /props off.*disarmed.*floor.*facing map \+Y/);
   confirmed = true;
   const change = app.picker.switchSelected();
@@ -64,29 +64,35 @@ test('branch picker shows both revisions and switches both to a shared branch', 
   assert.deepEqual(JSON.parse(app.requests[1].body), { action: 'switch', branch: 'new', drones: ['drone1', 'drone2'] });
   assert.equal(app.requests[1].headers['X-Routine-Request'], '1');
   assert.equal(app.elements.get('drone2-branch').textContent, 'new · 333');
-  assert.match(app.picker.message.textContent, /updated and restarted/);
+  assert.match(app.picker.message.textContent, /updated/);
   assert.deepEqual(app.restarts, [['drone1', 'drone2']]);
   assert.equal(app.runner.busy, false);
 });
 
-test('branch picker switches and clears only the single connected drone', async () => {
+test('branch picker switches and clears one reachable drone before Connect', async () => {
   for (const id of ['drone1', 'drone2']) {
-    let response = { drones: { [id]: { branch: 'old', revision: '111', branches: ['old', 'only-here'] } } };
+    const other = id === 'drone1' ? 'drone2' : 'drone1';
+    let response = { drones: {
+      [id]: { branch: 'old', revision: '111', branches: ['old', 'only-here'] },
+      [other]: { error: 'unreachable' }
+    } };
     let prompt = '';
-    const app = branchPicker(() => response, message => { prompt = message; return true; }, [id]);
+    const app = branchPicker(() => response, message => { prompt = message; return true; }, []);
     await app.picker.load();
-    assert.equal(app.requests[0].url, '/api/branches?drone=' + id);
+    assert.equal(app.requests[0].url, '/api/branches?drone=drone1&drone=drone2');
     assert.deepEqual(app.picker.select.options.map(option => option.value), ['', 'old', 'only-here']);
     assert.equal(app.picker.select.value, 'old');
-    const other = id === 'drone1' ? 'drone2' : 'drone1';
-    assert.equal(app.elements.get(other + '-branch').textContent, 'Not connected');
+    assert.equal(app.elements.get(other + '-branch').textContent, 'unreachable');
     app.picker.select.value = 'only-here';
-    response = { phase: 'build', drones: { [id]: { branch: 'only-here', revision: '222' } } };
+    const restart = id === 'drone2';
+    response = { phase: 'build', drones: { [id]: { branch: 'only-here', revision: '222', restart } } };
     await app.picker.switchSelected();
     assert.deepEqual(JSON.parse(app.requests[1].body), { action: 'switch', branch: 'only-here', drones: [id] });
     assert.match(app.picker.message.textContent, new RegExp('Drone ' + id.slice(-1) + ' updated'));
-    assert.deepEqual(app.restarts, [[id]]);
-    response = { drones: { [id]: { branch: 'only-here', revision: '222', branches: ['only-here'], dirty: true } } };
+    assert.deepEqual(app.restarts, restart ? [[id]] : [], 'only restart nodes that were already running');
+    assert.ok(Object.values(app.drones).every(drone => !drone.connected));
+    response = { drones: { [id]: { branch: 'only-here', revision: '222', branches: ['only-here'], dirty: true },
+      [other]: { error: 'unreachable' } } };
     await app.picker.load();
     response = { phase: 'clear', drones: { [id]: { dirty: false } } };
     await app.picker.clearSelected();
@@ -94,21 +100,29 @@ test('branch picker switches and clears only the single connected drone', async 
     assert.doesNotMatch(prompt, new RegExp('Drone ' + other.slice(-1)));
     assert.deepEqual(JSON.parse(app.requests[3].body), { action: 'clear', drones: [id] });
     assert.equal(app.picker.apply.disabled, false);
-    assert.deepEqual(app.restarts, [[id]], 'clearing local changes does not restart');
+    assert.deepEqual(app.restarts, restart ? [[id]] : [], 'clearing local changes does not restart');
   }
 });
 
-test('branch targets refresh automatically as drones connect and disconnect', async () => {
-  let response = { drones: { drone1: { branch: 'old', revision: '111', branches: ['old'] } } };
+test('branch actions follow SSH availability independently of dashboard connections', async () => {
+  let response = { drones: { drone1: { branch: 'old', revision: '111', branches: ['old'] },
+    drone2: { error: 'unreachable' } } };
   const app = branchPicker(() => response, () => true, []);
-  await app.picker.load();
-  assert.equal(app.requests.length, 0);
-  assert.equal(app.picker.apply.disabled, true);
+  app.picker.panel.open = true;
+  await app.picker.panel.listeners.toggle();
+  assert.equal(app.requests.length, 1);
+  assert.equal(app.requests[0].url, '/api/branches?drone=drone1&drone=drone2');
+  assert.equal(app.elements.get('drone1-branch').textContent, 'old · 111');
+  assert.equal(app.elements.get('drone2-branch').textContent, 'unreachable');
+  assert.equal(app.picker.apply.disabled, false);
   assert.equal(app.picker.clear.disabled, true);
-  assert.match(app.picker.message.textContent, /Connect a drone/);
+  assert.deepEqual(Array.from(app.picker.targets), ['drone1']);
+  assert.equal(app.requests.length, 1, 'viewing branches does not connect, update or restart drones');
+  assert.ok(Object.values(app.drones).every(drone => !drone.connected));
+  assert.deepEqual(app.restarts, []);
   app.drones.drone1.connected = true;
   await app.listeners['drone-connections-changed']();
-  assert.equal(app.requests[0].url, '/api/branches?drone=drone1');
+  assert.equal(app.requests[1].url, '/api/branches?drone=drone1&drone=drone2');
   assert.equal(app.picker.apply.disabled, false);
   response.drones.drone2 = { branch: 'old', revision: '111', branches: ['old'] };
   app.drones.drone2.connected = true;
@@ -117,19 +131,26 @@ test('branch targets refresh automatically as drones connect and disconnect', as
   await app.picker.switchSelected();
   assert.ok(app.requests.every(request => request.method !== 'POST'), 'wait for fresh branches before switching');
   await loading;
-  assert.equal(app.requests[1].url, '/api/branches?drone=drone1&drone=drone2');
+  assert.equal(app.requests[2].url, '/api/branches?drone=drone1&drone=drone2');
   assert.equal(app.picker.apply.disabled, false);
   app.drones.drone1.connected = false;
-  await app.picker.switchSelected();
-  assert.equal(app.requests.length, 2, 'recheck targets at the click before sending');
-  response = { drones: { drone2: { branch: 'old', revision: '111', branches: ['old'] } } };
+  app.picker.render();
+  assert.equal(app.picker.apply.disabled, false, 'a dashboard disconnect does not make SSH unavailable');
+  response = { drones: { drone1: { error: 'unreachable' },
+    drone2: { branch: 'old', revision: '111', branches: ['old'] } } };
   await app.listeners['drone-connections-changed']();
   assert.equal(app.picker.apply.disabled, false);
-  assert.equal(app.requests[2].url, '/api/branches?drone=drone2');
-  assert.equal(app.elements.get('drone1-branch').textContent, 'Not connected');
+  assert.equal(app.requests[3].url, '/api/branches?drone=drone1&drone=drone2');
+  assert.equal(app.elements.get('drone1-branch').textContent, 'unreachable');
   app.drones.drone2.connected = false;
   await app.listeners['drone-connections-changed']();
-  assert.equal(app.requests.length, 3, 'disconnecting the last drone needs no status request');
+  assert.equal(app.requests.length, 5);
+  assert.equal(app.elements.get('drone2-branch').textContent, 'old · 111');
+  assert.equal(app.picker.apply.disabled, false);
+  assert.equal(app.picker.clear.disabled, true);
+  assert.deepEqual(Array.from(app.picker.targets), ['drone2']);
+  response = { drones: { drone1: { error: 'unreachable' }, drone2: { error: 'unreachable' } } };
+  await app.picker.load();
   assert.equal(app.picker.apply.disabled, true);
   assert.equal(app.picker.clear.disabled, true);
   assert.deepEqual(app.picker.select.options.map(option => option.value), ['']);
@@ -138,7 +159,8 @@ test('branch targets refresh automatically as drones connect and disconnect', as
 test('connection changes during a branch load discard the stale response and reload once', async () => {
   let finishLoad;
   const app = branchPicker(() => app.requests.length === 1 ? new Promise(resolve => { finishLoad = resolve; })
-    : { drones: { drone2: { branch: 'current', revision: '222', branches: ['current'] } } }, () => true, ['drone1']);
+    : { drones: { drone1: { error: 'unreachable' },
+      drone2: { branch: 'current', revision: '222', branches: ['current'] } } }, () => true, ['drone1']);
   const loading = app.picker.load();
   app.drones.drone1.connected = false;
   await app.listeners['drone-connections-changed']();
@@ -148,8 +170,8 @@ test('connection changes during a branch load discard the stale response and rel
   finishLoad({ drones: { drone1: { branch: 'stale', revision: '111', branches: ['stale'] } } });
   await loading;
   assert.equal(app.requests.length, 2);
-  assert.equal(app.requests[1].url, '/api/branches?drone=drone2');
-  assert.equal(app.elements.get('drone1-branch').textContent, 'Not connected');
+  assert.equal(app.requests[1].url, '/api/branches?drone=drone1&drone=drone2');
+  assert.equal(app.elements.get('drone1-branch').textContent, 'unreachable');
   assert.equal(app.elements.get('drone2-branch').textContent, 'current · 222');
   assert.deepEqual(app.picker.select.options.map(option => option.value), ['', 'current']);
   assert.equal(app.picker.apply.disabled, false);
@@ -167,12 +189,12 @@ test('connection refresh waits for a switch without changing its confirmed targe
   await app.listeners['drone-connections-changed']();
   assert.equal(app.requests.length, 2, 'do not reload during a switch');
   assert.deepEqual(JSON.parse(app.requests[1].body).drones, ['drone1']);
-  finishSwitch({ phase: 'build', drones: { drone1: { branch: 'new', revision: '222' } } });
+  finishSwitch({ phase: 'build', drones: { drone1: { branch: 'new', revision: '222', restart: true } } });
   await switching;
   assert.deepEqual(app.restarts, [['drone1']]);
   assert.equal(app.requests[2].url, '/api/branches?drone=drone1&drone=drone2');
   assert.equal(app.elements.get('drone2-branch').textContent, 'new · 222');
-  assert.equal(app.picker.message.textContent, 'Drone 1 updated and restarted.');
+  assert.equal(app.picker.message.textContent, 'Drone 1 updated.');
   assert.equal(app.picker.apply.disabled, false);
 });
 
@@ -219,7 +241,7 @@ test('build failures prevent restart and restart failures remain visible', async
   response = snapshot;
   await app.picker.load();
   app.picker.select.value = 'new';
-  response = { phase: 'build', drones: { drone1: { branch: 'new', revision: '222' } } };
+  response = { phase: 'build', drones: { drone1: { branch: 'new', revision: '222', restart: true } } };
   app.runner.restartTargets = async ids => {
     assert.deepEqual(Array.from(ids), ['drone1']);
     app.drones.drone1.connected = false;
@@ -317,6 +339,7 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
     elements.set(id, root);
     elements.set(id + '-camera', element());
     elements.set(id + '-detection', element());
+    for (const name of ['tagOverlay', 'tagOutline']) elements.set(id + '-' + name, element());
   }
   for (const id of ['fullscreen-toggle', 'commandFeedback', 'fleetGrid', 'fleet-xyChart', 'drone1-connectionStatus', 'drone2-connectionStatus', 'drone1-connectionToggle', 'drone2-connectionToggle',
     'room-status', 'room-fit', 'room-zoom-in', 'room-zoom-out', 'map-frame', 'map-placeholder', 'map-legend',
@@ -493,7 +516,7 @@ test('room targets require live fused localization and explicit send, stay isola
   app.fleetMap.sendTarget();
   assert.equal(a.publishers.roomTarget.messages.length, 1);
   assert.equal(a.fusedPose, null);
-  assert.equal(b.field('fusedPosition').textContent, '—');
+  assert.deepEqual(['X', 'Y', 'Z'].map(axis => b.field('fused' + axis).textContent), ['—', '—', '—']);
   app.receive(b, '/pidrone/localization/anchors', anchorsAt(101, [[0,0,2.25],[4,0,2.25],[4,6,2.25],[0,6,2.25]]));
   assert.equal(app.fleetMap.layoutUsable, false);
   assert.equal(b.publishers.cancelRoomTarget.messages.length, 1);
@@ -508,7 +531,7 @@ test('fusion gaps and resets retain display markers without live control data an
   app.receive(a, '/pidrone/localization/fusion_status', { status: [{ level: 1, message: 'UWB innovation rejected' }] });
   assert.equal(a.fusedPose, null);
   assert.equal(a.series.fused0.length, 0);
-  assert.equal(a.field('fusedPosition').textContent, 'X 0.50 · Y 1.00 · Z 0.40 m');
+  assert.deepEqual(['X', 'Y', 'Z'].map(axis => a.field('fused' + axis).textContent), ['0.50 m', '1.00 m', '0.40 m']);
   assert.equal(sharedMarker(app, 'drone1', 'fused0').borderColor, '#0072b2');
   assert.equal(sharedMarker(app, 'drone1', 'fused0').data.length, 2);
   assert.equal(sharedMarker(app, 'drone1', 'fused0').stale, true);
@@ -649,7 +672,7 @@ test('disconnect and reconnect clear only that drone and ignore stale callbacks'
   const oldRos = a.ros;
   const oldRange = a.subscribers.find(topic => topic.name === '/pidrone/range');
   const oldTags = a.subscribers.find(topic => topic.name === '/pidrone/apriltag/detections');
-  oldTags.receive(tags([0], ['PICKUP']));
+  oldTags.receive(tags([0], ['PAYLOAD']));
   a.connect();
   assert.equal(a.ros, oldRos);
   assert.equal(app.timers.size, 2);
@@ -660,7 +683,7 @@ test('disconnect and reconnect clear only that drone and ignore stale callbacks'
   assert.equal(a.field('detection').textContent, 'No tag data');
   app.connect('drone1');
   oldRange.receive({ ...stamp(500), range: 9 });
-  oldTags.receive(tags([0], ['PICKUP']));
+  oldTags.receive(tags([0], ['PAYLOAD']));
   assert.equal(a.field('detection').textContent, 'No tag data');
   oldRos.events.close();
   assert.equal(a.connected, true);
@@ -780,9 +803,19 @@ test('startup retries retain their deadline and cannot restart after timeout or 
 test('terminal lifecycle handles startup failure, detachment and restart reconnection', async () => {
   const app = dashboard();
   const output = [];
+  const badgeTimers = new Map();
+  let badgeNow = 0;
+  function advanceBadges(ms) {
+    badgeNow += ms;
+    for (const [callback, deadline] of badgeTimers) {
+      if (deadline <= badgeNow) { badgeTimers.delete(callback); callback(); }
+    }
+  }
   let statusPolls = 0;
   const context = vm.createContext({
     document: { addEventListener() {} }, drones: app.drones,
+    setTimeout(callback, delay) { badgeTimers.set(callback, badgeNow + delay); return callback; },
+    clearTimeout(callback) { badgeTimers.delete(callback); },
     fetch() { statusPolls++; throw new Error('unexpected status poll'); },
     Date: class extends Date { static now() { return 1000; } },
     location: { hostname: 'localhost', port: '8000' },
@@ -795,18 +828,34 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/routines.js'), 'utf8'), context);
   const Terminal = vm.runInContext('RoutineTerminal', context);
   const pane = Object.create(Terminal.prototype);
-  const result = { textContent: '', hidden: true };
+  const result = { textContent: '', hidden: true, dataset: {} };
   Object.assign(pane, { root: { querySelector() { return result; } },
     id: 'drone1', socket: null, enabled: true, changed() {},
     term: { reset() {}, write(message) { output.push(message); }, cols: 80, rows: 24 }, fit: { fit() {} } });
   app.connectDrone('drone1');
-  pane.report('Failed: Warm reboot incomplete: Incomplete MSP reply.');
+  pane.report('Failed: Warm reboot incomplete: Incomplete MSP reply.', 'error');
+  assert.equal(output.length, 0, 'dashboard notices must not write to the terminal');
   pane.attach(true);
-  pane.socket.onmessage({ data: '\x1b[2J' });
+  pane.socket.onmessage({ data: new TextEncoder().encode('\x1b[2J').buffer });
   assert.equal(result.textContent, 'Failed: Warm reboot incomplete: Incomplete MSP reply.');
+  assert.equal(result.title, result.textContent, 'the badge exposes the full message on hover');
   assert.equal(result.hidden, false);
-  pane.report('Restarting nodes…');
+  assert.equal(result.dataset.state, 'error');
+  advanceBadges(4000);
+  pane.report('Restarting nodes…', 'progress');
   assert.equal(result.textContent, 'Restarting nodes…');
+  assert.equal(result.title, 'Restarting nodes…');
+  assert.equal(result.dataset.state, 'progress');
+  advanceBadges(4000);
+  assert.equal(result.hidden, false, 'the previous message timer must not hide a new message');
+  advanceBadges(3999);
+  assert.equal(result.hidden, false);
+  advanceBadges(1);
+  assert.equal(result.hidden, true, 'the badge disappears eight seconds after the latest message');
+  assert.equal(output.length, 1, 'only drone output reaches the terminal');
+  pane.report('Nodes restarted', 'success');
+  assert.equal(result.dataset.state, 'success');
+  assert.equal(result.hidden, false);
   const stalled = app.drones.drone1.ros;
   const deadline = app.drones.drone1.waitUntil;
   pane.started(true);
@@ -831,7 +880,11 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   assert.ok(app.drones.drone1.ros);
   app.drones.drone1.disconnect();
   app.connectDrone('drone1');
+  pane.socket.onmessage({ data: 'drone1: SSH authentication failed' });
   pane.socket.onclose();
+  assert.equal(result.textContent, 'drone1: SSH authentication failed');
+  assert.equal(result.dataset.state, 'error', 'closing must preserve the specific connection error');
+  assert.equal(output.length, 1, 'connection errors are shown only in the badge');
   assert.equal(app.drones.drone1.ros, null);
   assert.equal(app.drones.drone1.waitUntil, 0);
   assert.equal(app.events.at(-1).type, 'drone-connect-failed');
@@ -845,18 +898,36 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   assert.equal(old.readyState, 3);
   assert.equal(pane.socket.url, 'ws://localhost:8001/terminal/drone1?start=1');
   const count = output.length;
-  old.onmessage({ data: 'stale startup result' });
+  old.onmessage({ data: new TextEncoder().encode('stale startup result').buffer });
   assert.equal(output.length, count);
-  pane.socket.onmessage({ data: 'current terminal' });
-  assert.equal(output.at(-1), 'current terminal');
+  pane.socket.onmessage({ data: new TextEncoder().encode('current terminal').buffer });
+  assert.equal(Buffer.from(output.at(-1)).toString(), 'current terminal');
   Object.assign(pane, { scripts: [], nodes: true, running: false });
   assert.equal(pane.ready, true);
   pane.socket.close();
   assert.equal(pane.ready, false);
   pane.socket.onclose();
+  assert.equal(result.textContent, 'Terminal disconnected; reconnecting…');
+  assert.equal(result.dataset.state, 'progress');
+  assert.equal(Buffer.from(output.at(-1)).toString(), 'current terminal');
   assert.equal(drone.connected, true);
   assert.equal(drone.publishers.mode.messages.length, before);
 
+  await Terminal.prototype.poll.call(pane);
+  assert.equal(pane.socket, null, 'failed SSH status must not trigger another attachment');
+  context.fetch = async url => {
+    statusPolls++;
+    assert.equal(url, '/api/routine?drone=drone1');
+    return { ok: true, json: async () => ({ scripts: [], nodes: true, running: true }) };
+  };
+  await Terminal.prototype.poll.call(pane);
+  assert.equal(pane.socket.url, 'ws://localhost:8001/terminal/drone1',
+    'recovery attaches without pulling code or restarting nodes');
+  assert.equal(pane.running, true, 'reattaching must preserve the running routine');
+  assert.equal(drone.publishers.mode.messages.length, before, 'recovery sends no flight command');
+  const pollsBeforeRestart = statusPolls;
+
+  pane.running = false; // The routine finishes before the separate explicit-restart scenario.
   pane.attach();
   const oldTerminal = pane.socket, oldRos = drone.ros;
   let finishRestart;
@@ -868,7 +939,7 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   const restart = pane.restart();
   await assert.rejects(pane.restart(), /already in progress/);
   await Terminal.prototype.poll.call(pane);
-  assert.equal(statusPolls, 0, 'status polling pauses during restart');
+  assert.equal(statusPolls, pollsBeforeRestart, 'status polling pauses during restart');
   assert.equal(drone.connected, false);
   assert.equal(app.elements.get('drone1-connectionStatus').querySelector('[data-connection-label]').textContent, 'Restarting…');
   oldTerminal.onclose();
@@ -902,7 +973,7 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   assert.equal(app.elements.get('drone1-connectionStatus').title, 'Nodes failed to restart');
 });
 
-test('restart confirms the combined operation and blocks busy drones', async () => {
+test('restart recovers stale routine state but blocks concurrent dashboard actions', async () => {
   let confirmed = false, prompt, restarts = [];
   const context = vm.createContext({ document: { addEventListener() {} },
     window: { confirm(message) { prompt = message; return confirmed; } } });
@@ -921,17 +992,33 @@ test('restart confirms the combined operation and blocks busy drones', async () 
   assert.match(prompt, /props off/);
   assert.match(prompt, /disarmed.*floor.*facing map \+Y/);
   confirmed = true;
-  runner.terminals[0].running = true;
+  runner.busy = true;
   await runner.restart();
   assert.deepEqual(restarts, []);
-  runner.terminals[0].running = false;
+  runner.busy = false;
+  runner.terminals[0].running = true;
+  runner.terminals.forEach(terminal => { terminal.nodes = false; });
+  Object.assign(runner, { select: { value: '', options: [] }, button: {}, restartButton: {} });
+  runner.render();
+  assert.equal(runner.restartButton.disabled, false, 'missing nodes or script lists do not block restart');
   await runner.restart();
   assert.deepEqual(restarts, ['drone1', 'drone2']);
   restarts = [];
   runner.terminals[0].running = true;
   await runner.restartTargets(['drone2']);
   assert.deepEqual(restarts, ['drone2'], 'branch restart must only affect its captured targets');
-  assert.throws(() => runner.restartTargets(['drone1']), /Restart could not start/);
+  await runner.restartTargets(['drone1']);
+  assert.deepEqual(restarts, ['drone2', 'drone1'], 'onboard disarmed check decides whether stale routines can be stopped');
+  assert.throws(() => runner.restartTargets(['missing']), /Restart could not start/);
+  const terminal = runner.terminals[1];
+  terminal.enabled = false;
+  terminal.nodes = false;
+  const requests = [];
+  terminal.post = async (...args) => { requests.push(args); return { output: 'Nodes restarted' }; };
+  await runner.restartTargets(['drone2']);
+  assert.deepEqual(requests.map(([path, body, timeout]) => [path, body.action, timeout]),
+    [['/api/nodes', 'restart', 240000]], 'SSH restart works without connecting the dashboard');
+  assert.equal(terminal.enabled, false);
 });
 
 test('a stalled restart response releases the runner without retrying the command', async () => {
@@ -1265,21 +1352,42 @@ test('ROS tag results stay isolated and include tag zero and multiple tags', () 
   const app = dashboard();
   const a = app.connect('drone1'), b = app.connect('drone2');
   const topic = '/pidrone/apriltag/detections';
-  app.receive(a, topic, tags([0, 2], ['PICKUP', 'BORDER']));
+  const detected = { ...tags([0, 1], ['PAYLOAD', 'DROP_OFF']), ...stamp(100),
+    image_width: 240, image_height: 320,
+    corner_x: [10, 30, 30, 10, 50, 80, 80, 50], corner_y: [20, 20, 40, 40, 60, 60, 90, 90] };
+  app.receive(a, topic, detected);
+  assert.equal(a.field('tagOverlay').visibility, 'visible');
+  assert.equal(a.field('tagOverlay').viewBox, '0 0 240 320');
+  assert.equal(a.field('tagOutline').d, 'M 10 20 L 30 20 L 30 40 L 10 40 Z M 50 60 L 80 60 L 80 90 L 50 90 Z');
+  assert.equal(b.field('tagOverlay').visibility, 'hidden');
   app.receive(b, topic, tags([1], ['DROP_OFF']));
-  assert.equal(a.field('detection').textContent, 'PICKUP · Tag 0, BORDER · Tag 2');
+  assert.equal(a.field('detection').textContent, 'PAYLOAD · Tag 0, DROP_OFF · Tag 1');
   assert.equal(b.field('detection').textContent, 'DROP_OFF · Tag 1');
   app.receive(a, topic, tags([], []));
   assert.equal(a.field('detection').textContent, 'No AprilTag detected');
   assert.equal(a.field('detection').dataset.state, 'none');
+  assert.equal(a.field('tagOverlay').visibility, 'hidden');
   assert.equal(b.field('detection').textContent, 'DROP_OFF · Tag 1');
+  app.receive(a, topic, { ...detected, ...stamp(101) });
+  app.advanceTime(800);
+  app.receive(a, topic, { ...detected, ...stamp(101) });
+  for (const callback of app.maintenanceTimers.values()) callback();
+  assert.equal(a.field('tagOverlay').visibility, 'hidden');
+  app.receive(a, topic, { ...detected, ...stamp(102) });
+  app.receive(a, topic, { ...detected, ...stamp(103), corner_x: [NaN] });
+  assert.equal(a.field('tagOverlay').visibility, 'hidden');
+  app.receive(a, topic, { ...detected, ...stamp(104) });
+  a.field('camera').listeners.error();
+  assert.equal(a.field('tagOverlay').visibility, 'hidden');
+  a.disconnect();
+  assert.equal(a.field('tagOverlay').visibility, 'hidden');
 });
 
 test('camera loss, malformed results, and a silent ROS detector clear stale tags', () => {
   const app = dashboard();
   const a = app.connect('drone1'), b = app.connect('drone2');
   const topic = '/pidrone/apriltag/detections';
-  const detected = tags([0], ['PICKUP']);
+  const detected = tags([0], ['PAYLOAD']);
   for (const message of [tags([], [], false), tags([-1], ['UNKNOWN']), tags([0], []), tags([0], ['']), {}]) {
     app.receive(a, topic, detected);
     app.receive(a, topic, message);
@@ -1556,39 +1664,39 @@ test('tap selection, overlapping targets, and keyboard adjustment work without c
   assert.doesNotMatch(html, /id="target-(drone|x|y|submit)"/);
 });
 
-test('mapped AprilTags follow changed positions across drones and clear on generation change', () => {
+test('mapped AprilTags average positions by ID and clear reports on generation change', () => {
   const app = dashboard();
   const a = app.connect('drone1'), b = app.connect('drone2');
-  const tagMap = (x, count, time = 100) => ({
+  const tagMap = (x, count, time = 100, y = 2) => ({
     header: { stamp: { secs: time, nsecs: 0 }, frame_id: 'map' },
-    tag_ids: [0], zones: ['PICKUP'],
-    positions: [{ x, y: 2, z: 0 }], sample_counts: [count]
+    tag_ids: [0], zones: ['PAYLOAD'],
+    positions: [{ x, y, z: 0 }], sample_counts: [count]
   });
   app.receive(a, '/pidrone/apriltag/map', tagMap(1, 4));
-  app.receive(b, '/pidrone/apriltag/map', tagMap(1.2, 6));
+  app.receive(b, '/pidrone/apriltag/map', tagMap(1.5, 6, 100, 3));
   const tags = app.fleetMap.mappedTags();
   assert.equal(tags.length, 1);
   assert.equal(tags[0].id, 0);
-  assert.equal(tags[0].x, 1.2);
+  assert.deepEqual([tags[0].x, tags[0].y], [1.25, 2.5]);
   assert.equal(app.fleetMap.chart.data.datasets.find(d => d.key === 'apriltags').data.length, 1);
-  // A new location wins even when the other drone has more historical samples.
+  // Each drone contributes one equally weighted estimate, regardless of sample count.
   app.receive(a, '/pidrone/apriltag/map', tagMap(2, 3, 101));
-  assert.equal(app.fleetMap.mappedTags()[0].x, 2);
-  // Updates to a different tag must not refresh the cached location of tag 0.
-  const otherTag = tagMap(1.2, 6, 102);
+  assert.equal(app.fleetMap.mappedTags()[0].x, 1.75);
+  const otherTag = tagMap(1.5, 6, 102, 3);
   otherTag.tag_ids.push(1); otherTag.zones.push('DROP_OFF');
   otherTag.positions.push({ x: 3, y: 2, z: 0 }); otherTag.sample_counts.push(3);
   app.receive(b, '/pidrone/apriltag/map', otherTag);
-  assert.equal(app.fleetMap.mappedTags()[0].x, 2);
-  // Small moves must not be averaged back toward the other drone's old marker.
-  app.receive(a, '/pidrone/apriltag/map', tagMap(1.4, 3, 103));
-  assert.equal(app.fleetMap.mappedTags()[0].x, 1.4);
+  const updated = app.fleetMap.mappedTags();
+  assert.equal(updated.length, 2);
+  assert.equal(updated[0].x, 1.75);
+  assert.equal(updated[1].x, 3);
   app.receive(a, '/pidrone/apriltag/map', tagMap(1, 20, 100));
-  assert.equal(app.fleetMap.mappedTags()[0].x, 1.4);
+  assert.equal(app.fleetMap.mappedTags()[0].x, 1.75);
   app.receive(a, '/pidrone/localization/generation', { data: 0 });
   app.receive(a, '/pidrone/localization/generation', { data: 1 });
   assert.equal(app.fleetMap.tagReports.drone1, undefined);
   assert.equal(app.fleetMap.mappedTags().length, 2); // Drone 2's independent map remains.
+  assert.equal(app.fleetMap.mappedTags()[0].x, 1.5);
   b.disconnect();
   assert.equal(app.fleetMap.mappedTags().length, 0);
 });
