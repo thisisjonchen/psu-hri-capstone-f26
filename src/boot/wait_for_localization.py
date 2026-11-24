@@ -18,7 +18,7 @@ def main():
     rospy.init_node('restart_readiness', anonymous=True)
     range_timeout = float(rospy.get_param('/fusion/sensor_timeout', 0.5))
     ready = [False]
-    reason = ['No localization diagnostics received; check the SE window']
+    reasons = {}
     range_stamp = [None]
 
     def local_ready(message):
@@ -34,10 +34,11 @@ def main():
 
     def diagnostic(message):
         for status in message.status:
-            if status.name == 'fusion_localization':
-                reason[0] = status.message
+            if status.name in ('fusion_localization', 'ekf_localization'):
+                reasons[status.name] = status.message if status.level else ''
 
     rospy.Subscriber('/pidrone/localization/fusion_status', DiagnosticArray, diagnostic)
+    rospy.Subscriber('/pidrone/ekf/status', DiagnosticArray, diagnostic)
     rospy.Subscriber('/pidrone/localization/local_ready', Bool, local_ready)
     rospy.Subscriber('/pidrone/range', Range, range_received)
     started = monotonic()
@@ -52,7 +53,10 @@ def main():
         time.sleep(0.1)
 
     if fresh_range():
-        print('Localization is not ready: ' + reason[0])
+        reason = reasons.get('fusion_localization') or 'No localization diagnostics received; check the SE window'
+        if reason == 'EKF odometry missing or stale':
+            reason = reasons.get('ekf_localization') or reason
+        print('Localization is not ready: ' + reason)
     else:
         print('ToF has no fresh valid range; check the TOF terminal. Restart did not complete.')
     return 1

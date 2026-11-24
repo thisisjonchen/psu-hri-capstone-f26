@@ -586,6 +586,13 @@ source "$1" restart
                     now[0] += seconds
                     subscribers['/pidrone/localization/local_ready'](
                         SimpleNamespace(data=fault != 'localization'))
+                    if fault == 'localization':
+                        subscribers['/pidrone/localization/fusion_status'](SimpleNamespace(status=[
+                            SimpleNamespace(name='fusion_localization', level=1,
+                                            message='EKF odometry missing or stale')]))
+                        subscribers['/pidrone/ekf/status'](SimpleNamespace(status=[
+                            SimpleNamespace(name='ekf_localization', level=1,
+                                            message='Initializing: waiting for enough valid UWB fixes')]))
                     if fault != 'missing':
                         stamp = now[0] - (0.3 if fault == 'stale' else 0)
                         def send_range(value):
@@ -610,7 +617,7 @@ source "$1" restart
                     main = runpy.run_path(str(script))['main']
                     main.__globals__['monotonic'] = lambda: now[0]
                     self.assertEqual(main(), int(fault is not None))
-                expected = ('EKF initialized' if fault is None else 'Localization is not ready'
+                expected = ('EKF initialized' if fault is None else 'waiting for enough valid UWB fixes'
                             if fault == 'localization' else 'ToF has no fresh valid range')
                 self.assertIn(expected, report.call_args.args[0])
 

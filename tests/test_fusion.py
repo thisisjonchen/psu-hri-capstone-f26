@@ -84,11 +84,10 @@ class FusionNodeTest(unittest.TestCase):
         self.node.step()
 
     def refresh(self, yaw=math.pi/2, height=.5, velocity=(0, 0, 0), omega=(0, 0, 0),
-                position=(1, 2), roll=0, pitch=0, ready=True, frame='map'):
+                position=(1, 2), roll=0, pitch=0, ready=True):
         self.node.range_callback(NS(range=height, min_range=.01, max_range=4,
                                    header=NS(stamp=Stamp(self.ros_now))))
         msg = self.ekf_message(yaw, height, velocity, omega, position, roll, pitch)
-        msg.header.frame_id = frame
         self.node.update_ekf(msg)
         self.node.ekf_ready_callback(NS(data=ready))
 
@@ -113,27 +112,26 @@ class FusionNodeTest(unittest.TestCase):
 
     def test_ekf_motion_and_readiness_without_anchors(self):
         self.node = type(self.node)()
-        self.tick(height=.05, frame='odom')
+        self.tick(height=.05)
         self.node.step()
         self.assertTrue(self.messages['pidrone/localization/local_ready'][-1].data)
         self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)
         self.assertEqual(self.messages['pidrone/localization/fused'], [])
-        self.tick(yaw=math.pi/2, velocity=(.1, .2, .03), frame='odom')
-        self.report_anchors()
+        self.tick(yaw=math.pi/2, velocity=(.1, .2, .03))
         self.node.step()
         msg = self.messages['pidrone/state'][-1]
-        self.assertEqual(msg.header.frame_id, 'odom')
-        self.assertEqual(self.messages['pidrone/localization/odometry'][-1].header.frame_id, 'odom')
+        self.assertEqual(msg.header.frame_id, 'map')
+        self.assertEqual(self.messages['pidrone/localization/odometry'][-1].header.frame_id, 'map')
         self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)
         self.assertEqual(self.messages['pidrone/localization/fused'], [])
-        self.assertEqual(self.node.broadcaster.sendTransform.call_args[0][-1], 'odom')
+        self.assertEqual(self.node.broadcaster.sendTransform.call_args[0][-1], 'map')
         self.assertAlmostEqual(msg.twist_with_covariance.twist.linear.x, .1)
         self.assertAlmostEqual(msg.twist_with_covariance.twist.linear.y, .2)
         self.assertAlmostEqual(msg.twist_with_covariance.twist.linear.z, .03)
         self.assertAlmostEqual(msg.pose_with_covariance.pose.position.x, 1, delta=.005)
         self.assertTrue(self.messages['pidrone/localization/local_ready'][-1].data)
         before = msg.pose_with_covariance.pose.position.x
-        self.tick(ready=False, position=(.4, 2), frame='odom')
+        self.tick(ready=False, position=(.4, 2))
         self.node.step()
         self.assertFalse(self.messages['pidrone/localization/local_ready'][-1].data)
         after = self.messages['pidrone/state'][-1].pose_with_covariance.pose.position.x
@@ -199,7 +197,7 @@ class FusionNodeTest(unittest.TestCase):
             msg = self.ekf_message()
             if change == 'stale': msg.header.stamp = Stamp(self.ros_now-1)
             elif change == 'future': msg.header.stamp = Stamp(self.ros_now+.1)
-            elif change == 'frame': msg.header.frame_id = 'ekf_odom'
+            elif change == 'frame': msg.header.frame_id = 'odom'
             elif change == 'body': msg.child_frame_id = 'wrong_body'
             elif change == 'nan': msg.twist.twist.linear.x = float('nan')
             elif change == 'quaternion': msg.pose.pose.orientation.w = 2
@@ -278,7 +276,7 @@ class FusionNodeTest(unittest.TestCase):
             self.assertAlmostEqual(x - before, speed/60.)
             before = x
 
-    def test_ekf_keeps_local_origin_but_withholds_state_when_tof_is_missing(self):
+    def test_ekf_keeps_its_origin_but_withholds_state_when_tof_is_missing(self):
         topics = [call.args[0] for call in self.ros.Subscriber.call_args_list]
         self.assertIn('pidrone/ekf/odometry', topics)
         self.assertNotIn('pidrone/picamera/twist', topics)

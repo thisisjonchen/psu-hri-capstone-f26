@@ -18,7 +18,7 @@ Assuming that the base environment is already set up on the DD24 by following th
    Run the command again to replace an existing dashboard on the same port; restart while disarmed.
 3. Place each drone disarmed on a level floor, stationary and facing the top of the map (+Y).
 4. Click **Connect** in the drone's panel. This sets up SSH if needed, starts its nodes, and opens its terminal. Repeat for the other drone if needed.
-5. Keep it still for at least eight seconds while the EKF initializes; wait for localization readiness. Under **Routines**, select a script, enter its arguments, and click **Run**.
+5. Keep it still while the EKF initializes. It needs at least eight seconds of floor rest and 40 valid UWB fixes in the latest eight-second window. Once localization is ready, select a routine, enter its arguments, and click **Run**.
 6. Read all instructions carefully and be ready to disarm at all times.
 
 Add flight routines to `routines/` to make them available in the dashboard.

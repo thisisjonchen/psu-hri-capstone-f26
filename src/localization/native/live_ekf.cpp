@@ -259,13 +259,14 @@ bool Snapshot::range_ready(double now) const {
 bool Snapshot::ready(double now, const Filter& estimate, std::string& reason) const {
     const double current=now-origin_ns/1.e9;
     if (!fault.empty()) reason=fault;
+    else if (waiting_for_uwb) reason="Initializing: waiting for enough valid UWB fixes";
     else if (!initialized) reason="Initializing: disarmed, still on floor, facing +Y with fresh ToF";
     else if (!reference_valid) reason="Reference lost: restart SE on the floor before flight";
     else if (!range_ready(now)) reason="Waiting: fresh ToF height";
     else if (!(current-estimate.stamp>=0. && current-estimate.stamp<=.15)) reason="Waiting: fresh state estimate";
     else if (current-delay-horizontal_aid>.5 && current>takeoff_deadline) reason="Waiting: camera tracking or confirmed rest on floor";
     else if (!estimate.navigation_variance_valid()) reason="Waiting: position or velocity uncertainty too high";
-    else { reason=room_aligned ? "Ready" : "Ready: local XY only"; return true; }
+    else { reason="Ready"; return true; }
     return false;
 }
 
@@ -345,10 +346,11 @@ void LiveEKF::image(std::int64_t stamp,const std::vector<unsigned char>& encoded
     queue(m);
 }
 void LiveEKF::uwb(std::int64_t stamp,double x,double y,double variance) {
-    if (stamp<=0 || !uwb_reference_valid_ || !fault_.empty() || (origin_ns_ && !room_aligned_)
+    if (stamp<=0 || !uwb_reference_valid_ || !fault_.empty()
         || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(variance) || variance<=0.) return;
     if (!origin_ns_) {
-        if (rest_since_ && stamp>=rest_since_) uwb_initial_.push_back({stamp,x,y,variance});
+        if (rest_since_ && stamp>=rest_since_ && (uwb_initial_.empty() || stamp>uwb_initial_.back().stamp))
+            uwb_initial_.push_back({stamp,x,y,variance});
         return;
     }
     Measurement m;
@@ -419,12 +421,17 @@ void LiveEKF::imu(std::int64_t ns,Imu sample,double received,const Vec& force,co
     if (!origin_ns_) {
         if (!rest_since_) return;
         initial_.push_back({force,rate,range_.value,ns});
-        if ((ns-initial_.front().stamp)/1.e9<profile_.initial_rest_seconds) return;
+        if ((ns-rest_since_)/1.e9<profile_.initial_rest_seconds) return;
+        // Startup can wait indefinitely. Keep both averages in the current rest window.
+        while ((ns-initial_.front().stamp)/1.e9>profile_.initial_rest_seconds) initial_.pop_front();
+        while (!uwb_initial_.empty() && (ns-uwb_initial_.front().stamp)/1.e9>profile_.initial_rest_seconds)
+            uwb_initial_.pop_front();
+        if (uwb_initial_.size()<static_cast<std::size_t>(profile_.initial_uwb_fixes)) return;
         double tag_x=0.,tag_y=0.,tag_variance=0.; int fixes=0;
         for (const auto& f:uwb_initial_) if (f.stamp<=ns) {
             tag_x+=f.x; tag_y+=f.y; tag_variance+=f.variance; ++fixes;
         }
-        const bool have_uwb=fixes>=profile_.initial_uwb_fixes;
+        if (fixes<profile_.initial_uwb_fixes) return;
         Vec mean_force(0.,0.,0.),mean_rate(0.,0.,0.); double distance=0.;
         for (const auto& s:initial_) { mean_force+=s.force; mean_rate+=s.rate; distance+=s.range; }
         const double count=initial_.size(); mean_force/=count; mean_rate/=count; distance/=count;
@@ -437,15 +444,9 @@ void LiveEKF::imu(std::int64_t ns,Imu sample,double received,const Vec& force,co
         const Rotation r=rotation(q);
         const double height=-(r*profile_.range_offset+distance*(r*profile_.range_beam))[2];
         if (!std::isfinite(height) || height<=0.) { fault_="Invalid initial floor geometry"; return; }
-        Vec initial_xy(0.,0.,0.);
-        double xy_variance=0.;
-        if (have_uwb) {
-            initial_xy=Vec(tag_x/fixes,tag_y/fixes,0.)-r*profile_.uwb_offset;
-            xy_variance=tag_variance/fixes;
-        }
-        filter_.initialize(initial_xy[0],initial_xy[1],xy_variance,height,q,
+        const Vec initial_xy=Vec(tag_x/fixes,tag_y/fixes,0.)-r*profile_.uwb_offset;
+        filter_.initialize(initial_xy[0],initial_xy[1],tag_variance/fixes,height,q,
                            mean_force-r.t()*Vec(0.,0.,gravity_m_s2),mean_rate);
-        room_aligned_=have_uwb;
         origin_ns_=ns; ground_range_=distance; initial_.clear(); uwb_initial_.clear(); return;
     }
     const double dt=stamp-last_imu_;
@@ -634,7 +635,9 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
 Snapshot LiveEKF::snapshot() const {
     Snapshot s; s.initialized=origin_ns_!=0; s.origin_ns=origin_ns_; s.filter=filter_; s.delay=profile_.delay;
     s.range_trace=range_trace_;
-    s.reference_valid=reference_valid_; s.room_aligned=room_aligned_; s.fault=fault_;
+    s.reference_valid=reference_valid_; s.fault=fault_;
+    s.waiting_for_uwb=!s.initialized && rest_since_ &&
+        (last_imu_ns_-rest_since_)/1.e9>=profile_.initial_rest_seconds;
     if (last_aid_.count("range")) s.range_aid=last_aid_.at("range");
     for (const char* name:{"camera","zero_velocity"})
         if (last_aid_.count(name)) s.horizontal_aid=std::max(s.horizontal_aid,last_aid_.at(name));

@@ -51,10 +51,8 @@ class RoutineControlTest(unittest.TestCase):
         self.drone.mode = 'ARMED'
         self.drone.mode_at = self.drone.height_at = self.fusion.now
         self.drone._fused_received(copy.deepcopy(self.fusion.messages['pidrone/localization/fused'][-1]))
-        # Hold and relative moves use local odometry; reuse the fused numbers in its frame.
-        local = copy.deepcopy(self.fusion.messages['pidrone/localization/fused'][-1])
-        local.header.frame_id = 'odom'
-        self.drone._local_received(local)
+        local = self.fusion.messages['pidrone/localization/odometry'][-1]
+        self.drone._local_received(copy.deepcopy(local))
 
     def test_console_hides_only_empty_handshake_warning_and_preserves_saved_logs(self):
         console_output, saved_output = io.StringIO(), io.StringIO()
@@ -197,11 +195,11 @@ class RoutineControlTest(unittest.TestCase):
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
         self.assertEqual((final.linear.x, final.linear.y), (0, 0))
 
-    def test_hold_and_relative_moves_work_without_uwb_but_waypoints_require_it(self):
+    def test_hold_uses_odometry_when_room_pose_is_unavailable(self):
         drone = self.drone
-        drone._fused_received(None)  # No UWB anchors at all.
+        drone._fused_received(None)
         drone.lock_xy()
-        self.assertEqual(drone.xy_frame, 'odom')
+        self.assertEqual(drone.xy_frame, 'map')
         pose = copy.deepcopy(drone.local_pose)
         pose.pose.pose.position.x += .2
         drone._local_received(pose)

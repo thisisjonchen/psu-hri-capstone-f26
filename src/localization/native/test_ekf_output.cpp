@@ -174,7 +174,6 @@ TEST(EkfOutput, UwbInitializesAndCorrectsOnlyRoomXYAtFixStamp) {
         if (i==800) EXPECT_FALSE(filter.snapshot().initialized);
     }
     ASSERT_TRUE(filter.snapshot().initialized);
-    EXPECT_TRUE(filter.snapshot().room_aligned);
     const auto initialized=filter.snapshot().filter;
     // With the body facing +Y, its left-mounted tag is 3.8 cm toward map -X.
     EXPECT_NEAR(initialized.position()[0],.438,1.e-9);
@@ -208,35 +207,40 @@ TEST(EkfOutput, XyOnlyCorrectionPreservesUnobservedPublicCovariance) {
     EXPECT_LT(cv::norm(prior(unobserved,unobserved)-posterior(unobserved,unobserved),cv::NORM_INF),1.e-12);
 }
 
-TEST(EkfOutput, StartsLocallyWhenUwbIsMissingAndKeepsItsOrigin) {
+TEST(EkfOutput, WaitsForEnoughRecentUwbFixesAndStartsWhenTheyArrive) {
     pals::LiveEKF filter(startup_profile());
-    const int first_tof_tick=1301, ready_tick=first_tof_tick+800, last_tick=ready_tick+599;
+    const int first_tof_tick=1301, first_late_fix=2500, last_fix=first_late_fix+390;
     for (int i=1;i<first_tof_tick;++i) ground_tick(filter,i,false);
     EXPECT_FALSE(filter.snapshot().initialized);
-    for (int i=first_tof_tick;i<ready_tick;++i) ground_tick(filter,i);
-    EXPECT_FALSE(filter.snapshot().initialized);
-    ground_tick(filter,ready_tick);
-    auto initialized=filter.snapshot();
-    ASSERT_TRUE(initialized.initialized);
-    EXPECT_FALSE(initialized.room_aligned);
-    EXPECT_NEAR(initialized.filter.position()[0],0.,1.e-9);
-    EXPECT_NEAR(initialized.filter.position()[1],0.,1.e-9);
-    EXPECT_NEAR(initialized.filter.position()[2],.05,1.e-9);
-    auto baseline=filter;
-    for (int i=ready_tick+1;i<=last_tick;++i) {
+    for (int i=first_tof_tick;i<last_fix;++i) {
+        const auto ns=1000000000LL+i*10000000LL;
+        // Old fixes and duplicate stamps must not complete a later startup window.
+        if (i%10==0 && i<=1500) filter.uwb(ns,2.,3.,.01);
+        if (i%10==0 && i>=first_late_fix) {
+            filter.uwb(ns,.4,-.2,.01);
+            filter.uwb(ns,2.,3.,.01);
+        }
         ground_tick(filter,i);
-        ground_tick(baseline,i);
-        if (i%10==0) filter.uwb(1000000000LL+i*10000000LL,.05,-.03,.01);
     }
-    const auto result=filter.snapshot(), reference=baseline.snapshot();
-    EXPECT_TRUE(result.fault.empty());
-    EXPECT_FALSE(result.room_aligned);
-    EXPECT_EQ(result.filter.state,reference.filter.state);
-    EXPECT_EQ(result.filter.covariance,reference.filter.covariance);
+    const auto waiting=filter.snapshot();
+    ASSERT_FALSE(waiting.initialized);
+    std::string reason;
+    EXPECT_FALSE(waiting.ready(1.+(last_fix-1)*.01,waiting.filter,reason));
+    EXPECT_EQ(reason,"Initializing: waiting for enough valid UWB fixes");
+    filter.uwb(1000000000LL+last_fix*10000000LL,.4,-.2,.01);
+    ground_tick(filter,last_fix);
+    const auto initialized=filter.snapshot();
+    ASSERT_TRUE(initialized.initialized);
+    EXPECT_NEAR(initialized.filter.position()[0],.4,1.e-9);
+    EXPECT_NEAR(initialized.filter.position()[1],-.2,1.e-9);
+    EXPECT_NEAR(initialized.filter.position()[2],.05,1.e-9);
+
+    const int last_tick=last_fix+599;
+    for (int i=last_fix+1;i<=last_tick;++i) ground_tick(filter,i);
+    const auto result=filter.snapshot();
     const double now=1.+last_tick*.01;
     auto projected=result.filter;
     ASSERT_TRUE(projected.project(stationary_imu(now-result.origin_ns/1.e9,50)));
-    std::string reason;
     EXPECT_TRUE(result.ready(now,projected,reason));
 }
 
