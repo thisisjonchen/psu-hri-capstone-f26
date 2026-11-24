@@ -2,6 +2,7 @@
 """Relay map-frame peer telemetry between drone1 and drone2."""
 import argparse
 import asyncio
+from collections import deque
 from contextlib import AsyncExitStack
 import json
 import math
@@ -27,6 +28,13 @@ FORWARD = {
     '/pidrone/coordination/plan': ('/pidrone/coordination/peer_plan', 'pidrone_pkg/Plan'),
     '/pidrone/coordination/plan_status': ('/pidrone/coordination/peer_plan_status', 'pidrone_pkg/PlanStatus'),
 }
+# Each drone stamps its 10 Hz plan status with its own clock. The smallest receipt delay over a
+# few seconds is about the fastest delivery plus the clock difference, so comparing the two
+# drones' smallest delays gives their clock offset; the laptop's own clock error cancels.
+STATUS_TOPIC = '/pidrone/coordination/plan_status'
+CLOCK_TOPIC = '/pidrone/coordination/clock_offset'
+CLOCK_WINDOW_S = 5.0
+CLOCK_MIN_SAMPLES = 10
 
 
 def stamp(header):
@@ -37,12 +45,14 @@ class Client:
     def __init__(self, socket):
         self.socket, self.latest, self.error = socket, {}, None
         self.peer = None
+        self.delays = deque(maxlen=100)  # (laptop receipt time, receipt time - drone stamp)
 
     async def start(self):
         for key, (topic, kind) in TOPICS.items():
             await self.send({'op': 'subscribe', 'id': key, 'topic': topic, 'type': kind,
                              'queue_length': 1, 'throttle_rate': 100})
         await self.send({'op': 'advertise', 'topic': PEER_TOPIC, 'type': 'pidrone_pkg/PeerState'})
+        await self.send({'op': 'advertise', 'topic': CLOCK_TOPIC, 'type': 'std_msgs/Float64'})
         for topic, (peer_topic, kind) in FORWARD.items():
             await self.send({'op': 'subscribe', 'topic': topic, 'type': kind, 'queue_length': 1})
             await self.send({'op': 'advertise', 'topic': peer_topic, 'type': kind})
@@ -55,9 +65,15 @@ class Client:
         keys = {value[0]: key for key, value in TOPICS.items()}
         try:
             async for packet in self.socket:
+                received = time.time()
                 message = json.loads(packet)
                 if message.get('op') != 'publish':
                     continue
+                if message.get('topic') == STATUS_TOPIC:
+                    try:
+                        self.delays.append((received, received - stamp(message['msg']['header'])))
+                    except (KeyError, TypeError, ValueError):
+                        pass
                 if message.get('topic') in keys:
                     self.update(keys[message['topic']], message['msg'])
                 elif message.get('topic') in FORWARD and self.peer is not None:
@@ -144,6 +160,17 @@ def read_state(snapshot, now, received_now):
             'generation': data['generation']['data'], 'layout': layout}
 
 
+def clock_offsets(delays, now):
+    """Each drone's peer clock minus its own clock (s), or None without enough recent statuses."""
+    fastest = []
+    for samples in delays:
+        recent = [delay for received, delay in samples if 0 <= now - received <= CLOCK_WINDOW_S]
+        if len(recent) < CLOCK_MIN_SAMPLES:
+            return None
+        fastest.append(min(recent))
+    return [fastest[0] - fastest[1], fastest[1] - fastest[0]]
+
+
 def peer_messages(snapshots, now, received_now):
     states = [read_state(snapshot, now, received_now) for snapshot in snapshots]
     if (states[0]['layout'] != states[1]['layout'] or
@@ -185,6 +212,12 @@ async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:90
                 clients[0].peer, clients[1].peer = clients[1], clients[0]
                 deadline = time.monotonic()
                 while not stop.is_set():
+                    # Independent of localization: the handshake needs it on the ground too.
+                    offsets = clock_offsets([c.delays for c in clients], time.time())
+                    if offsets is not None:
+                        await asyncio.wait_for(asyncio.gather(*(
+                            client.send({'op': 'publish', 'topic': CLOCK_TOPIC, 'msg': {'data': offset}})
+                            for client, offset in zip(clients, offsets))), timeout=.1)
                     try:
                         messages = peer_messages([c.snapshot() for c in clients], time.time(), time.monotonic())
                         # Both sends start together; a stalled connection ends this pair.

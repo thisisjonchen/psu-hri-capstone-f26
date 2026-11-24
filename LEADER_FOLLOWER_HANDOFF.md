@@ -174,9 +174,8 @@ class MyAction(Action):
 Keep flight control in `Drone`, and have actions call it.
 
 ### Known caveats in the handshake
-- **Clock sync is assumed.** Start times are wall-clock (`time.time()`) on NTP-synced
-  clocks, and the offset has **not been measured**. Freshness uses local receipt time,
-  so it is immune to offset, but start alignment is not.
+- **Clock offset is checked only at proposal and acceptance**, from the relay's estimate
+  (see `tools/clock/README.md`). Freshness uses local receipt time, so it is immune to offset.
 - **Leader-side hold enforcement is lazy.** If the leader routine does other things
   between plans (for example `drone.hover()` outside the handshake), the follower lands at
   the deadline while the leader keeps flying until its next `run()` fails. Routines

@@ -160,6 +160,7 @@ class PeerRelayLifecycleTest(unittest.TestCase):
         clients = [mock.Mock() for _ in sockets]
         for client in clients:
             client.snapshot.return_value = {}
+            client.delays = []  # no plan statuses, so no clock offset is sent
             client.start = mock.AsyncMock()
             client.send = mock.AsyncMock()
         # First attempt: drone2 is offline. Second: valid pair, then a lost
@@ -204,6 +205,7 @@ class PeerRelayLifecycleTest(unittest.TestCase):
             client.start = mock.AsyncMock()
             client.send = send
             client.snapshot.return_value = {}
+            client.delays = []
         async def wait(_):
             stop.set()
         with mock.patch('websockets.asyncio.client.connect', side_effect=[mock.MagicMock(), mock.MagicMock()]), \

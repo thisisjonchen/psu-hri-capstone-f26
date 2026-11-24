@@ -70,7 +70,8 @@ Select **both** drones and run a `paired_*.py` routine once. Each drone picks it
 from `ROS_MASTER_URI` (`coordination.identity()`): drone1 leads, drone2 follows. The
 dashboard server's peer relay forwards plans and status between them, so both must
 stay connected. The leader proposes each step; both start it at the same wall-clock
-time (clocks must be NTP-synced). `paired_hover.py` is the reference routine:
+time. Clocks must be synchronized (`tools/clock/README.md`): plans are proposed and
+accepted only while the relay's measured offset is within 50 ms. `paired_hover.py` is the reference routine:
 
 ```python
 import actions                         # registers the blocks; required on both drones
@@ -129,9 +130,9 @@ Read the routine's terminal output (and the PID/FC windows for refusals). Common
 | `Cannot identify drone1/drone2 from ROS_MASTER_URI` | A paired routine runs on a host not named `drone1`/`drone2`. |
 | `drone2 cannot run the leader handshake` | `Leader` was created on drone2; branch on `identity()` as in `paired_hover.py`. |
 | `No actions registered` | The routine did not `import actions`. |
-| `Peer routine did not appear within 60 s` | The other drone's routine is not running, or the relay is down (dashboard server stopped, a drone disconnected). |
+| `Peer routine or clock offset did not appear within 60 s` | The other drone's routine is not running, or the relay is down (dashboard server stopped, a drone disconnected). |
 | `Peer plan status is stale` / `missing` | Relay or Wi-Fi dropped status for more than 0.5 s; each drone lands itself. |
-| `Plan N rejected: start is X s away` | Clocks differ by about a second or more; check NTP on both drones. |
+| `Peer clock is X ms off` / `Clock offset to the peer is missing/stale` | Clocks differ by over 50 ms, or the relay has too few plan statuses; check chrony on both drones (`tools/clock/`). |
 | `Plan N rejected: …` (other) | The follower failed the block's `validate` (not held, battery, stale EKF, plan shorter than its own descent); the reason text says which. |
 | `Plan N cancelled: no acceptance 0.5 s before start` | The follower's acceptance arrived late; increase `lead_s` or check the relay. |
 | `No new plan started within the hold` | The leader did something other than propose the next block before `end + hold_s`. |
@@ -149,7 +150,7 @@ peer poses only while both drones have valid, fresh localization on the same anc
 - Yaw drifts after initialization; UWB does not correct heading.
 - `turn_to` direction and yaw gain are not yet flight-verified.
 - No path planning: moves are straight lines toward the target.
-- Paired handshake: start alignment depends on clock sync (not yet measured). Only
+- Paired handshake: the clock offset check is not yet verified on the drones. Only
   `pair.land()` lands together; failure landings are per drone. No separation check
   yet: start the drones about 1 m apart. Not yet flight-tested.
 - The solo refusal relies on the relay: two solo routines launched from terminals with

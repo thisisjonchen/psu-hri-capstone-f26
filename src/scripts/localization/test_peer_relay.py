@@ -60,6 +60,18 @@ class PeerRelayTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing/stale'):
             self.module['peer_messages']([first, self.snapshot()], 100.1, 10.51)
 
+    def test_clock_offset_uses_each_drones_fastest_recent_status(self):
+        offsets = self.module['clock_offsets']
+        # drone2's clock is 30 ms ahead of drone1's; the laptop is 200 ms ahead of drone1.
+        # Fastest deliveries are 10 and 15 ms, so the estimate is off by their 5 ms difference.
+        drone1 = [(100 + i * .1, .010 + .05 * (i % 3) + .2) for i in range(50)]
+        drone2 = [(100 + i * .1, .015 + .04 * (i % 4) + .2 - .030) for i in range(50)]
+        first, second = offsets([drone1, drone2], 105)
+        self.assertAlmostEqual(first, .025)
+        self.assertAlmostEqual(second, -.025)
+        self.assertIsNone(offsets([drone1, drone2[:5]], 105), 'too few statuses')
+        self.assertIsNone(offsets([drone1, drone2], 120), 'statuses older than the window')
+
     def test_handshake_messages_are_forwarded_to_the_other_drone(self):
         plan = {'plan_id': 3, 'action': 'takeoff', 'params': [.5], 'start_time': {'secs': 110, 'nsecs': 0}}
 

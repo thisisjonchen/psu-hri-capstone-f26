@@ -5,6 +5,8 @@ accepts it; both run it from that time for the same duration, then hold for the
 plan's hold_s and land unless the next plan starts first. Handshakes happen only
 while held: DISARMED on the ground, or FLYING with the X/Y lock. Any failure
 raises RuntimeError so the routine's `finally: drone.finish()` lands the drone.
+Start times assume synchronized clocks: plans are proposed and accepted only while
+the laptop relay's measured drone-to-drone clock offset is within CLOCK_OFFSET_LIMIT_S.
 Blocks live in actions.py; routines `import actions` to register them.
 """
 import math
@@ -13,6 +15,7 @@ import time
 
 import rospy
 from pidrone_pkg.msg import Plan, PlanStatus
+from std_msgs.msg import Float64
 try:
     from urllib.parse import urlparse
 except ImportError:
@@ -27,6 +30,7 @@ START_CONFIRM_S = 0.5   # peer must report executing this soon after the start
 PEER_TIMEOUT_S = 0.5    # peer status older than this counts as lost
 PEER_WAIT_S = 60.0      # wait this long for the peer's routine to appear
 OVERRUN_S = 0.5         # an action may finish this late before it fails
+CLOCK_OFFSET_LIMIT_S = 0.05  # largest peer clock offset for proposing or accepting a plan
 STEP_S = 0.05
 LEADER, FOLLOWER = 'drone1', 'drone2'
 FAILED_STATES = ('rejected', 'cancelled', 'failed')
@@ -90,13 +94,28 @@ class Handshake(object):
         self.status = (0, 'idle', '')
         self.peer = None  # (PlanStatus, local receipt time)
         self.deadline = None  # the next plan must start by this time
+        self.clock = None  # (peer clock minus own clock, local receipt time) from the relay
         self.status_pub = rospy.Publisher('/pidrone/coordination/plan_status', PlanStatus, queue_size=1)
         rospy.Subscriber('/pidrone/coordination/peer_plan_status', PlanStatus, self._peer_received, queue_size=1)
+        rospy.Subscriber('/pidrone/coordination/clock_offset', Float64, self._clock_received, queue_size=1)
         self.timer = rospy.Timer(rospy.Duration(0.1), lambda _: self._publish())
 
     def _peer_received(self, msg):
         if msg.drone_id == self.peer_id:
             self.peer = (msg, time.time())
+
+    def _clock_received(self, msg):
+        self.clock = (msg.data, time.time())
+
+    def _check_clock(self):
+        """The fresh peer clock offset (s); raise if missing, stale or over the limit."""
+        if self.clock is None or not 0 <= time.time() - self.clock[1] <= PEER_TIMEOUT_S:
+            raise RuntimeError('Clock offset to the peer is missing/stale')
+        offset = self.clock[0]
+        if not abs(offset) <= CLOCK_OFFSET_LIMIT_S:
+            raise RuntimeError('Peer clock is {:+.0f} ms off (limit {:.0f} ms); check chrony'.format(
+                offset * 1e3, CLOCK_OFFSET_LIMIT_S * 1e3))
+        return offset
 
     def _publish(self):
         msg = PlanStatus()
@@ -131,9 +150,9 @@ class Handshake(object):
 
     def _wait_for_peer(self):
         deadline = time.time() + PEER_WAIT_S
-        while self.peer is None:
+        while self.peer is None or self.clock is None:
             if time.time() > deadline:
-                raise RuntimeError('Peer routine did not appear within {:.0f} s'.format(PEER_WAIT_S))
+                raise RuntimeError('Peer routine or clock offset did not appear within {:.0f} s'.format(PEER_WAIT_S))
             self._hold(STEP_S)
 
     def _check_held(self):
@@ -246,6 +265,7 @@ class Leader(Handshake):
         self._wait_for_peer()
         self._check_idle()
         self._check_held()
+        offset = self._check_clock()
         plan = Plan()
         plan.plan_id = self.status[0] + 1
         plan.action, plan.params, plan.hold_s = name, params, float(hold_s)
@@ -253,7 +273,8 @@ class Leader(Handshake):
         self._check_hold(start)
         plan.start_time = rospy.Time.from_sec(start)
         self._set(plan.plan_id, 'proposed')
-        rospy.loginfo('Proposed plan %d: %s %s at %.3f', plan.plan_id, name, params, start)
+        rospy.loginfo('Proposed plan %d: %s %s at %.3f (peer clock %+.1f ms)',
+                      plan.plan_id, name, params, start, offset * 1e3)
         while True:
             if time.time() > start - COMMIT_MARGIN_S:
                 self._fail(plan.plan_id, 'cancelled', 'no acceptance {:.1f} s before start'.format(COMMIT_MARGIN_S))
@@ -319,8 +340,10 @@ class Follower(Handshake):
             self._check_hold(start)
             action.validate(self.drone, params)
             self._check_held()
+            offset = self._check_clock()
         except (ValueError, RuntimeError) as error:
             self._fail(plan_id, 'rejected', str(error))
         self._set(plan_id, 'accepted')
-        rospy.loginfo('Accepted plan %d: %s %s at %.3f', plan_id, plan.action, params, start)
+        rospy.loginfo('Accepted plan %d: %s %s at %.3f (peer clock %+.1f ms)',
+                      plan_id, plan.action, params, start, offset * 1e3)
         self._execute(plan_id, action, params, start, plan.hold_s)

@@ -20,6 +20,7 @@ class Stamp(object):
 class HandshakeTest(unittest.TestCase):
     def setUp(self):
         self.now, self.ticks = 1000.0, []
+        self.clock_offset = .003  # relay-measured peer clock minus own clock
         self.published, self.callbacks = {}, {}
         rospy = NS(
             Publisher=lambda topic, kind, queue_size: NS(
@@ -29,7 +30,8 @@ class HandshakeTest(unittest.TestCase):
             Time=NS(from_sec=Stamp), loginfo=lambda *a: None, logwarn=lambda *a: None)
         msgs = NS(Plan=lambda: NS(header=NS(stamp=None), plan_id=0, action='', params=[], start_time=None),
                   PlanStatus=lambda: NS(header=NS(stamp=None), drone_id='', plan_id=0, state='', reason=''))
-        with mock.patch.dict(sys.modules, {'rospy': rospy, 'pidrone_pkg': NS(), 'pidrone_pkg.msg': msgs}):
+        with mock.patch.dict(sys.modules, {'rospy': rospy, 'pidrone_pkg': NS(), 'pidrone_pkg.msg': msgs,
+                                           'std_msgs': NS(), 'std_msgs.msg': NS(Float64=object)}):
             self.module = runpy.run_path(SCRIPT)
         self.module['Handshake']._hold.__globals__['time'] = NS(time=lambda: self.now, sleep=self.sleep)
         self.drone = NS(mode='DISARMED', xy_anchor=None, hover=self.sleep,
@@ -63,6 +65,7 @@ class HandshakeTest(unittest.TestCase):
     def peer_says(self, handshake, script):
         """Each tick, publish the peer state that script(now) returns (None: silent)."""
         def tick():
+            handshake._clock_received(NS(data=self.clock_offset))
             state = script(self.now)
             if state is not None:
                 handshake._peer_received(NS(drone_id=handshake.peer_id, plan_id=state[0],
@@ -89,18 +92,21 @@ class HandshakeTest(unittest.TestCase):
         self.assertAlmostEqual(self.now, start + 2)
         self.assertEqual(self.states(leader)[-3:], ['proposed', 'executing', 'done'])
 
-    def test_leader_cancels_on_late_acceptance_or_rejection(self):
-        for reply in ('late', 'rejected'):
+    def test_leader_cancels_on_late_acceptance_rejection_or_clock_offset(self):
+        for reply in ('late', 'rejected', 'clock'):
             with self.subTest(reply=reply):
                 self.setUp()
+                if reply == 'clock':
+                    self.clock_offset = -.06
                 leader = self.handshake('drone1')
                 start = self.now + 3
                 self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
                                (1, 'rejected') if reply == 'rejected' else
                                (1, 'accepted') if now >= start - .4 else (0, 'idle'))
-                with self.assertRaisesRegex(RuntimeError, 'cancelled'):
+                with self.assertRaisesRegex(RuntimeError, '-60 ms off' if reply == 'clock' else 'cancelled'):
                     leader.run('wait', [2], 3, 10)
-                self.assertEqual(self.states(leader)[-1], 'cancelled')
+                self.assertEqual(self.states(leader)[-1], 'failed' if reply == 'clock' else 'cancelled')
+                self.assertEqual(self.proposed(), reply != 'clock')
                 self.assertEqual(self.started, [])
 
     def test_follower_accepts_with_margin_runs_at_start_and_stops_when_leader_finishes(self):
@@ -113,10 +119,12 @@ class HandshakeTest(unittest.TestCase):
         self.assertAlmostEqual(self.started[0], start)
         self.assertEqual(self.states(follower)[:3], ['accepted', 'executing', 'done'])
 
-    def test_follower_rejects_short_notice_unknown_action_or_unheld_drone(self):
-        for case in ('short', 'unknown', 'unlocked'):
+    def test_follower_rejects_short_notice_unknown_action_unheld_drone_or_clock_offset(self):
+        for case in ('short', 'unknown', 'unlocked', 'clock'):
             with self.subTest(case=case):
                 self.setUp()
+                if case == 'clock':
+                    self.clock_offset = .06
                 follower = self.handshake('drone2')
                 self.peer_says(follower, lambda now: (1, 'proposed'))
                 if case == 'unlocked':
