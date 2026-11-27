@@ -321,11 +321,34 @@ class FusionNodeTest(unittest.TestCase):
                 self.assertEqual(controller.step()[:2], [1500, 1500])
 
     def test_layout_change_and_clock_reset_invalidate_xy(self):
+        forwarded = self.messages['pidrone/ekf/uwb']
+        fix = Pose()
+        fix.header.frame_id, fix.header.stamp = 'map', Stamp(self.ros_now)
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 1)
+
+        self.ros_now += .1
+        fix.header.stamp = Stamp(self.ros_now)
+        self.node.uwb_callback(fix)
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 1)
+        self.report_anchors(shift=.015)
+        self.assertEqual(len(forwarded), 2)
+        self.assertEqual(forwarded[-1].header.stamp.to_nsec(), fix.header.stamp.to_nsec())
+
         generation = self.node.generation
         self.ros_now += .1
-        self.report_anchors(shift=.1)
+        fix.header.stamp = Stamp(self.ros_now)
+        self.node.uwb_callback(fix)
+        self.report_anchors(shift=.03)
         self.assertGreater(self.node.generation, generation)
         self.assertTrue(self.node.layout_changed)
+        self.assertEqual(len(forwarded), 2)
+        self.ros_now += .1
+        self.report_anchors()
+        fix.header.stamp = Stamp(self.ros_now)
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 2)
         self.refresh()
         self.node.step()
         self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)

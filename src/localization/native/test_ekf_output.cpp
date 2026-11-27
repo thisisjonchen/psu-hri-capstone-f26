@@ -179,10 +179,13 @@ TEST(EkfOutput, UwbInitializesAndCorrectsOnlyRoomXYAtFixStamp) {
     EXPECT_NEAR(initialized.position()[0],.438,1.e-9);
     EXPECT_NEAR(initialized.position()[1],-.2,1.e-9);
     auto baseline=filter;
+    const std::int64_t fix_stamp=11000000000LL;
     for (int i=901;i<=1040;++i) {
         const auto ns=1000000000LL+i*10000000LL;
         // The fix arrives 50 ms after its stamp and is fused at that stamp.
-        if (i==1005) filter.uwb(ns-50000000LL,.48,-.12,.01);
+        if (i==1005) filter.uwb(fix_stamp,.48,-.12,.01);
+        if (i==1006) filter.uwb(ns-200000000LL,.4,-.2,.01);
+        if (i==1018) filter.uwb(ns,3.,3.,.01);
         const pals::Imu imu{0.,.01,pals::Quaternion(0.,0.,0.,1.),pals::Vec(0.,0.,.098)};
         feed_imu(filter,ns,imu,i*.01);
         feed_imu(baseline,ns,imu,i*.01);
@@ -190,6 +193,9 @@ TEST(EkfOutput, UwbInitializesAndCorrectsOnlyRoomXYAtFixStamp) {
     }
     const auto result=filter.snapshot(), reference=baseline.snapshot();
     EXPECT_TRUE(result.fault.empty());
+    EXPECT_NEAR(result.uwb_aid,(fix_stamp-result.origin_ns)/1.e9,1.e-12);
+    EXPECT_EQ(result.uwb_late,1U);
+    EXPECT_EQ(result.uwb_rejected,1U);
     EXPECT_GT(result.filter.position()[0],reference.filter.position()[0]);
     EXPECT_GT(result.filter.position()[1],reference.filter.position()[1]);
     for (std::size_t i=2;i<result.filter.state.size();++i)
@@ -197,14 +203,26 @@ TEST(EkfOutput, UwbInitializesAndCorrectsOnlyRoomXYAtFixStamp) {
 }
 
 TEST(EkfOutput, XyOnlyCorrectionPreservesUnobservedPublicCovariance) {
-    auto filter=resting(1.,.75);
+    pals::Filter filter;
+    const pals::Quaternion tilt(0.,std::sin(.1),0.,std::cos(.1));
+    filter.initialize(7.,-3.,.01,.75,tilt,pals::Vec(),pals::Vec());
+    ASSERT_TRUE(filter.project(stationary_imu(.1,10)));
+    const auto state=filter.state;
     const cv::Mat prior=filter.public_covariance();
     cv::Mat h=cv::Mat::zeros(2,15,CV_64F);
     h.at<double>(0,0)=h.at<double>(1,1)=1.;
+    const auto lever=-pals::rotation(filter.quaternion())*pals::skew(pals::Vec(0.,.038,0.));
+    for (int i=0;i<2;++i) for (int j=0;j<3;++j) h.at<double>(i,6+j)=lever(i,j);
     ASSERT_TRUE(filter.correct((cv::Mat_<double>(2,1)<<.2,.2),h,cv::Mat::eye(2,2,CV_64F)*.01,9.21,true));
     const cv::Mat posterior=filter.public_covariance();
     const cv::Range unobserved(2,15);
     EXPECT_LT(cv::norm(prior(unobserved,unobserved)-posterior(unobserved,unobserved),cv::NORM_INF),1.e-12);
+    EXPECT_TRUE(std::equal(state.begin()+2,state.end(),filter.state.begin()+2));
+    EXPECT_LT(posterior.at<double>(0,0),prior.at<double>(0,0));
+    EXPECT_LT(posterior.at<double>(1,1),prior.at<double>(1,1));
+    cv::Mat eigenvalues;
+    ASSERT_TRUE(cv::eigen(posterior,eigenvalues));
+    EXPECT_GE(eigenvalues.at<double>(14),-1.e-12);
 }
 
 TEST(EkfOutput, WaitsForEnoughRecentUwbFixesAndStartsWhenTheyArrive) {

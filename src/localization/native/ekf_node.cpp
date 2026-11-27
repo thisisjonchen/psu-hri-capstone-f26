@@ -85,7 +85,7 @@ public:
         image_sub_=node_.subscribe("raspicam_node/image/compressed",10,&Node::image,this,transport);
         camera_sub_=node_.subscribe("raspicam_node/camera_info",1,&Node::camera,this);
         mode_sub_=node_.subscribe("pidrone/mode",10,&Node::mode,this,transport);
-        uwb_sub_=node_.subscribe("pidrone/localization/uwb",10,&Node::uwb,this,transport);
+        uwb_sub_=node_.subscribe("pidrone/ekf/uwb",10,&Node::uwb,this,transport);
         generation_sub_=node_.subscribe("pidrone/localization/generation",1,&Node::generation,this);
         timer_=node_.createWallTimer(ros::WallDuration(.05),&Node::watchdog,this);
         worker_=std::thread(&Node::work,this);
@@ -229,7 +229,11 @@ private:
             };
             add_age("raw_range_age_s",!raw_range_stamp_.isZero(),t-raw_range_stamp_.toSec());
             add_age("accepted_range_age_s",s.range_aid>=0.,t-s.origin_ns/1.e9-s.range_aid);
+            add_age("accepted_uwb_age_s",s.uwb_aid>=0.,t-s.origin_ns/1.e9-s.uwb_aid);
             add_age("ekf_odometry_age_s",last_published_>0,t-last_published_/1.e9);
+            diagnostic_msgs::KeyValue uwb;
+            uwb.key="uwb_late_fixes"; uwb.value=std::to_string(s.uwb_late); status.values.push_back(uwb);
+            uwb.key="uwb_rejected_fixes"; uwb.value=std::to_string(s.uwb_rejected); status.values.push_back(uwb);
             if (s.range_trace.sequence) {
                 diagnostic_msgs::KeyValue field;
                 field.key="last_range_correction";

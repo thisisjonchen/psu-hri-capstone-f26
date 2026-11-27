@@ -259,6 +259,7 @@ bool Snapshot::range_ready(double now) const {
 bool Snapshot::ready(double now, const Filter& estimate, std::string& reason) const {
     const double current=now-origin_ns/1.e9;
     if (!fault.empty()) reason=fault;
+    else if (!initialized && !uwb_reference_valid) reason="UWB room reference lost; restart localization on the floor";
     else if (waiting_for_uwb) reason="Initializing: waiting for enough valid UWB fixes";
     else if (!initialized) reason="Initializing: disarmed, still on floor, facing +Y with fresh ToF";
     else if (!reference_valid) reason="Reference lost: restart SE on the floor before flight";
@@ -355,6 +356,7 @@ void LiveEKF::uwb(std::int64_t stamp,double x,double y,double variance) {
     }
     Measurement m;
     m.stamp=(stamp-origin_ns_)/1.e9;
+    if (m.stamp<=0. || m.stamp<=closed_through_) { ++uwb_late_; return; }
     m.sensor="uwb";
     m.xy=cv::Vec2d(x,y);
     m.value=variance;
@@ -495,8 +497,9 @@ void LiveEKF::drain(double through) {
                 range_trace_.velocity_after=filter_.state[5];
                 range_trace_.bias_up_after=(rotation(filter_.quaternion())*filter_.acceleration_bias())[2];
             }
+            if (m.sensor=="uwb" && !accepted) ++uwb_rejected_;
             check_reference(stamp);
-            if (accepted && (m.sensor=="range" || m.sensor=="camera" || m.sensor=="zero_velocity")) {
+            if (accepted && (m.sensor=="range" || m.sensor=="camera" || m.sensor=="zero_velocity" || m.sensor=="uwb")) {
                 last_aid_[m.sensor]=stamp;
                 if (m.sensor=="camera") takeoff_handoff_=false;
             }
@@ -636,9 +639,12 @@ Snapshot LiveEKF::snapshot() const {
     Snapshot s; s.initialized=origin_ns_!=0; s.origin_ns=origin_ns_; s.filter=filter_; s.delay=profile_.delay;
     s.range_trace=range_trace_;
     s.reference_valid=reference_valid_; s.fault=fault_;
+    s.uwb_reference_valid=uwb_reference_valid_;
+    s.uwb_late=uwb_late_; s.uwb_rejected=uwb_rejected_;
     s.waiting_for_uwb=!s.initialized && rest_since_ &&
         (last_imu_ns_-rest_since_)/1.e9>=profile_.initial_rest_seconds;
     if (last_aid_.count("range")) s.range_aid=last_aid_.at("range");
+    if (last_aid_.count("uwb")) s.uwb_aid=last_aid_.at("uwb");
     for (const char* name:{"camera","zero_velocity"})
         if (last_aid_.count(name)) s.horizontal_aid=std::max(s.horizontal_aid,last_aid_.at(name));
     if (takeoff_handoff_ && last_aid_.count("zero_velocity")) {

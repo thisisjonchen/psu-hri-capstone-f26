@@ -87,9 +87,12 @@ struct Snapshot {
     RangeTrace range_trace;
     std::int64_t origin_ns = 0;
     bool initialized = false, reference_valid = true, waiting_for_uwb = false;
+    bool uwb_reference_valid = true;
     // Aid stamps are relative to origin_ns, in seconds.
     double delay = 0.;
     double range_aid = -1.e100, horizontal_aid = -1.e100;
+    double uwb_aid = -1.e100;
+    std::uint64_t uwb_late = 0, uwb_rejected = 0;
     double takeoff_deadline = -1.e100;
     std::string fault;
     bool range_ready(double now) const;
@@ -151,6 +154,7 @@ private:
     Vec rest_force_, stationary_angle_ = Vec(0., 0., 0.);
     bool was_stationary_ = false, reference_valid_ = true;
     bool uwb_reference_valid_ = true;
+    std::uint64_t uwb_late_ = 0, uwb_rejected_ = 0;
     bool takeoff_handoff_ = false;
     std::map<std::string, double> last_aid_;
     std::string mode_, fault_;

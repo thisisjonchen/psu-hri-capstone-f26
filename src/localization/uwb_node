@@ -45,6 +45,7 @@ class UWBLocalizationNode(object):
         self.next_connect = 0
         self.last_published = None
         self.last_anchor_published = None
+        self.last_anchor_time = None
         self.last_ros_time = None
         self.clock_reset_at = None
         self.xy_pub = rospy.Publisher('pidrone/localization/uwb', PoseWithCovarianceStamped, queue_size=1)
@@ -71,7 +72,7 @@ class UWBLocalizationNode(object):
     def pose_message(self, x, y, stamp):
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = self.frame_id
-        msg.header.stamp = rospy.Time.from_sec(stamp)
+        msg.header.stamp = stamp
         msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
         # Unmeasured axes retain high variance.
         msg.pose.pose.orientation.w = 1.0
@@ -116,8 +117,10 @@ class UWBLocalizationNode(object):
                 anchors.positions.append(Point(x=anchor.x, y=anchor.y, z=anchor.z))
             self.anchor_pub.publish(anchors)
             self.last_anchor_published = anchor_stamp
+            self.last_anchor_time = anchors.header.stamp
         if fix is not None and anchor_stamp != self.last_published:
-            self.xy_pub.publish(self.pose_message(fix.x, fix.y, anchor_time))
+            # The same range report may become solvable on a later step.
+            self.xy_pub.publish(self.pose_message(fix.x, fix.y, self.last_anchor_time))
             self.last_published = anchor_stamp
         status = DiagnosticStatus()
         status.name = rospy.get_name().lstrip('/')

@@ -18,6 +18,9 @@ class Stamp(object):
     def to_sec(self):
         return self.seconds
 
+    def to_nsec(self):
+        return round(self.seconds * 1e9)
+
 
 class Pose(object):
     def __init__(self):
@@ -244,6 +247,18 @@ class NodeTest(unittest.TestCase):
         self.assertEqual(len(reports), 2)
         self.node.step()
         self.assertEqual(len(reports), 2)
+
+    def test_fix_solved_on_later_step_keeps_original_anchor_stamp(self):
+        self.node.locator.anchor_sample = AnchorSample(anchor_ranges(), self.now)
+        self.node.step()
+        report = self.messages['pidrone/localization/anchors'][-1]
+        self.assertEqual(self.poses, [])
+        self.now, self.ros_now = 10.05, 100.050001
+        self.node.combiner.update_range(.5, .05, 4., self.ros_now, self.now)
+        self.node.combiner.update_attitude((0, 0, 0, 1), self.ros_now, self.now)
+        self.node.step()
+        self.assertEqual(len(self.messages['pidrone/localization/anchors']), 1)
+        self.assertEqual(self.poses[-1].header.stamp.to_nsec(), report.header.stamp.to_nsec())
 
 
 if __name__ == '__main__':

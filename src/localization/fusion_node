@@ -6,6 +6,7 @@ unchanged, and ToF freshness remains part of controller readiness.
 """
 import math
 import threading
+from collections import OrderedDict
 from copy import copy, deepcopy
 
 import numpy as np
@@ -56,6 +57,7 @@ class FusionLocalizationNode(object):
         self.layout = None
         self.layout_stamp = None
         self.layout_changed = False
+        self.pending_uwb = OrderedDict()
         self.generation = 0
         self.last_time = None
         self.last_status_at = None
@@ -69,10 +71,15 @@ class FusionLocalizationNode(object):
         self.local_pub = rospy.Publisher('pidrone/localization/local_ready', Bool, queue_size=1)
         self.ready_pub = rospy.Publisher('pidrone/localization/ready', Bool, queue_size=1)
         self.generation_pub = rospy.Publisher('pidrone/localization/generation', UInt32, queue_size=1, latch=True)
+        self.uwb_pub = rospy.Publisher('pidrone/ekf/uwb', PoseWithCovarianceStamped, queue_size=10,
+                                       tcp_nodelay=True)
         self.broadcaster = tf.TransformBroadcaster()
         self.subscribers = [
             rospy.Subscriber('pidrone/range', Range, self.range_callback, queue_size=1),
-            rospy.Subscriber('pidrone/localization/anchors', AnchorLayout, self.anchors_callback, queue_size=1),
+            rospy.Subscriber('pidrone/localization/anchors', AnchorLayout, self.anchors_callback,
+                             queue_size=10, tcp_nodelay=True),
+            rospy.Subscriber('pidrone/localization/uwb', PoseWithCovarianceStamped, self.uwb_callback,
+                             queue_size=10, tcp_nodelay=True),
             rospy.Subscriber('pidrone/ekf/odometry', Odometry, self.ekf_callback, queue_size=1,
                              tcp_nodelay=True),
             rospy.Subscriber('pidrone/ekf/local_ready', Bool, self.ekf_ready_callback, queue_size=1)]
@@ -115,9 +122,11 @@ class FusionLocalizationNode(object):
 
     def anchors_callback(self, msg):
         with self.lock:
-            stamp = msg.header.stamp.to_sec()
-            if (msg.header.frame_id != self.frame or not self.fresh(stamp, rospy.get_time())
-                    or (self.layout_stamp is not None and stamp <= self.layout_stamp)):
+            stamp = msg.header.stamp
+            key = stamp.to_nsec()
+            if (self.layout_changed or self.ekf_reference_lost or msg.header.frame_id != self.frame
+                    or not self.fresh(stamp.to_sec(), rospy.get_time())
+                    or (self.layout_stamp is not None and key <= self.layout_stamp)):
                 return
             positions = [(p.x, p.y, p.z) for p in msg.positions]
             if anchor_outline(msg.anchor_ids, positions) is None:
@@ -127,11 +136,36 @@ class FusionLocalizationNode(object):
                     [a[0] for a in layout] != [a[0] for a in self.layout]
                     or not np.allclose([a[1] for a in layout], [a[1] for a in self.layout],
                                        atol=self.layout_tolerance, rtol=0)):
-                # The EKF started in the old layout's frame.
+                # Keep the original room reference through UWB dropouts and restarts.
                 self.layout_changed = True
                 self.generation += 1
-            self.layout = layout
-            self.layout_stamp = stamp
+                self.pending_uwb.clear()
+                return
+            if self.layout is None:
+                self.layout = layout
+            self.layout_stamp = key
+            self.match_uwb(key)
+
+    def uwb_callback(self, msg):
+        with self.lock:
+            stamp = msg.header.stamp
+            if (self.layout_changed or self.ekf_reference_lost or msg.header.frame_id != self.frame
+                    or not self.fresh(stamp.to_sec(), rospy.get_time())):
+                return
+            self.match_uwb(stamp.to_nsec(), msg)
+
+    def match_uwb(self, stamp_ns, fix=None):
+        # A pose and its anchor report share the original serial receipt stamp.
+        # Their ROS subscriptions can deliver either half first.
+        if stamp_ns in self.pending_uwb:
+            pending = self.pending_uwb[stamp_ns]
+            if (pending is None) != (fix is None):
+                del self.pending_uwb[stamp_ns]
+                self.uwb_pub.publish(pending if fix is None else fix)
+        else:
+            self.pending_uwb[stamp_ns] = fix
+            if len(self.pending_uwb) > 16:
+                self.pending_uwb.popitem(last=False)
 
     def step(self):
         with self.lock:
@@ -142,6 +176,7 @@ class FusionLocalizationNode(object):
                 self.range_stamp = None
                 self.limited = self.limited_stamp = None
                 self.layout = self.layout_stamp = None
+                self.pending_uwb.clear()
             self.last_time = now
             ready_at = monotonic()
             odom_stamp = self.ekf_odom.header.stamp.to_sec() if self.ekf_odom is not None else None
