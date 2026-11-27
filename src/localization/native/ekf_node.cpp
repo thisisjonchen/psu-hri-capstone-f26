@@ -10,6 +10,7 @@
 #include <std_msgs/UInt32.h>
 #include <pidrone_pkg/Mode.h>
 #include <pidrone_pkg/IntegratedImu.h>
+#include <pidrone_pkg/EkfVerticalNoiseTrace.h>
 #include <pidrone_pkg/EkfVerticalPredictionTrace.h>
 #include <pidrone_pkg/EkfVerticalTrace.h>
 #include <pidrone_pkg/State.h>
@@ -20,6 +21,8 @@
 #include <thread>
 
 namespace {
+constexpr double shadow_vertical_accel_noise_scale=2.;
+
 void numbers(XmlRpc::XmlRpcValue value,std::vector<double>& out) {
     if (value.getType()==XmlRpc::XmlRpcValue::TypeArray) {
         for (int i=0;i<value.size();++i) numbers(value[i],out);
@@ -82,6 +85,8 @@ public:
         trace_pub_=node_.advertise<pidrone_pkg::EkfVerticalTrace>("pidrone/ekf/vertical_trace",10);
         prediction_trace_pub_=node_.advertise<pidrone_pkg::EkfVerticalPredictionTrace>(
             "pidrone/ekf/vertical_prediction_trace",10);
+        noise_trace_pub_=node_.advertise<pidrone_pkg::EkfVerticalNoiseTrace>(
+            "pidrone/ekf/vertical_noise_trace",10);
         const auto transport=ros::TransportHints().tcpNoDelay();
         imu_sub_=node_.subscribe("pidrone/imu_integrated",100,&Node::imu,this,transport);
         range_sub_=node_.subscribe("pidrone/range",10,&Node::range,this,transport);
@@ -101,7 +106,7 @@ private:
     ros::NodeHandle node_,private_;
     pals::Profile profile_;
     pals::LiveEKF filter_;
-    ros::Publisher state_pub_,odom_pub_,ready_pub_,status_pub_,trace_pub_,prediction_trace_pub_;
+    ros::Publisher state_pub_,odom_pub_,ready_pub_,status_pub_,trace_pub_,prediction_trace_pub_,noise_trace_pub_;
     ros::Subscriber imu_sub_,range_sub_,image_sub_,camera_sub_,mode_sub_,uwb_sub_,generation_sub_;
     ros::WallTimer timer_;
     std::string body_frame_,frame_;
@@ -127,6 +132,9 @@ private:
     std::array<double,2> vertical_output_ = {};
     std::array<double,2> shadow_vertical_output_ = {};
     std::int64_t last_shadow_stamp_=0;
+    pals::Filter previous_noise_shadow_;
+    std::array<double,2> noise_shadow_output_ = {};
+    std::int64_t last_noise_shadow_stamp_=0;
     bool ready_sent_=false,last_ready_=false;
     std::string last_ready_reason_;
     ros::WallTime ready_at_,status_at_;
@@ -284,8 +292,9 @@ private:
         }
         // Rebuild from the delayed snapshot each time; projected corrections never feed it back.
         const bool trace_prediction=prediction_trace_pub_.getNumSubscribers()!=0;
+        const bool trace_noise=noise_trace_pub_.getNumSubscribers()!=0;
         pals::ProjectionTrace projection;
-        if (!estimate.project(intervals,ranges,profile_,trace_prediction ? &projection : nullptr)) {
+        if (!estimate.project(intervals,ranges,profile_,(trace_prediction || trace_noise) ? &projection : nullptr)) {
             fail("Invalid output IMU interval or projection");
             publish_ready(false,"Invalid output IMU interval or projection",s); return;
         }
@@ -332,6 +341,51 @@ private:
         publish_trace(s,estimate,vertical,stamp);
         if (trace_prediction) publish_prediction_trace(s,estimate,vertical,projection,
             output_imu_delta,output_dt,previous_stamp,stamp);
+        if (trace_noise) publish_noise_trace(s,estimate,intervals,ranges,vertical,projection,previous_stamp,stamp);
+    }
+    void publish_noise_trace(const pals::Snapshot& s,const pals::Filter& active,
+            const std::vector<pals::Imu>& intervals,const std::vector<pals::RangeSample>& ranges,
+            const std::array<double,2>& active_output,const pals::ProjectionTrace& active_trace,
+            std::int64_t previous_stamp,std::int64_t stamp) noexcept {
+        try {
+            const auto started=ros::WallTime::now();
+            pals::Filter shadow=s.filter;
+            pals::ProjectionTrace shadow_trace;
+            if (!shadow.project(intervals,ranges,profile_,&shadow_trace,shadow_vertical_accel_noise_scale)
+                || shadow_trace.range_count!=active_trace.range_count) return;
+            const auto* previous=previous_stamp && last_noise_shadow_stamp_==previous_stamp
+                ? &previous_noise_shadow_ : nullptr;
+            if (!pals::vertical_output(shadow,previous,intervals,noise_shadow_output_)) return;
+            previous_noise_shadow_=shadow;
+            last_noise_shadow_stamp_=stamp;
+            const double compute_s=(ros::WallTime::now()-started).toSec();
+
+            pidrone_pkg::EkfVerticalNoiseTrace msg;
+            msg.header.stamp.fromNSec(stamp);
+            msg.header.frame_id=frame_;
+            msg.fusion_stamp.fromNSec(s.origin_ns+std::llround(s.filter.stamp*1.e9));
+            msg.active_vertical_accel_noise_stddev=pals::vertical_accel_noise_stddev;
+            msg.shadow_vertical_accel_noise_stddev=pals::vertical_accel_noise_stddev*shadow_vertical_accel_noise_scale;
+            msg.active_projected_velocity=active.state[5];
+            msg.shadow_projected_velocity=shadow.state[5];
+            msg.active_output_height=active_output[0];
+            msg.active_output_velocity=active_output[1];
+            msg.shadow_output_height=noise_shadow_output_[0];
+            msg.shadow_output_velocity=noise_shadow_output_[1];
+            msg.shadow_compute_s=compute_s;
+            for (std::size_t i=0;i<active_trace.range_count;++i) {
+                const auto& current=active_trace.ranges[i];
+                const auto& candidate=shadow_trace.ranges[i];
+                ros::Time range_stamp;
+                range_stamp.fromNSec(s.origin_ns+std::llround(current.stamp*1.e9));
+                msg.range_stamps.push_back(range_stamp);
+                msg.active_range_accepted.push_back(current.accepted);
+                msg.shadow_range_accepted.push_back(candidate.accepted);
+                msg.active_range_delta_velocities.push_back(current.velocity_delta);
+                msg.shadow_range_delta_velocities.push_back(candidate.velocity_delta);
+            }
+            noise_trace_pub_.publish(msg);
+        } catch (...) {}  // Diagnostics must not interrupt flight estimation.
     }
     void publish_prediction_trace(const pals::Snapshot& s,const pals::Filter& projected,
             const std::array<double,2>& output,const pals::ProjectionTrace& trace,

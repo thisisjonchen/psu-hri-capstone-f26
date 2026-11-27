@@ -53,6 +53,7 @@ ROS_TOPICS = (
     '/pidrone/state', '/pidrone/ekf/odometry', '/pidrone/localization/odometry',
     '/pidrone/ekf/vertical_trace',
     '/pidrone/ekf/vertical_prediction_trace',
+    '/pidrone/ekf/vertical_noise_trace',
     '/pidrone/ekf/status', '/pidrone/localization/fusion_status',
     '/pidrone/localization/uwb',
 )

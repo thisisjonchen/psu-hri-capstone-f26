@@ -15,6 +15,7 @@ std::array<double, 225> density() {
     std::array<double, 225> result = {};
     const double noise[] = {0., .3*.3, .015*.015, .02*.02, .001*.001};
     for (int i=0; i<15; ++i) result[16*i]=noise[i/3];
+    result[16*5]=vertical_accel_noise_stddev*vertical_accel_noise_stddev;
     return result;
 }
 const auto noise = density();
@@ -111,17 +112,20 @@ Imu calibrated_imu(double duration,const Quaternion& q,const Vec& dv,const Profi
 }
 
 bool Filter::predict(const Imu& sample, double end, double* bias_up_delta) {
+    return predict(sample,end,bias_up_delta,noise.data());
+}
+bool Filter::predict(const Imu& sample,double end,double* bias_up_delta,const double* process_noise) {
     if (!(end>stamp && end-stamp<=.2)) return false;
     auto s=state; auto p=covariance;
     const auto packet=sample.packet();
-    if (predict_integrated(s.data(),p.data(),packet.data(),gravity.val,noise.data(),stamp,end,bias_up_delta)) return false;
+    if (predict_integrated(s.data(),p.data(),packet.data(),gravity.val,process_noise,stamp,end,bias_up_delta)) return false;
     state=s; covariance=p; stamp=end;
     return true;
 }
 bool Filter::project(const std::vector<Imu>& samples) {
-    return project(samples.begin(),samples.end());
+    return project(samples.begin(),samples.end(),nullptr,noise.data());
 }
-bool Filter::project(ImuIterator begin,ImuIterator end,double* bias_up_delta) {
+bool Filter::project(ImuIterator begin,ImuIterator end,double* bias_up_delta,const double* process_noise) {
     if (begin==end) return true;
     std::vector<double> intervals; intervals.reserve((end-begin)*9);
     for (auto it=begin;it!=end;++it) {
@@ -133,7 +137,7 @@ bool Filter::project(ImuIterator begin,ImuIterator end,double* bias_up_delta) {
     if (intervals.empty()) return true;
     auto s=state; auto p=covariance;
     if (project_integrated(s.data(),p.data(),intervals.data(),intervals.size()/9,
-        gravity.val,noise.data(),stamp,bias_up_delta)) return false;
+        gravity.val,process_noise,stamp,bias_up_delta)) return false;
     state=s; covariance=p; stamp=intervals[intervals.size()-8];
     return true;
 }
@@ -154,7 +158,7 @@ bool Filter::correct_range(double distance,const Profile& profile,double* innova
     return correct((cv::Mat_<double>(1,1)<<distance-predicted),h,cv::Mat::eye(1,1,CV_64F)*(.02*.02),6.63);
 }
 bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSample>& ranges,
-                     const Profile& profile,ProjectionTrace* trace) {
+                     const Profile& profile,ProjectionTrace* trace,double vertical_accel_noise_scale) {
     double range_velocity_delta=0.;
     double* bias_up_delta=nullptr;
     if (trace) {
@@ -163,6 +167,15 @@ bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSamp
         bias_up_delta=&trace->accel_bias_velocity_delta;
     }
     if (samples.empty()) return true;
+    const double* process_noise=noise.data();
+    std::array<double,225> scaled_noise;
+    if (vertical_accel_noise_scale!=1.) {
+        if (!std::isfinite(vertical_accel_noise_scale) || vertical_accel_noise_scale<=0.) return false;
+        scaled_noise=noise;
+        // The velocity process noise block is in world axes. Index 5 is vertical velocity.
+        scaled_noise[16*5]*=vertical_accel_noise_scale*vertical_accel_noise_scale;
+        process_noise=scaled_noise.data();
+    }
     Filter projected=*this;
     auto next=samples.begin();
     double last_range=stamp;
@@ -172,9 +185,9 @@ bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSamp
         last_range=range.stamp;
         const auto begin=next;
         while (next!=samples.end() && next->stamp<=range.stamp) ++next;
-        if (!projected.project(begin,next,bias_up_delta)) return false;
+        if (!projected.project(begin,next,bias_up_delta,process_noise)) return false;
         if (range.stamp>projected.stamp && (next==samples.end()
-            || !projected.predict(*next,range.stamp,bias_up_delta))) return false;
+            || !projected.predict(*next,range.stamp,bias_up_delta,process_noise))) return false;
         // A gated range is skipped; only invalid IMU prediction fails projection.
         const double velocity_before=projected.state[5];
         const bool accepted=projected.correct_range(range.distance,profile);
@@ -185,7 +198,7 @@ bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSamp
                 trace->ranges[trace->range_count++]={range.stamp,change,accepted};
         }
     }
-    if (!projected.project(next,samples.end(),bias_up_delta)) return false;
+    if (!projected.project(next,samples.end(),bias_up_delta,process_noise)) return false;
     if (trace) {
         trace->imu_velocity_delta=projected.state[5]-state[5]-range_velocity_delta
             -trace->accel_bias_velocity_delta;

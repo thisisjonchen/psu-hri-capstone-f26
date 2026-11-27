@@ -125,6 +125,8 @@ correction result on `/pidrone/ekf/status`.
 
 Telemetry captures include `/pidrone/ekf/vertical_prediction_trace`, which logs the
 100 ms output, a diagnostic 50 ms output, and the IMU, bias, and range contributions.
+`/pidrone/ekf/vertical_noise_trace` compares the active 0.30 and diagnostic 0.60
+vertical acceleration noise settings using the 100 ms smoother in both paths.
 
 Provide a JSON replay calibration profile, then run:
 

@@ -146,6 +146,35 @@ TEST(EkfOutput, FreshRangeCorrectsProjectionWithoutChangingItsSeed) {
     EXPECT_GE(eigenvalues.at<double>(14),-1.e-12);
 }
 
+TEST(EkfOutput, ShadowProcessNoiseChangesRangeCorrectionButNotImuCoasting) {
+    pals::Profile profile{};
+    profile.range_beam=pals::Vec(0.,0.,-1.);
+    const auto seed=resting(1.,.75);
+    auto imu=stationary_imu(1.35,35);
+    for (auto& sample:imu) sample.delta_velocity[2]+=.003;
+    auto active_coast=seed,shadow_coast=seed;
+    ASSERT_TRUE(active_coast.project(imu,{},profile));
+    ASSERT_TRUE(shadow_coast.project(imu,{},profile,nullptr,2.));
+    EXPECT_EQ(active_coast.state,shadow_coast.state);
+    EXPECT_GT(shadow_coast.covariance[16*5],active_coast.covariance[16*5]);
+    EXPECT_DOUBLE_EQ(shadow_coast.covariance[16*3],active_coast.covariance[16*3]);
+
+    // A fresh range after the gap carries more weight in the higher-noise arm.
+    const std::vector<pals::RangeSample> resumed={{1.305,.75,0.,4.}};
+    auto active=seed,shadow=seed;
+    pals::ProjectionTrace active_trace,shadow_trace;
+    ASSERT_TRUE(active.project(imu,resumed,profile,&active_trace));
+    ASSERT_TRUE(shadow.project(imu,resumed,profile,&shadow_trace,2.));
+    ASSERT_EQ(active_trace.range_count,1U);
+    ASSERT_EQ(shadow_trace.range_count,1U);
+    EXPECT_TRUE(active_trace.ranges[0].accepted);
+    EXPECT_TRUE(shadow_trace.ranges[0].accepted);
+    EXPECT_LT(shadow_trace.ranges[0].velocity_delta,active_trace.ranges[0].velocity_delta);
+    EXPECT_LT(std::abs(shadow.state[5]),std::abs(active.state[5]));
+    EXPECT_DOUBLE_EQ(seed.state[2],.75);
+    EXPECT_DOUBLE_EQ(seed.state[5],0.);
+}
+
 TEST(EkfOutput, ProjectionTraceSeparatesGravityCorrectedImuAndAccelerometerBias) {
     pals::Profile profile{}; profile.range_beam=pals::Vec(0.,0.,-1.);
     auto filter=resting(1.,.75);

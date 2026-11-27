@@ -30,6 +30,7 @@ add_message_files(
   IntegratedImu.msg
   EkfVerticalTrace.msg
   EkfVerticalPredictionTrace.msg
+  EkfVerticalNoiseTrace.msg
 )
 
 generate_messages(

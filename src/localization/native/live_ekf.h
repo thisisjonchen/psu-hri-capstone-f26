@@ -14,6 +14,7 @@ namespace pals {
 using Vec = cv::Vec3d;
 using Rotation = cv::Matx33d;
 using Quaternion = cv::Vec4d;
+constexpr double vertical_accel_noise_stddev = .30;
 Rotation rotation(const Quaternion& q);
 Rotation skew(const Vec& v);
 Quaternion product(const Quaternion& a, const Quaternion& b);
@@ -62,7 +63,7 @@ struct Filter {
     bool predict(const Imu&, double end, double* bias_up_delta = nullptr);
     bool project(const std::vector<Imu>&);
     bool project(const std::vector<Imu>&, const std::vector<RangeSample>&, const Profile&,
-                 ProjectionTrace* trace = nullptr);
+                 ProjectionTrace* trace = nullptr, double vertical_accel_noise_scale = 1.);
     bool correct_range(double distance, const Profile&, double* innovation = nullptr);
     bool correct(const cv::Mat& innovation, const cv::Mat& observation, const cv::Mat& noise, double gate,
                  bool xy_only = false);
@@ -71,7 +72,9 @@ struct Filter {
     bool navigation_variance_valid() const;
 private:
     using ImuIterator = std::vector<Imu>::const_iterator;
-    bool project(ImuIterator begin, ImuIterator end, double* bias_up_delta = nullptr);
+    bool predict(const Imu&, double end, double* bias_up_delta, const double* process_noise);
+    bool project(ImuIterator begin, ImuIterator end, double* bias_up_delta,
+                 const double* process_noise);
 };
 
 struct Output {
