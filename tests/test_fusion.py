@@ -143,11 +143,11 @@ class FusionNodeTest(unittest.TestCase):
         self.assertFalse(self.messages['pidrone/localization/local_ready'][-1].data)
 
 
-    def report_anchors(self, shift=0):
+    def report_anchors(self, shift=0, count=4):
         msg = Layout()
         msg.header.frame_id, msg.header.stamp = 'map', Stamp(self.ros_now)
-        msg.anchor_ids = ['0001', '0002', '0003', '0004']
-        msg.positions = [NS(x=x+shift, y=y, z=2) for x, y in [(0, 0), (3, 0), (3, 6), (0, 6)]]
+        msg.anchor_ids = ['0001', '0002', '0003', '0004'][:count]
+        msg.positions = [NS(x=x+shift, y=y, z=2) for x, y in [(0, 0), (3, 0), (3, 6), (0, 6)][:count]]
         self.node.anchors_callback(msg)
         return msg
 
@@ -360,10 +360,26 @@ class FusionNodeTest(unittest.TestCase):
         self.assertIsNone(self.node.range_stamp)
 
     def test_partial_anchor_reports_keep_surveyed_geometry(self):
-        report = self.report_anchors()
-        report.anchor_ids.pop()
-        report.positions.pop()
-        self.node.anchors_callback(report)
+        self.node = type(self.node)()
+        forwarded = self.messages['pidrone/ekf/uwb']
+        fix = Pose()
+        fix.header.frame_id = 'map'
+        fix.header.stamp = self.report_anchors(count=3).header.stamp
+        self.node.uwb_callback(fix)
+        self.assertEqual(forwarded, [])
+
+        self.tick()
+        self.report_anchors()
+        self.tick()
+        fix.header.stamp = self.report_anchors(count=3).header.stamp
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 1)
+
+        self.tick()
+        fix.header.stamp = self.report_anchors(shift=.03, count=3).header.stamp
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 1)
+        self.assertEqual(len(self.node.layout), 4)
         self.node.step()
         self.assertTrue(self.messages['pidrone/localization/ready'][-1].data)
 

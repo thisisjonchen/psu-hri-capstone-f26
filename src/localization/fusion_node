@@ -129,20 +129,23 @@ class FusionLocalizationNode(object):
                     or (self.layout_stamp is not None and key <= self.layout_stamp)):
                 return
             positions = [(p.x, p.y, p.z) for p in msg.positions]
-            if anchor_outline(msg.anchor_ids, positions) is None:
+            if anchor_outline(msg.anchor_ids, positions, allow_three=True) is None:
                 return
-            layout = sorted(zip(msg.anchor_ids, positions))
-            if self.layout is not None and (
-                    [a[0] for a in layout] != [a[0] for a in self.layout]
-                    or not np.allclose([a[1] for a in layout], [a[1] for a in self.layout],
-                                       atol=self.layout_tolerance, rtol=0)):
-                # Keep the original room reference through UWB dropouts and restarts.
-                self.layout_changed = True
-                self.generation += 1
-                self.pending_uwb.clear()
-                return
+            layout = dict(zip(msg.anchor_ids, positions))
+            complete = len(layout) == 4
             if self.layout is None:
+                if not complete:
+                    return
                 self.layout = layout
+            elif any(anchor_id not in self.layout or not np.allclose(
+                    position, self.layout[anchor_id], atol=self.layout_tolerance, rtol=0)
+                    for anchor_id, position in layout.items()):
+                if complete:
+                    # A complete replacement confirms the room reference changed.
+                    self.layout_changed = True
+                    self.generation += 1
+                    self.pending_uwb.clear()
+                return
             self.layout_stamp = key
             self.match_uwb(key)
 

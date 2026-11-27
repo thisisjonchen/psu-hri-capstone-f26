@@ -40,9 +40,9 @@ class PositionTest(unittest.TestCase):
     def test_range_fit_rejects_missing_degenerate_or_inconsistent_ranges(self):
         anchors = self.sample.anchors
         outlier = anchors[0]._replace(distance=anchors[0].distance + 1.22)
-        for invalid in (anchors[1:], (outlier,) + anchors[1:],
-                        tuple(a._replace(y=0.) for a in anchors),
-                        (anchors[0]._replace(distance=0.),) + anchors[1:]):
+        for invalid in (anchors[2:], (outlier,) + anchors[1:],
+                        tuple(a._replace(y=0.) for a in anchors[:3]),
+                        tuple(a._replace(distance=0.) for a in anchors[:2]) + anchors[2:]):
             self.assertIsNone(solve_uwb_xy(invalid, .5, .10))
 
     def test_invalid_tof_immediately_withdraws_previous_height(self):

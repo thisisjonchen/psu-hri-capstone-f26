@@ -146,14 +146,16 @@ class NodeTest(unittest.TestCase):
         self.assertEqual(values['height_source'], 'ToF')
         self.assertEqual(values['reader_state'], 'streaming')
 
-    def test_xy_requires_four_consistent_ranges_and_ignores_firmware_position(self):
+    def test_xy_uses_three_or_four_consistent_ranges_and_ignores_firmware_position(self):
         self.sensors()
         xy = self.messages['pidrone/localization/uwb']
         anchors = self.node.locator.anchor_sample.anchors
         fields = ['AN%d,%s,%s,%s,%s,%s' % ((i,) + anchor) for i, anchor in enumerate(anchors)]
+        zero_range = fields[0].rsplit(',', 1)[0] + ',0'
         for records, pans, expected in ((fields, ',POS,99,99,99,1', 1),
-                                        (fields[:-1], ',POS,1,2,.5,100', 1),
-                                        (fields, '', 2)):
+                                        (fields[:-1], ',POS,99,99,99,1', 2),
+                                        (fields[:-2], ',POS,1,2,.5,100', 2),
+                                        ([zero_range] + fields[1:], '', 3)):
             self.now += .1
             self.ros_now += .1
             self.sensors()
@@ -163,6 +165,9 @@ class NodeTest(unittest.TestCase):
             self.assertEqual(len(xy), expected)
             self.assertAlmostEqual(xy[-1].pose.pose.position.x, 1.)
             self.assertAlmostEqual(xy[-1].pose.pose.position.y, 2.)
+        report = self.messages['pidrone/localization/anchors'][-1]
+        self.assertEqual(len(report.anchor_ids), 4)
+        self.assertEqual(report.header.stamp.to_nsec(), xy[-1].header.stamp.to_nsec())
 
     def test_missing_invalid_or_stale_tof_suppresses_pose_and_publishes_health(self):
         self.node.step()

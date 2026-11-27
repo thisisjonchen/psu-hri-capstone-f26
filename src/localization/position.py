@@ -20,13 +20,18 @@ def valid_range(distance, minimum, maximum):
 
 
 def solve_uwb_xy(anchors, tag_height, max_range_error):
-    """Fit room XY to four slant ranges with the tag height held fixed."""
+    """Fit room XY to three or four slant ranges with the tag height held fixed."""
     xyz = np.array([(a.x, a.y, a.z) for a in anchors], dtype=float)
-    if anchor_outline([a.id for a in anchors], xyz) is None:
+    if anchor_outline([a.id for a in anchors], xyz, allow_three=True) is None:
         return None
     ranges = np.array([a.distance for a in anchors], dtype=float)
-    if not np.all(np.isfinite(ranges)) or np.any(ranges <= 0):
+    if not np.all(np.isfinite(ranges)) or np.any(ranges < 0):
         return None
+    # A zero report has anchor coordinates but no usable slant range.
+    usable = ranges > 0
+    if np.count_nonzero(usable) < 3:
+        return None
+    xyz, ranges = xyz[usable], ranges[usable]
     center = xyz[:, :2].mean(axis=0)
     points = xyz[:, :2] - center
     dz = tag_height - xyz[:, 2]
@@ -130,8 +135,8 @@ class PositionCombiner(object):
     def combine(self, sample, now, ros_now):
         if sample is None or not 0 <= now - sample.timestamp <= self.stale_after:
             return None, 'UWB ranges missing or stale'
-        if len(sample.anchors) != 4:
-            return None, 'Waiting for four UWB ranges in one report'
+        if len(sample.anchors) < 3:
+            return None, 'Waiting for three UWB ranges in one report'
         height, reason = self.height(now, ros_now)
         if height is None:
             return None, reason
