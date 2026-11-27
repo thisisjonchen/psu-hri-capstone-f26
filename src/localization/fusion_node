@@ -15,7 +15,7 @@ import tf
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import Odometry
-from pidrone_pkg.msg import AnchorLayout, State
+from pidrone_pkg.msg import AnchorLayout, Mode, State
 from sensor_msgs.msg import Range
 from std_msgs.msg import Bool, UInt32
 
@@ -58,6 +58,8 @@ class FusionLocalizationNode(object):
         self.layout_stamp = None
         self.layout_changed = False
         self.pending_uwb = OrderedDict()
+        self.disarmed_at = None
+        self.uwb_airborne_aiding = True
         self.generation = 0
         self.last_time = None
         self.last_status_at = None
@@ -80,6 +82,9 @@ class FusionLocalizationNode(object):
                              queue_size=10, tcp_nodelay=True),
             rospy.Subscriber('pidrone/localization/uwb', PoseWithCovarianceStamped, self.uwb_callback,
                              queue_size=10, tcp_nodelay=True),
+            rospy.Subscriber('pidrone/mode', Mode, self.mode_callback, queue_size=1),
+            rospy.Subscriber('pidrone/desired/uwb_airborne_aiding', Bool,
+                             self.uwb_airborne_aiding_callback, queue_size=1),
             rospy.Subscriber('pidrone/ekf/odometry', Odometry, self.ekf_callback, queue_size=1,
                              tcp_nodelay=True),
             rospy.Subscriber('pidrone/ekf/local_ready', Bool, self.ekf_ready_callback, queue_size=1)]
@@ -119,6 +124,18 @@ class FusionLocalizationNode(object):
             self.range_stamp = msg.header.stamp
             self.range_received = monotonic()
             self.range_valid = valid_range(msg.range, msg.min_range, msg.max_range)
+
+    def mode_callback(self, msg):
+        with self.lock:
+            self.disarmed_at = monotonic() if msg.mode == 'DISARMED' else None
+
+    def disarmed(self):
+        return self.disarmed_at is not None and 0 <= monotonic() - self.disarmed_at <= self.timeout
+
+    def uwb_airborne_aiding_callback(self, msg):
+        with self.lock:
+            if self.disarmed():
+                self.uwb_airborne_aiding = msg.data
 
     def anchors_callback(self, msg):
         with self.lock:
@@ -164,7 +181,8 @@ class FusionLocalizationNode(object):
             pending = self.pending_uwb[stamp_ns]
             if (pending is None) != (fix is None):
                 del self.pending_uwb[stamp_ns]
-                self.uwb_pub.publish(pending if fix is None else fix)
+                if self.uwb_airborne_aiding or self.disarmed():
+                    self.uwb_pub.publish(pending if fix is None else fix)
         else:
             self.pending_uwb[stamp_ns] = fix
             if len(self.pending_uwb) > 16:
@@ -233,6 +251,7 @@ class FusionLocalizationNode(object):
                              KeyValue(key='local_ready', value=str(local_ready)),
                              KeyValue(key='height_source', value='EKF + ToF'),
                              KeyValue(key='frame_id', value=odom_frame),
+                             KeyValue(key='uwb_airborne_aiding', value=str(self.uwb_airborne_aiding)),
                              KeyValue(key='correction_gap_m', value='%.3f' % gap)]
             for name, stamp in (('raw_range', range_stamp), ('ekf_odometry', odom_stamp),
                                 ('controller_state', self.state_stamp)):

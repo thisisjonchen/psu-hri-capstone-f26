@@ -123,6 +123,9 @@ If PID reports altitude unavailable, compare state and raw range ages on
 `/pidrone/localization/fusion_status` with the last accepted range age and
 correction result on `/pidrone/ekf/status`.
 
+Telemetry captures include `/pidrone/ekf/vertical_prediction_trace`, which logs the
+100 ms output, a diagnostic 50 ms output, and the IMU, bias, and range contributions.
+
 Provide a JSON replay calibration profile, then run:
 
 ```sh

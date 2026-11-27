@@ -320,6 +320,45 @@ class FusionNodeTest(unittest.TestCase):
                 controller.desired_velocity.x = .1
                 self.assertEqual(controller.step()[:2], [1500, 1500])
 
+    def test_airborne_uwb_aiding_can_only_be_changed_while_disarmed(self):
+        forwarded = self.messages['pidrone/ekf/uwb']
+
+        def report_fix():
+            self.now += .1
+            self.ros_now += .1
+            self.report_anchors()
+            fix = Pose()
+            fix.header.frame_id, fix.header.stamp = 'map', Stamp(self.ros_now)
+            self.node.uwb_callback(fix)
+
+        self.node.mode_callback(NS(mode='FLYING'))
+        self.node.uwb_airborne_aiding_callback(NS(data=False))
+        report_fix()
+        self.assertEqual(len(forwarded), 1)
+
+        self.node.mode_callback(NS(mode='DISARMED'))
+        self.node.uwb_airborne_aiding_callback(NS(data=False))
+        report_fix()
+        self.assertEqual(len(forwarded), 2)
+
+        for mode in ('ARMED', 'FLYING'):
+            self.node.mode_callback(NS(mode=mode))
+            self.node.uwb_airborne_aiding_callback(NS(data=True))
+            report_fix()
+            self.assertEqual(len(forwarded), 2)
+
+        self.node.mode_callback(NS(mode='DISARMED'))
+        self.now += 1.
+        self.node.uwb_airborne_aiding_callback(NS(data=True))
+        report_fix()
+        self.assertEqual(len(forwarded), 2)
+
+        self.node.mode_callback(NS(mode='DISARMED'))
+        self.node.uwb_airborne_aiding_callback(NS(data=True))
+        self.node.mode_callback(NS(mode='FLYING'))
+        report_fix()
+        self.assertEqual(len(forwarded), 3)
+
     def test_layout_change_and_clock_reset_invalidate_xy(self):
         forwarded = self.messages['pidrone/ekf/uwb']
         fix = Pose()

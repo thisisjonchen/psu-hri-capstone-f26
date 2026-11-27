@@ -40,6 +40,14 @@ struct RangeSample { double stamp, distance, minimum, maximum; };
 bool valid_range(double distance, double minimum, double maximum);
 Imu calibrated_imu(double duration, const Quaternion&, const Vec&, const Profile&);
 
+struct ProjectionTrace {
+    static constexpr std::size_t max_ranges = 64;
+    struct RangeCorrection { double stamp, velocity_delta; bool accepted; };
+    std::array<RangeCorrection, max_ranges> ranges;
+    std::size_t range_count = 0;
+    double imu_velocity_delta = 0., accel_bias_velocity_delta = 0.;
+};
+
 struct Filter {
     std::array<double, 16> state = {};
     std::array<double, 225> covariance = {};
@@ -51,9 +59,10 @@ struct Filter {
     Vec gyro_bias() const { return Vec(state.data()+13); }
     void initialize(double x, double y, double xy_variance, double height, const Quaternion&,
                     const Vec& acceleration_bias, const Vec& gyro_bias);
-    bool predict(const Imu&, double end);
+    bool predict(const Imu&, double end, double* bias_up_delta = nullptr);
     bool project(const std::vector<Imu>&);
-    bool project(const std::vector<Imu>&, const std::vector<RangeSample>&, const Profile&);
+    bool project(const std::vector<Imu>&, const std::vector<RangeSample>&, const Profile&,
+                 ProjectionTrace* trace = nullptr);
     bool correct_range(double distance, const Profile&, double* innovation = nullptr);
     bool correct(const cv::Mat& innovation, const cv::Mat& observation, const cv::Mat& noise, double gate,
                  bool xy_only = false);
@@ -62,7 +71,7 @@ struct Filter {
     bool navigation_variance_valid() const;
 private:
     using ImuIterator = std::vector<Imu>::const_iterator;
-    bool project(ImuIterator begin, ImuIterator end);
+    bool project(ImuIterator begin, ImuIterator end, double* bias_up_delta = nullptr);
 };
 
 struct Output {
@@ -72,7 +81,8 @@ struct Output {
 };
 Output body_output(const Filter&, const Vec& angular_rate);
 bool vertical_output(const Filter& estimate, const Filter* previous,
-                     const std::vector<Imu>& intervals, std::array<double,2>& output);
+                     const std::vector<Imu>& intervals, std::array<double,2>& output,
+                     double* imu_velocity_delta = nullptr);
 
 struct RangeTrace {
     std::uint64_t sequence = 0;

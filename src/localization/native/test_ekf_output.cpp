@@ -75,6 +75,23 @@ TEST(EkfOutput, ShortGapPreservesSmoothingAndInvalidIntervalsStillFail) {
     EXPECT_FALSE(pals::vertical_output(estimate,&previous,intervals,vertical));
 }
 
+TEST(EkfOutput, DiagnosticSmootherUsesTheSameImuIncrement) {
+    const auto previous=resting(1.,.5);
+    auto intervals=stationary_imu(1.02,2);
+    intervals.back().delta_velocity[2]+=.02;
+    auto projected=previous;
+    ASSERT_TRUE(projected.project(intervals));
+    projected.state[5]+=.1;  // The fresh EKF update changes the reference rate.
+    std::array<double,2> production={{.5,0.}}, shadow=production;
+    double imu_delta=0.;
+    ASSERT_TRUE(pals::vertical_output(projected,&previous,intervals,production,&imu_delta));
+    EXPECT_NEAR(imu_delta,.02,1.e-9);
+    ASSERT_EQ(pals::track_vertical_output(shadow.data(),projected.state[2],projected.state[5],
+                                          imu_delta,projected.stamp-previous.stamp,.05),0);
+    EXPECT_GT(shadow[1],production[1]);
+    EXPECT_LT(shadow[1],projected.state[5]);
+}
+
 TEST(EkfOutput, RecoveryDoesNotMakeStaleRangeOrOutputReady) {
     pals::Snapshot s;
     s.initialized=true; s.origin_ns=1000000000LL; s.delay=.3;
@@ -103,19 +120,47 @@ TEST(EkfOutput, FreshRangeCorrectsProjectionWithoutChangingItsSeed) {
     for (auto& sample:imu) sample.delta_velocity[2]+=.003;
     const std::vector<pals::RangeSample> ranges={{1.105,.75,0.,4.},{1.205,.75,0.,4.},{1.305,.75,0.,4.}};
     auto baseline=seed,corrected=seed,repeat=seed;
+    pals::ProjectionTrace trace;
     ASSERT_TRUE(baseline.project(imu));
     ASSERT_TRUE(corrected.project(imu,ranges,profile));
-    ASSERT_TRUE(repeat.project(imu,ranges,profile));
+    ASSERT_TRUE(repeat.project(imu,ranges,profile,&trace));
     EXPECT_LT(std::abs(corrected.state[2]-.75),std::abs(baseline.state[2]-.75));
     EXPECT_LT(std::abs(corrected.state[5]),std::abs(baseline.state[5]));
     EXPECT_EQ(corrected.state,repeat.state);
     EXPECT_EQ(corrected.covariance,repeat.covariance);
+    ASSERT_EQ(trace.range_count,ranges.size());
+    double tof_delta=0.;
+    for (std::size_t i=0;i<trace.range_count;++i) {
+        EXPECT_DOUBLE_EQ(trace.ranges[i].stamp,ranges[i].stamp);
+        EXPECT_TRUE(trace.ranges[i].accepted);
+        tof_delta+=trace.ranges[i].velocity_delta;
+    }
+    EXPECT_LT(tof_delta,0.);
+    EXPECT_NEAR(trace.imu_velocity_delta+trace.accel_bias_velocity_delta+tof_delta,
+                corrected.state[5]-seed.state[5],1.e-12);
     EXPECT_DOUBLE_EQ(seed.stamp,1.);
     EXPECT_DOUBLE_EQ(seed.state[2],.75);
     EXPECT_NEAR(corrected.stamp,1.35,1.e-12);
     cv::Mat p(15,15,CV_64F,corrected.covariance.data()),eigenvalues;
     ASSERT_TRUE(cv::eigen(p,eigenvalues));
     EXPECT_GE(eigenvalues.at<double>(14),-1.e-12);
+}
+
+TEST(EkfOutput, ProjectionTraceSeparatesGravityCorrectedImuAndAccelerometerBias) {
+    pals::Profile profile{}; profile.range_beam=pals::Vec(0.,0.,-1.);
+    auto filter=resting(1.,.75);
+    filter.state[12]=.3;
+    auto imu=stationary_imu(1.10,10);
+    for (auto& sample:imu) sample.delta_velocity[2]+=.003;
+    pals::ProjectionTrace trace;
+    // The rejected measurement splits an IMU interval without correcting the state.
+    ASSERT_TRUE(filter.project(imu,{{1.055,3.9,0.,4.}},profile,&trace));
+    ASSERT_EQ(trace.range_count,1U);
+    EXPECT_FALSE(trace.ranges[0].accepted);
+    EXPECT_DOUBLE_EQ(trace.ranges[0].velocity_delta,0.);
+    EXPECT_NEAR(trace.imu_velocity_delta,.03,1.e-12);
+    EXPECT_NEAR(trace.accel_bias_velocity_delta,-.03,1.e-12);
+    EXPECT_NEAR(filter.state[5],0.,1.e-12);
 }
 
 TEST(EkfOutput, ProjectionSkipsInvalidOldDuplicateAndFutureRanges) {

@@ -20,3 +20,12 @@ std::ptrdiff_t pals_camera_linearize(const double*, const double*, const double*
     const double*, const double*, const double*, const double*, std::size_t, double, double, double,
     std::int64_t*, double*, double*);
 }
+
+namespace pals {
+// The optional accumulator receives the signed world-Z accelerometer bias correction.
+int predict_integrated(double*, double*, const double*, const double*, const double*,
+                       double, double, double*);
+int project_integrated(double*, double*, const double*, std::size_t,
+                       const double*, const double*, double, double*);
+int track_vertical_output(double*, double, double, double, double, double time_constant);
+}

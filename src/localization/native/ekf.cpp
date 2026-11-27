@@ -199,7 +199,8 @@ void rotate_vector(const double* q, const double* v, double* out) {
 
 struct IntegratedMotion {
     double start, end, duration, angle[3], velocity[3];
-    bool set(const double* packet, const double* ba, const double* bg) {
+    double bias_velocity[3];
+    bool set(const double* packet, const double* ba, const double* bg, bool trace_bias) {
         if (!finite(packet,9) || !finite(ba,3) || !finite(bg,3)) return false;
         start=packet[0]; end=packet[1]; duration=end-start;
         const double* q=packet+2;
@@ -217,16 +218,26 @@ struct IntegratedMotion {
         }
         from_rotation_vector(angle,.5,half);
         rotate_vector(half,mid_velocity,velocity);
+        if (trace_bias) {
+            const double bias_delta[]={-ba[0]*duration,-ba[1]*duration,-ba[2]*duration};
+            rotate_vector(half,bias_delta,bias_velocity);
+        }
         return finite(angle,3) && finite(velocity,3);
     }
     void advance(double* state, const double* gravity, double first, double last,
-                 double* mid_q, double* acceleration) const {
+                 double* mid_q, double* acceleration, double* bias_up_delta) const {
         const double dt=last-first, fraction=dt/duration;
         double inverse_start[4], body_velocity[3], local_velocity[3], dq[4];
         // Interpolate velocity linearly in interval-start axes. Slices compose to the full delta.
         from_rotation_vector(angle,-(first-start)/duration,inverse_start);
         rotate_vector(inverse_start,velocity,body_velocity);
         rotate_vector(state+6,body_velocity,local_velocity);
+        if (bias_up_delta) {
+            double body_bias[3],world_bias[3];
+            rotate_vector(inverse_start,bias_velocity,body_bias);
+            rotate_vector(state+6,body_bias,world_bias);
+            *bias_up_delta+=world_bias[2]*fraction;
+        }
         from_rotation_vector(angle,.5*fraction,dq);
         quaternion_product(state+6,dq,mid_q);
         from_rotation_vector(angle,fraction,dq);
@@ -246,15 +257,21 @@ struct IntegratedMotion {
 extern "C" int pals_ekf_predict_integrated(double* state, double* covariance, const double* packet,
                                             const double* gravity, const double* density,
                                             double start, double end) {
+    return pals::predict_integrated(state,covariance,packet,gravity,density,start,end,nullptr);
+}
+
+int pals::predict_integrated(double* state, double* covariance, const double* packet,
+                             const double* gravity, const double* density,
+                             double start, double end, double* bias_up_delta) {
     IntegratedMotion motion;
-    if (!motion.set(packet,state+10,state+13) || !std::isfinite(start) || !std::isfinite(end)
+    if (!motion.set(packet,state+10,state+13,bias_up_delta!=nullptr) || !std::isfinite(start) || !std::isfinite(end)
         || !(start<end) || start<motion.start-1.e-9 || end>motion.end+1.e-9) return 1;
     const int steps=std::max(1,static_cast<int>(std::ceil((end-start)/.01-1.e-10)));
     const double step=(end-start)/steps;
     for (int n=0;n<steps;++n) {
         double mid_p[3],mid_v[3],mid_q[4],acceleration[3],r[9];
         std::copy(state,state+3,mid_p); std::copy(state+3,state+6,mid_v);
-        motion.advance(state,gravity,start+n*step,start+(n+1)*step,mid_q,acceleration);
+        motion.advance(state,gravity,start+n*step,start+(n+1)*step,mid_q,acceleration,bias_up_delta);
         for (int i=0;i<3;++i) {
             mid_p[i]+=mid_v[i]*step/2+acceleration[i]*step*step/8;
             mid_v[i]+=acceleration[i]*step/2;
@@ -270,6 +287,12 @@ extern "C" int pals_ekf_predict_integrated(double* state, double* covariance, co
 extern "C" int pals_ekf_project_integrated(double* state, double* covariance, const double* intervals,
                                             std::size_t count, const double* gravity,
                                             const double* density, double start) {
+    return pals::project_integrated(state,covariance,intervals,count,gravity,density,start,nullptr);
+}
+
+int pals::project_integrated(double* state, double* covariance, const double* intervals,
+                             std::size_t count, const double* gravity,
+                             const double* density, double start, double* bias_up_delta) {
     if (!count) return 0;
     const double last=intervals[9*(count-1)+1],duration=last-start;
     // Must exceed the node's delayed-fusion guard (fusion delay + 0.35 s).
@@ -278,13 +301,13 @@ extern "C" int pals_ekf_project_integrated(double* state, double* covariance, co
     double stamp=start,mid_state[10],r[9]; bool have_midpoint=false;
     for (std::size_t i=0;i<count;++i) {
         IntegratedMotion motion;
-        if (!motion.set(intervals+9*i,state+10,state+13) || !(stamp<motion.end && motion.end<=last)
+        if (!motion.set(intervals+9*i,state+10,state+13,bias_up_delta!=nullptr) || !(stamp<motion.end && motion.end<=last)
             || (i ? std::abs(stamp-motion.start)>1.e-9 : stamp<motion.start-1.e-9)) return 2;
         const bool split=stamp<midpoint && midpoint<motion.end;
         const double stops[]={split ? midpoint : motion.end,motion.end};
         for (int part=0;part<(split ? 2 : 1);++part) {
             double mid_q[4],acceleration[3];
-            motion.advance(state,gravity,stamp,stops[part],mid_q,acceleration);
+            motion.advance(state,gravity,stamp,stops[part],mid_q,acceleration,bias_up_delta);
             stamp=stops[part];
             if (stamp==midpoint) {
                 std::copy(state,state+10,mid_state); have_midpoint=true;
@@ -301,9 +324,15 @@ extern "C" int pals_ekf_project_integrated(double* state, double* covariance, co
 
 extern "C" int pals_ekf_vertical_output(double* output, double height, double velocity,
                                           double delta_velocity, double dt) {
+    return pals::track_vertical_output(output,height,velocity,delta_velocity,dt,.1);
+}
+
+int pals::track_vertical_output(double* output, double height, double velocity,
+                                double delta_velocity, double dt, double time_constant) {
     if (!finite(output,2) || !std::isfinite(height) || !std::isfinite(velocity)
-        || !std::isfinite(delta_velocity) || !std::isfinite(dt) || dt<=0. || dt>.5) return 1;
-    const double decay=std::exp(-dt/.1);
+        || !std::isfinite(delta_velocity) || !std::isfinite(dt) || dt<=0. || dt>.5
+        || !std::isfinite(time_constant) || time_constant<=0.) return 1;
+    const double decay=std::exp(-dt/time_constant);
     // Follow IMU motion immediately; spread EKF corrections over successive samples.
     // Position corrections must not be mistaken for physical climb rate.
     const double predicted_height=output[0]+(output[1]+.5*delta_velocity)*dt;

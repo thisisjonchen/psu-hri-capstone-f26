@@ -110,18 +110,18 @@ Imu calibrated_imu(double duration,const Quaternion& q,const Vec& dv,const Profi
     return sample;
 }
 
-bool Filter::predict(const Imu& sample, double end) {
+bool Filter::predict(const Imu& sample, double end, double* bias_up_delta) {
     if (!(end>stamp && end-stamp<=.2)) return false;
     auto s=state; auto p=covariance;
     const auto packet=sample.packet();
-    if (pals_ekf_predict_integrated(s.data(),p.data(),packet.data(),gravity.val,noise.data(),stamp,end)) return false;
+    if (predict_integrated(s.data(),p.data(),packet.data(),gravity.val,noise.data(),stamp,end,bias_up_delta)) return false;
     state=s; covariance=p; stamp=end;
     return true;
 }
 bool Filter::project(const std::vector<Imu>& samples) {
     return project(samples.begin(),samples.end());
 }
-bool Filter::project(ImuIterator begin,ImuIterator end) {
+bool Filter::project(ImuIterator begin,ImuIterator end,double* bias_up_delta) {
     if (begin==end) return true;
     std::vector<double> intervals; intervals.reserve((end-begin)*9);
     for (auto it=begin;it!=end;++it) {
@@ -132,8 +132,8 @@ bool Filter::project(ImuIterator begin,ImuIterator end) {
     }
     if (intervals.empty()) return true;
     auto s=state; auto p=covariance;
-    if (pals_ekf_project_integrated(s.data(),p.data(),intervals.data(),intervals.size()/9,
-        gravity.val,noise.data(),stamp)) return false;
+    if (project_integrated(s.data(),p.data(),intervals.data(),intervals.size()/9,
+        gravity.val,noise.data(),stamp,bias_up_delta)) return false;
     state=s; covariance=p; stamp=intervals[intervals.size()-8];
     return true;
 }
@@ -154,7 +154,14 @@ bool Filter::correct_range(double distance,const Profile& profile,double* innova
     return correct((cv::Mat_<double>(1,1)<<distance-predicted),h,cv::Mat::eye(1,1,CV_64F)*(.02*.02),6.63);
 }
 bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSample>& ranges,
-                     const Profile& profile) {
+                     const Profile& profile,ProjectionTrace* trace) {
+    double range_velocity_delta=0.;
+    double* bias_up_delta=nullptr;
+    if (trace) {
+        trace->range_count=0;
+        trace->imu_velocity_delta=trace->accel_bias_velocity_delta=0.;
+        bias_up_delta=&trace->accel_bias_velocity_delta;
+    }
     if (samples.empty()) return true;
     Filter projected=*this;
     auto next=samples.begin();
@@ -165,29 +172,44 @@ bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSamp
         last_range=range.stamp;
         const auto begin=next;
         while (next!=samples.end() && next->stamp<=range.stamp) ++next;
-        if (!projected.project(begin,next)) return false;
+        if (!projected.project(begin,next,bias_up_delta)) return false;
         if (range.stamp>projected.stamp && (next==samples.end()
-            || !projected.predict(*next,range.stamp))) return false;
+            || !projected.predict(*next,range.stamp,bias_up_delta))) return false;
         // A gated range is skipped; only invalid IMU prediction fails projection.
-        projected.correct_range(range.distance,profile);
+        const double velocity_before=projected.state[5];
+        const bool accepted=projected.correct_range(range.distance,profile);
+        if (trace) {
+            const double change=projected.state[5]-velocity_before;
+            range_velocity_delta+=change;
+            if (trace->range_count<trace->ranges.size())
+                trace->ranges[trace->range_count++]={range.stamp,change,accepted};
+        }
     }
-    if (!projected.project(next,samples.end())) return false;
+    if (!projected.project(next,samples.end(),bias_up_delta)) return false;
+    if (trace) {
+        trace->imu_velocity_delta=projected.state[5]-state[5]-range_velocity_delta
+            -trace->accel_bias_velocity_delta;
+    }
     *this=projected;
     return true;
 }
 bool vertical_output(const Filter& estimate, const Filter* previous,
-                     const std::vector<Imu>& intervals, std::array<double,2>& output) {
+                     const std::vector<Imu>& intervals, std::array<double,2>& output,
+                     double* imu_velocity_delta) {
     if (!std::isfinite(estimate.stamp) || !std::isfinite(estimate.state[2])
         || !std::isfinite(estimate.state[5])) return false;
     // Output may pause while range is unavailable even though fusion keeps running.
     // After a gap, resume from the fresh EKF instead of projecting an expired output.
     if (!previous || estimate.stamp-previous->stamp>.5) {
         output={{estimate.state[2],estimate.state[5]}};
+        if (imu_velocity_delta) *imu_velocity_delta=0.;
         return true;
     }
     Filter predicted=*previous;
-    return predicted.project(intervals) && !pals_ekf_vertical_output(output.data(),
-        estimate.state[2],estimate.state[5],predicted.state[5]-previous->state[5],
+    if (!predicted.project(intervals)) return false;
+    const double delta=predicted.state[5]-previous->state[5];
+    if (imu_velocity_delta) *imu_velocity_delta=delta;
+    return !pals_ekf_vertical_output(output.data(),estimate.state[2],estimate.state[5],delta,
         estimate.stamp-previous->stamp);
 }
 bool Filter::correct(const cv::Mat& innovation, const cv::Mat& h, const cv::Mat& r, double gate, bool xy_only) {

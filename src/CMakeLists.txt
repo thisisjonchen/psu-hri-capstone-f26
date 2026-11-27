@@ -29,6 +29,7 @@ add_message_files(
   MspImu.msg
   IntegratedImu.msg
   EkfVerticalTrace.msg
+  EkfVerticalPredictionTrace.msg
 )
 
 generate_messages(

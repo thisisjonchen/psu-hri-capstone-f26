@@ -10,6 +10,7 @@
 #include <std_msgs/UInt32.h>
 #include <pidrone_pkg/Mode.h>
 #include <pidrone_pkg/IntegratedImu.h>
+#include <pidrone_pkg/EkfVerticalPredictionTrace.h>
 #include <pidrone_pkg/EkfVerticalTrace.h>
 #include <pidrone_pkg/State.h>
 #include <atomic>
@@ -79,6 +80,8 @@ public:
         ready_pub_=node_.advertise<std_msgs::Bool>("pidrone/ekf/local_ready",1);
         status_pub_=node_.advertise<diagnostic_msgs::DiagnosticArray>("pidrone/ekf/status",1);
         trace_pub_=node_.advertise<pidrone_pkg::EkfVerticalTrace>("pidrone/ekf/vertical_trace",10);
+        prediction_trace_pub_=node_.advertise<pidrone_pkg::EkfVerticalPredictionTrace>(
+            "pidrone/ekf/vertical_prediction_trace",10);
         const auto transport=ros::TransportHints().tcpNoDelay();
         imu_sub_=node_.subscribe("pidrone/imu_integrated",100,&Node::imu,this,transport);
         range_sub_=node_.subscribe("pidrone/range",10,&Node::range,this,transport);
@@ -98,7 +101,7 @@ private:
     ros::NodeHandle node_,private_;
     pals::Profile profile_;
     pals::LiveEKF filter_;
-    ros::Publisher state_pub_,odom_pub_,ready_pub_,status_pub_,trace_pub_;
+    ros::Publisher state_pub_,odom_pub_,ready_pub_,status_pub_,trace_pub_,prediction_trace_pub_;
     ros::Subscriber imu_sub_,range_sub_,image_sub_,camera_sub_,mode_sub_,uwb_sub_,generation_sub_;
     ros::WallTimer timer_;
     std::string body_frame_,frame_;
@@ -122,6 +125,8 @@ private:
     std::uint32_t last_sequence_=0,last_sample_us_=0;
     pals::Filter last_output_;
     std::array<double,2> vertical_output_ = {};
+    std::array<double,2> shadow_vertical_output_ = {};
+    std::int64_t last_shadow_stamp_=0;
     bool ready_sent_=false,last_ready_=false;
     std::string last_ready_reason_;
     ros::WallTime ready_at_,status_at_;
@@ -153,7 +158,7 @@ private:
         if (stamp>0 && stamp>static_cast<std::uint64_t>(last_range_stamp_)
             && pals::valid_range(msg->range,msg->min_range,msg->max_range)) {
             ranges_.push_back(msg); last_range_stamp_=stamp;
-            while (ranges_.size()>64) ranges_.pop_front();
+            while (ranges_.size()>pals::ProjectionTrace::max_ranges) ranges_.pop_front();
         }
         Event e; e.kind=Event::RANGE; e.range=msg; enqueue(e);
     }
@@ -278,12 +283,16 @@ private:
             if (ns<=stamp) ranges.push_back({(ns-s.origin_ns)/1.e9,range->range,range->min_range,range->max_range});
         }
         // Rebuild from the delayed snapshot each time; projected corrections never feed it back.
-        if (!estimate.project(intervals,ranges,profile_)) {
+        const bool trace_prediction=prediction_trace_pub_.getNumSubscribers()!=0;
+        pals::ProjectionTrace projection;
+        if (!estimate.project(intervals,ranges,profile_,trace_prediction ? &projection : nullptr)) {
             fail("Invalid output IMU interval or projection");
             publish_ready(false,"Invalid output IMU interval or projection",s); return;
         }
         auto vertical=vertical_output_;
-        if (!pals::vertical_output(estimate,last_published_ ? &last_output_ : nullptr,intervals,vertical)) {
+        double output_imu_delta=0.;
+        if (!pals::vertical_output(estimate,last_published_ ? &last_output_ : nullptr,intervals,vertical,
+                                  trace_prediction ? &output_imu_delta : nullptr)) {
             fail("Invalid vertical output prediction");
             publish_ready(false,"Invalid vertical output prediction",s); return;
         }
@@ -316,9 +325,49 @@ private:
             state_pub_.publish(state);
         }
         odom_pub_.publish(odom);
+        const auto previous_stamp=last_published_;
+        const double output_dt=previous_stamp ? estimate.stamp-last_output_.stamp : 0.;
         last_output_=estimate; vertical_output_=vertical; last_published_=stamp;
         std::string reason; publish_ready(s.ready(after,estimate,reason),reason,s);
         publish_trace(s,estimate,vertical,stamp);
+        if (trace_prediction) publish_prediction_trace(s,estimate,vertical,projection,
+            output_imu_delta,output_dt,previous_stamp,stamp);
+    }
+    void publish_prediction_trace(const pals::Snapshot& s,const pals::Filter& projected,
+            const std::array<double,2>& output,const pals::ProjectionTrace& trace,
+            double imu_delta,double dt,std::int64_t previous_stamp,std::int64_t stamp) noexcept {
+        try {
+            if (!previous_stamp || last_shadow_stamp_!=previous_stamp || dt>.5) {
+                shadow_vertical_output_=output;
+            } else if (pals::track_vertical_output(shadow_vertical_output_.data(),projected.state[2],
+                       projected.state[5],imu_delta,dt,.05)) {
+                last_shadow_stamp_=0;
+                return;
+            }
+            last_shadow_stamp_=stamp;
+            pidrone_pkg::EkfVerticalPredictionTrace msg;
+            msg.header.stamp.fromNSec(stamp);
+            msg.header.frame_id=frame_;
+            msg.fusion_stamp.fromNSec(s.origin_ns+std::llround(s.filter.stamp*1.e9));
+            msg.fusion_velocity=s.filter.state[5];
+            msg.projected_velocity=projected.state[5];
+            msg.projection_imu_delta_velocity=trace.imu_velocity_delta;
+            msg.projection_accel_bias_delta_velocity=trace.accel_bias_velocity_delta;
+            for (std::size_t i=0;i<trace.range_count;++i) {
+                const auto& range=trace.ranges[i];
+                ros::Time range_stamp;
+                range_stamp.fromNSec(s.origin_ns+std::llround(range.stamp*1.e9));
+                msg.range_stamps.push_back(range_stamp);
+                msg.range_accepted.push_back(range.accepted);
+                msg.range_delta_velocities.push_back(range.velocity_delta);
+            }
+            msg.output_imu_delta_velocity=imu_delta;
+            msg.output_height_100ms=output[0];
+            msg.output_velocity_100ms=output[1];
+            msg.output_height_50ms=shadow_vertical_output_[0];
+            msg.output_velocity_50ms=shadow_vertical_output_[1];
+            prediction_trace_pub_.publish(msg);
+        } catch (...) {}  // Diagnostics must not interrupt flight estimation.
     }
     void publish_trace(const pals::Snapshot& s,const pals::Filter& projected,
                        const std::array<double,2>& output,std::int64_t stamp) noexcept {
