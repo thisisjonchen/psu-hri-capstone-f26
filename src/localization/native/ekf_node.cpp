@@ -7,6 +7,7 @@
 #include <sensor_msgs/CompressedImage.h>
 #include <sensor_msgs/Range.h>
 #include <std_msgs/Bool.h>
+#include <std_msgs/Float64.h>
 #include <std_msgs/UInt32.h>
 #include <pidrone_pkg/Mode.h>
 #include <pidrone_pkg/IntegratedImu.h>
@@ -21,7 +22,8 @@
 #include <thread>
 
 namespace {
-constexpr double shadow_vertical_accel_noise_scale=2.;
+constexpr double high_vertical_accel_noise_scale=2.;
+constexpr double high_vertical_accel_noise_stddev=pals::vertical_accel_noise_stddev*high_vertical_accel_noise_scale;
 
 void numbers(XmlRpc::XmlRpcValue value,std::vector<double>& out) {
     if (value.getType()==XmlRpc::XmlRpcValue::TypeArray) {
@@ -93,6 +95,8 @@ public:
         image_sub_=node_.subscribe("raspicam_node/image/compressed",10,&Node::image,this,transport);
         camera_sub_=node_.subscribe("raspicam_node/camera_info",1,&Node::camera,this);
         mode_sub_=node_.subscribe("pidrone/mode",10,&Node::mode,this,transport);
+        noise_setting_sub_=node_.subscribe("pidrone/desired/vertical_projection_accel_noise_stddev",1,
+                                          &Node::set_vertical_projection_noise,this,transport);
         uwb_sub_=node_.subscribe("pidrone/ekf/uwb",10,&Node::uwb,this,transport);
         generation_sub_=node_.subscribe("pidrone/localization/generation",1,&Node::generation,this);
         timer_=node_.createWallTimer(ros::WallDuration(.05),&Node::watchdog,this);
@@ -107,7 +111,7 @@ private:
     pals::Profile profile_;
     pals::LiveEKF filter_;
     ros::Publisher state_pub_,odom_pub_,ready_pub_,status_pub_,trace_pub_,prediction_trace_pub_,noise_trace_pub_;
-    ros::Subscriber imu_sub_,range_sub_,image_sub_,camera_sub_,mode_sub_,uwb_sub_,generation_sub_;
+    ros::Subscriber imu_sub_,range_sub_,image_sub_,camera_sub_,mode_sub_,uwb_sub_,generation_sub_,noise_setting_sub_;
     ros::WallTimer timer_;
     std::string body_frame_,frame_;
     std::thread worker_;
@@ -128,13 +132,21 @@ private:
     std::int64_t last_trace_stamp_=0;
     std::uint64_t last_trace_range_=0;
     std::uint32_t last_sequence_=0,last_sample_us_=0;
+    struct VerticalProjection {
+        pals::Filter estimate;
+        pals::ProjectionTrace trace;
+        std::array<double,2> output={};
+        double imu_delta=0.;
+    };
     pals::Filter last_output_;
     std::array<double,2> vertical_output_ = {};
     std::array<double,2> shadow_vertical_output_ = {};
     std::int64_t last_shadow_stamp_=0;
-    pals::Filter previous_noise_shadow_;
-    std::array<double,2> noise_shadow_output_ = {};
-    std::int64_t last_noise_shadow_stamp_=0;
+    pals::Filter last_high_noise_output_;
+    std::array<double,2> high_noise_vertical_output_ = {};
+    std::int64_t last_high_noise_stamp_=0;
+    ros::WallTime disarmed_at_;
+    bool high_noise_selected_=false,high_noise_active_=false;
     bool ready_sent_=false,last_ready_=false;
     std::string last_ready_reason_;
     ros::WallTime ready_at_,status_at_;
@@ -172,7 +184,26 @@ private:
     }
     void image(const sensor_msgs::CompressedImage::ConstPtr& msg) { Event e; e.kind=Event::IMAGE; e.image=msg; enqueue(e); }
     void camera(const sensor_msgs::CameraInfo::ConstPtr& msg) { Event e; e.kind=Event::CAMERA; e.camera=msg; enqueue(e); }
-    void mode(const pidrone_pkg::Mode::ConstPtr& msg) { Event e; e.kind=Event::MODE; e.mode=msg; enqueue(e); }
+    void mode(const pidrone_pkg::Mode::ConstPtr& msg) {
+        disarmed_at_=msg->mode=="DISARMED" ? ros::WallTime::now() : ros::WallTime();
+        Event e; e.kind=Event::MODE; e.mode=msg; enqueue(e);
+    }
+    void set_vertical_projection_noise(const std_msgs::Float64::ConstPtr& msg) {
+        if (msg->data!=pals::vertical_accel_noise_stddev && msg->data!=high_vertical_accel_noise_stddev) {
+            ROS_WARN("Vertical projection noise must be %.2f or %.2f",pals::vertical_accel_noise_stddev,
+                     high_vertical_accel_noise_stddev);
+            return;
+        }
+        const auto now=ros::WallTime::now();
+        if (disarmed_at_.isZero() || now<disarmed_at_ || (now-disarmed_at_).toSec()>.5) {
+            ROS_WARN("Change vertical projection noise while disarmed");
+            return;
+        }
+        const bool select_high=msg->data==high_vertical_accel_noise_stddev;
+        if (select_high==high_noise_selected_) return;
+        high_noise_selected_=select_high;
+        ROS_INFO("Selected vertical projection acceleration noise %.2f",msg->data);
+    }
     void uwb(const geometry_msgs::PoseWithCovarianceStamped::ConstPtr& msg) {
         if (msg->header.frame_id!=frame_) { ROS_WARN_THROTTLE(5.,"Ignoring UWB in frame %s",msg->header.frame_id.c_str()); return; }
         if (msg->header.stamp>ros::Time::now()) return;
@@ -235,15 +266,17 @@ private:
             status.level=value ? status.OK : status.WARN;
             status.message=reason;
             const double t=output.header.stamp.toSec();
-            auto add_age=[&](const char* key,bool available,double age) {
+            auto add_value=[&](const char* key,bool available,double value) {
                 diagnostic_msgs::KeyValue field;
-                field.key=key; field.value=available ? std::to_string(age) : "missing";
+                field.key=key; field.value=available ? std::to_string(value) : "missing";
                 status.values.push_back(field);
             };
-            add_age("raw_range_age_s",!raw_range_stamp_.isZero(),t-raw_range_stamp_.toSec());
-            add_age("accepted_range_age_s",s.range_aid>=0.,t-s.origin_ns/1.e9-s.range_aid);
-            add_age("accepted_uwb_age_s",s.uwb_aid>=0.,t-s.origin_ns/1.e9-s.uwb_aid);
-            add_age("ekf_odometry_age_s",last_published_>0,t-last_published_/1.e9);
+            add_value("raw_range_age_s",!raw_range_stamp_.isZero(),t-raw_range_stamp_.toSec());
+            add_value("accepted_range_age_s",s.range_aid>=0.,t-s.origin_ns/1.e9-s.range_aid);
+            add_value("accepted_uwb_age_s",s.uwb_aid>=0.,t-s.origin_ns/1.e9-s.uwb_aid);
+            add_value("ekf_odometry_age_s",last_published_>0,t-last_published_/1.e9);
+            add_value("active_vertical_accel_noise_stddev",last_published_>0,
+                      high_noise_active_ ? high_vertical_accel_noise_stddev : pals::vertical_accel_noise_stddev);
             diagnostic_msgs::KeyValue uwb;
             uwb.key="uwb_late_fixes"; uwb.value=std::to_string(s.uwb_late); status.values.push_back(uwb);
             uwb.key="uwb_rejected_fixes"; uwb.value=std::to_string(s.uwb_rejected); status.values.push_back(uwb);
@@ -281,7 +314,6 @@ private:
                 auto sample=raw.sample; sample.stamp=relative; intervals.push_back(sample);
             }
         }
-        pals::Filter estimate=s.filter;
         std::vector<pals::RangeSample> ranges;
         const auto fused=s.origin_ns+std::llround(s.filter.stamp*1.e9);
         while (!ranges_.empty() && ranges_.front()->header.stamp.toNSec()<=static_cast<std::uint64_t>(fused))
@@ -293,18 +325,31 @@ private:
         // Rebuild from the delayed snapshot each time; projected corrections never feed it back.
         const bool trace_prediction=prediction_trace_pub_.getNumSubscribers()!=0;
         const bool trace_noise=noise_trace_pub_.getNumSubscribers()!=0;
-        pals::ProjectionTrace projection;
-        if (!estimate.project(intervals,ranges,profile_,(trace_prediction || trace_noise) ? &projection : nullptr)) {
+        VerticalProjection standard;
+        standard.estimate=s.filter;
+        if (!standard.estimate.project(intervals,ranges,profile_,
+                                       (trace_prediction || trace_noise) ? &standard.trace : nullptr)) {
             fail("Invalid output IMU interval or projection");
             publish_ready(false,"Invalid output IMU interval or projection",s); return;
         }
-        auto vertical=vertical_output_;
-        double output_imu_delta=0.;
-        if (!pals::vertical_output(estimate,last_published_ ? &last_output_ : nullptr,intervals,vertical,
-                                  trace_prediction ? &output_imu_delta : nullptr)) {
+        const auto previous_stamp=last_published_;
+        standard.output=vertical_output_;
+        if (!pals::vertical_output(standard.estimate,previous_stamp ? &last_output_ : nullptr,intervals,
+                                  standard.output,trace_prediction ? &standard.imu_delta : nullptr)) {
             fail("Invalid vertical output prediction");
             publish_ready(false,"Invalid vertical output prediction",s); return;
         }
+        VerticalProjection higher;
+        double high_compute_s=0.;
+        const bool using_high=high_noise_selected_ && project_high_noise(s,intervals,ranges,previous_stamp,
+            trace_noise,trace_prediction,higher,high_compute_s);
+        if (high_noise_selected_ && !using_high)
+            ROS_WARN_THROTTLE(1.,"Vertical projection at %.2f failed; using %.2f",
+                              high_vertical_accel_noise_stddev,pals::vertical_accel_noise_stddev);
+        // The comparison changes only world-Z height and climb rate in the published state.
+        const auto& active=using_high ? higher : standard;
+        const auto& estimate=standard.estimate;
+        const auto& vertical=active.output;
         pals::Output output=pals::body_output(estimate,history_.back().rate);
         const double height_error=vertical[0]-estimate.state[2];
         const pals::Vec velocity_error=pals::rotation(output.quaternion).t()
@@ -334,48 +379,71 @@ private:
             state_pub_.publish(state);
         }
         odom_pub_.publish(odom);
-        const auto previous_stamp=last_published_;
         const double output_dt=previous_stamp ? estimate.stamp-last_output_.stamp : 0.;
-        last_output_=estimate; vertical_output_=vertical; last_published_=stamp;
+        last_output_=estimate; vertical_output_=standard.output; last_published_=stamp;
+        if (using_high!=high_noise_active_) last_shadow_stamp_=0;
+        high_noise_active_=using_high;
         std::string reason; publish_ready(s.ready(after,estimate,reason),reason,s);
-        publish_trace(s,estimate,vertical,stamp);
-        if (trace_prediction) publish_prediction_trace(s,estimate,vertical,projection,
-            output_imu_delta,output_dt,previous_stamp,stamp);
-        if (trace_noise) publish_noise_trace(s,estimate,intervals,ranges,vertical,projection,previous_stamp,stamp);
+        publish_trace(s,active.estimate,vertical,stamp);
+        if (trace_prediction) publish_prediction_trace(s,active.estimate,vertical,active.trace,
+            active.imu_delta,output_dt,previous_stamp,stamp);
+        // Keep the diagnostic-only computation after publication in the baseline run.
+        const bool have_high=using_high || (!high_noise_selected_ && trace_noise && project_high_noise(
+            s,intervals,ranges,previous_stamp,true,false,higher,high_compute_s));
+        if (have_high) {
+            last_high_noise_output_=higher.estimate;
+            high_noise_vertical_output_=higher.output;
+            last_high_noise_stamp_=stamp;
+            if (trace_noise) publish_noise_trace(s,active,using_high ? standard : higher,
+                                                 using_high,high_compute_s,stamp);
+        }
     }
-    void publish_noise_trace(const pals::Snapshot& s,const pals::Filter& active,
+    bool project_high_noise(const pals::Snapshot& s,
             const std::vector<pals::Imu>& intervals,const std::vector<pals::RangeSample>& ranges,
-            const std::array<double,2>& active_output,const pals::ProjectionTrace& active_trace,
-            std::int64_t previous_stamp,std::int64_t stamp) noexcept {
+            std::int64_t previous_stamp,bool trace_noise,bool trace_prediction,
+            VerticalProjection& higher,double& compute_s) noexcept {
         try {
-            const auto started=ros::WallTime::now();
-            pals::Filter shadow=s.filter;
-            pals::ProjectionTrace shadow_trace;
-            if (!shadow.project(intervals,ranges,profile_,&shadow_trace,shadow_vertical_accel_noise_scale)
-                || shadow_trace.range_count!=active_trace.range_count) return;
-            const auto* previous=previous_stamp && last_noise_shadow_stamp_==previous_stamp
-                ? &previous_noise_shadow_ : nullptr;
-            if (!pals::vertical_output(shadow,previous,intervals,noise_shadow_output_)) return;
-            previous_noise_shadow_=shadow;
-            last_noise_shadow_stamp_=stamp;
-            const double compute_s=(ros::WallTime::now()-started).toSec();
-
+            const auto started=trace_noise ? ros::WallTime::now() : ros::WallTime();
+            higher.estimate=s.filter;
+            if (!higher.estimate.project(intervals,ranges,profile_,
+                    (trace_noise || trace_prediction) ? &higher.trace : nullptr,high_vertical_accel_noise_scale))
+                return false;
+            const pals::Filter* previous=nullptr;
+            if (previous_stamp && last_high_noise_stamp_==previous_stamp) {
+                previous=&last_high_noise_output_;
+                higher.output=high_noise_vertical_output_;
+            } else if (previous_stamp && high_noise_selected_) {
+                // Resume smoothly from the published baseline after a failed candidate sample.
+                previous=&last_output_;
+                higher.output=vertical_output_;
+            }
+            if (!pals::vertical_output(higher.estimate,previous,intervals,higher.output,
+                                       trace_prediction ? &higher.imu_delta : nullptr)) return false;
+            if (trace_noise) compute_s=(ros::WallTime::now()-started).toSec();
+            return true;
+        } catch (...) { return false; }
+    }
+    void publish_noise_trace(const pals::Snapshot& s,const VerticalProjection& active,
+            const VerticalProjection& shadow,bool using_high,double compute_s,std::int64_t stamp) noexcept {
+        try {
+            if (active.trace.range_count!=shadow.trace.range_count) return;
             pidrone_pkg::EkfVerticalNoiseTrace msg;
             msg.header.stamp.fromNSec(stamp);
             msg.header.frame_id=frame_;
             msg.fusion_stamp.fromNSec(s.origin_ns+std::llround(s.filter.stamp*1.e9));
-            msg.active_vertical_accel_noise_stddev=pals::vertical_accel_noise_stddev;
-            msg.shadow_vertical_accel_noise_stddev=pals::vertical_accel_noise_stddev*shadow_vertical_accel_noise_scale;
-            msg.active_projected_velocity=active.state[5];
-            msg.shadow_projected_velocity=shadow.state[5];
-            msg.active_output_height=active_output[0];
-            msg.active_output_velocity=active_output[1];
-            msg.shadow_output_height=noise_shadow_output_[0];
-            msg.shadow_output_velocity=noise_shadow_output_[1];
+            const double standard=pals::vertical_accel_noise_stddev;
+            msg.active_vertical_accel_noise_stddev=using_high ? high_vertical_accel_noise_stddev : standard;
+            msg.shadow_vertical_accel_noise_stddev=using_high ? standard : high_vertical_accel_noise_stddev;
+            msg.active_projected_velocity=active.estimate.state[5];
+            msg.shadow_projected_velocity=shadow.estimate.state[5];
+            msg.active_output_height=active.output[0];
+            msg.active_output_velocity=active.output[1];
+            msg.shadow_output_height=shadow.output[0];
+            msg.shadow_output_velocity=shadow.output[1];
             msg.shadow_compute_s=compute_s;
-            for (std::size_t i=0;i<active_trace.range_count;++i) {
-                const auto& current=active_trace.ranges[i];
-                const auto& candidate=shadow_trace.ranges[i];
+            for (std::size_t i=0;i<active.trace.range_count;++i) {
+                const auto& current=active.trace.ranges[i];
+                const auto& candidate=shadow.trace.ranges[i];
                 ros::Time range_stamp;
                 range_stamp.fromNSec(s.origin_ns+std::llround(current.stamp*1.e9));
                 msg.range_stamps.push_back(range_stamp);

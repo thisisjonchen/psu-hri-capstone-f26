@@ -16,5 +16,5 @@ bool[] active_range_accepted
 bool[] shadow_range_accepted
 float64[] active_range_delta_velocities
 float64[] shadow_range_delta_velocities
-# Wall time spent computing the shadow projection and smoother.
+# Wall time spent computing the 0.60 projection and smoother.
 float64 shadow_compute_s
