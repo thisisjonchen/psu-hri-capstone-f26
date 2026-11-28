@@ -45,7 +45,7 @@ VERTICAL_TRACE_TOPIC = '/pidrone/ekf/vertical_trace'
 ROS_TOPICS = (
     '/pidrone/imu', '/pidrone/imu_msp', '/pidrone/imu_integrated', '/pidrone/range',
     '/pidrone/battery',
-    '/pidrone/fly_commands', '/pidrone/mode',
+    '/pidrone/fly_commands', '/pidrone/controller/trim', '/pidrone/mode',
     '/pidrone/heartbeat/pid_controller',
     '/pidrone/desired/takeoff_height', '/pidrone/desired/pose', '/pidrone/desired/land',
     '/raspicam_node/image/compressed',

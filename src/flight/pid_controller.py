@@ -399,6 +399,10 @@ def main():
     rospy.Subscriber('/pidrone/desired/mode', Mode, pid_controller.desired_mode_callback)
     rospy.Subscriber('/pidrone/position_control', Bool, pid_controller.position_control_callback)
     rospy.Subscriber('/pidrone/reset_transform', Empty, pid_controller.reset_callback)
+    from geometry_msgs.msg import Vector3Stamped
+    # Learned integral trim (m/s^2): x/y velocity PI (heading-level right/forward), z climb-rate PI.
+    # Diagnostic only; z/g approximates the fractional extra weight the drone is carrying.
+    trim_pub = rospy.Publisher('/pidrone/controller/trim', Vector3Stamped, queue_size=1)
     pid_controller.preflight_pub = rospy.Publisher('/pidrone/coordination/preflight', FlightReadiness, queue_size=1)
     rospy.Subscriber('/pidrone/localization/local_ready', Bool, pid_controller.local_ready_callback, queue_size=1)
     rospy.Subscriber('/pidrone/localization/horizontal_velocity_fault', Bool,
@@ -420,6 +424,12 @@ def main():
             if issue is None:
                 pid_controller.heartbeat_pub.publish(Empty())
                 fly_command = pid_controller.step()
+                trim = Vector3Stamped()
+                # Stamp with the controller time that produced these integrals.
+                trim.header.stamp = rospy.Time.from_sec(pid_controller.altitude.time)
+                trim.vector.x, trim.vector.y = pid_controller.velocity.integral
+                trim.vector.z = pid_controller.altitude.integral
+                trim_pub.publish(trim)
                 if pid_controller.current_mode == 'FLYING' and pid_controller.desired_mode == 'FLYING':
                     pid_controller.publish_cmd(fly_command)
                     rospy.logdebug_throttle(1, 'Altitude target=%s estimated=%.3f m climb=%.3f m/s throttle=%.1f' % (
