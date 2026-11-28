@@ -8,7 +8,7 @@ import rospy
 import serial
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import Point, PoseWithCovarianceStamped
-from pidrone_pkg.msg import AnchorLayout
+from pidrone_pkg.msg import AnchorLayout, UwbRanges
 from sensor_msgs.msg import Imu, Range
 
 from localization import finite, monotonic
@@ -53,6 +53,7 @@ class UWBLocalizationNode(object):
         # Publish live observations, rather than latching a layout that could be
         # delivered as fresh long after the tag has disconnected.
         self.anchor_pub = rospy.Publisher('pidrone/localization/anchors', AnchorLayout, queue_size=1)
+        self.ranges_pub = rospy.Publisher('pidrone/localization/uwb_ranges', UwbRanges, queue_size=10)
         self.range_sub = rospy.Subscriber(
             rospy.get_param('~range_topic', 'pidrone/range'), Range, self.range_callback, queue_size=1)
         self.imu_sub = rospy.Subscriber(
@@ -118,6 +119,9 @@ class UWBLocalizationNode(object):
             self.anchor_pub.publish(anchors)
             self.last_anchor_published = anchor_stamp
             self.last_anchor_time = anchors.header.stamp
+            if sample is not None and len(sample.anchors) >= 3:
+                self.ranges_pub.publish(UwbRanges(header=anchors.header, anchor_ids=anchors.anchor_ids,
+                    positions=anchors.positions, distances=[anchor.distance for anchor in sample.anchors]))
         if fix is not None and anchor_stamp != self.last_published:
             # The same range report may become solvable on a later step.
             self.xy_pub.publish(self.pose_message(fix.x, fix.y, self.last_anchor_time))

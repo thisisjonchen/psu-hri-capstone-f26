@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shlex
+import socket
 import struct
 import subprocess
 import sys
@@ -305,6 +306,7 @@ def worker(folder, user_home):
 GYRO_CHECK = '''
 from __future__ import print_function
 import math
+import sys
 import time
 import rospy
 from pidrone_pkg.msg import IntegratedImu, Mode
@@ -334,7 +336,7 @@ def receive(message):
     samples.append((message.integration_time_us*1.e-6, [x*scale for x in q[:3]]))
 rospy.Subscriber('/pidrone/imu_integrated', IntegratedImu, receive, queue_size=100)
 rospy.Subscriber('/pidrone/mode', Mode, lambda m: modes.append((m.mode, monotonic())))
-deadline = monotonic() + 20
+deadline = monotonic() + int(sys.argv[1])
 while monotonic() < deadline and not rospy.is_shutdown():
     if started and monotonic() - started[0] >= 10:
         break
@@ -475,12 +477,36 @@ def warm_reboot(restart=False):
     # The launcher starts FC communication once, with the rest of the nodes.
 
 
-def check_gyro():
-    result = subprocess.run(['docker', 'exec', '-i', 'pidrone_pkg', 'bash', '-ic', 'timeout 25 python -'],
-                            input=GYRO_CHECK, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            universal_newlines=True, timeout=30)
-    require(result.returncode == 0, 'FC restarted, but gyro verification failed: ' + result.stdout)
-    print(result.stdout.strip().splitlines()[-1])
+def bridge_listening():
+    try:
+        with socket.create_connection(('127.0.0.1', 9090), timeout=0.25):
+            return True
+    except OSError:
+        return False
+
+
+def check_gyro(during_startup=False):
+    # Give the observer the bridge's startup allowance while keeping the same
+    # post-bridge timeout and IMU collection window.
+    startup = 60 if during_startup else 0
+    observe = 'python boot/wait_for_ros_master.py && exec python -c %s %d' % (
+        shlex.quote(GYRO_CHECK), startup + 20)
+    command = ['docker', 'exec', 'pidrone_pkg', 'bash', '-ic',
+               'exec timeout "$1" bash -c "$2"', 'bash', str(startup + 25), observe]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          universal_newlines=True) as observer:
+        try:
+            if during_startup:
+                wait_for(bridge_listening, 'rosbridge did not start; check screen window 6 (rosbridge).',
+                         seconds=startup)
+            output, _ = observer.communicate(timeout=25)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError('FC restarted, but gyro verification timed out.')
+        finally:
+            if observer.poll() is None:
+                observer.kill()
+    require(observer.returncode == 0, 'FC restarted, but gyro verification failed: ' + output)
+    print(output.strip().splitlines()[-1])
 
 
 
@@ -553,7 +579,9 @@ def main():
     flash_args.add_argument('--user-home', type=Path, required=True)
     actions.add_parser('restart', help='stop all nodes and warm reboot the FC')
     actions.add_parser('reboot', help='stop FC and localization and warm reboot the FC')
-    actions.add_parser('check', help='verify stationary gyro readings after reboot')
+    check_args = actions.add_parser('check', help='verify stationary gyro readings after reboot')
+    check_args.add_argument('--during-startup', action='store_true',
+                            help='also wait for the replacement rosbridge')
     args = parser.parse_args()
     if args.action is None:
         parser.error('choose flash, restart, reboot or check')
@@ -574,7 +602,7 @@ def main():
     else:
         try:
             if args.action == 'check':
-                check_gyro()
+                check_gyro(during_startup=args.during_startup)
             else:
                 warm_reboot(restart=args.action == 'restart')
         except Exception as error:

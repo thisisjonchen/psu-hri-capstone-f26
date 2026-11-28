@@ -15,6 +15,7 @@
 #include <pidrone_pkg/EkfVerticalPredictionTrace.h>
 #include <pidrone_pkg/EkfVerticalTrace.h>
 #include <pidrone_pkg/State.h>
+#include <pidrone_pkg/UwbRanges.h>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -60,7 +61,7 @@ pals::Profile load_profile(ros::NodeHandle& node) {
     return p;
 }
 struct Event {
-    enum Kind { IMU, RANGE, IMAGE, CAMERA, MODE, UWB } kind;
+    enum Kind { IMU, RANGE, IMAGE, CAMERA, MODE, UWB, UWB_RANGES } kind;
     double received;
     std::int64_t stamp=0;
     pals::Imu imu;
@@ -70,6 +71,7 @@ struct Event {
     sensor_msgs::CameraInfo::ConstPtr camera;
     pidrone_pkg::Mode::ConstPtr mode;
     geometry_msgs::PoseWithCovarianceStamped::ConstPtr uwb;
+    pidrone_pkg::UwbRanges::ConstPtr uwb_ranges;
 };
 
 class Node {
@@ -98,6 +100,7 @@ public:
         noise_setting_sub_=node_.subscribe("pidrone/desired/vertical_projection_accel_noise_stddev",1,
                                           &Node::set_vertical_projection_noise,this,transport);
         uwb_sub_=node_.subscribe("pidrone/ekf/uwb",10,&Node::uwb,this,transport);
+        uwb_ranges_sub_=node_.subscribe("pidrone/ekf/uwb_ranges",10,&Node::uwb_ranges,this,transport);
         generation_sub_=node_.subscribe("pidrone/localization/generation",1,&Node::generation,this);
         timer_=node_.createWallTimer(ros::WallDuration(.05),&Node::watchdog,this);
         worker_=std::thread(&Node::work,this);
@@ -111,7 +114,7 @@ private:
     pals::Profile profile_;
     pals::LiveEKF filter_;
     ros::Publisher state_pub_,odom_pub_,ready_pub_,status_pub_,trace_pub_,prediction_trace_pub_,noise_trace_pub_;
-    ros::Subscriber imu_sub_,range_sub_,image_sub_,camera_sub_,mode_sub_,uwb_sub_,generation_sub_,noise_setting_sub_;
+    ros::Subscriber imu_sub_,range_sub_,image_sub_,camera_sub_,mode_sub_,uwb_sub_,uwb_ranges_sub_,generation_sub_,noise_setting_sub_;
     ros::WallTimer timer_;
     std::string body_frame_,frame_;
     std::thread worker_;
@@ -210,6 +213,12 @@ private:
         if (msg->header.frame_id!=frame_) { ROS_WARN_THROTTLE(5.,"Ignoring UWB in frame %s",msg->header.frame_id.c_str()); return; }
         if (msg->header.stamp>ros::Time::now()) return;
         Event e; e.kind=Event::UWB; e.uwb=msg; enqueue(e);
+    }
+    void uwb_ranges(const pidrone_pkg::UwbRanges::ConstPtr& msg) {
+        const auto count=msg->distances.size();
+        if (msg->header.frame_id!=frame_ || msg->header.stamp>ros::Time::now()
+            || count<3 || count>4 || msg->positions.size()!=count || msg->anchor_ids.size()!=count) return;
+        Event e; e.kind=Event::UWB_RANGES; e.uwb_ranges=msg; enqueue(e);
     }
     void generation(const std_msgs::UInt32::ConstPtr& msg) {
         // Fusion increments the generation when the room layout or clock changes.
@@ -545,6 +554,15 @@ private:
                     const auto& m=*e.uwb;
                     filter_.uwb(m.header.stamp.toNSec(),m.pose.pose.position.x,m.pose.pose.position.y,
                                 std::max(m.pose.covariance[0],m.pose.covariance[7]));
+                } else if (e.kind==Event::UWB_RANGES) {
+                    const auto& m=*e.uwb_ranges;
+                    std::vector<pals::UwbRange> ranges;
+                    ranges.reserve(m.distances.size());
+                    for (std::size_t i=0;i<m.distances.size();++i) {
+                        const auto& p=m.positions[i];
+                        ranges.push_back({pals::Vec(p.x,p.y,p.z),m.distances[i]});
+                    }
+                    filter_.uwb_ranges(m.header.stamp.toNSec(),ranges);
                 } else filter_.mode(e.mode->mode,e.received);
                 const auto completed=filter_.snapshot();
                 if (!completed.fault.empty()) { fail(completed.fault); continue; }

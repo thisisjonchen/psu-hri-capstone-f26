@@ -54,7 +54,7 @@ ROS_TOPICS = (
     '/pidrone/ekf/vertical_prediction_trace',
     '/pidrone/ekf/vertical_noise_trace',
     '/pidrone/ekf/status', '/pidrone/localization/fusion_status',
-    '/pidrone/localization/uwb',
+    '/pidrone/localization/uwb', '/pidrone/ekf/uwb_ranges',
 )
 TELEMETRY_TOPICS = tuple(topic for topic in ROS_TOPICS if not topic.startswith('/raspicam_node/'))
 

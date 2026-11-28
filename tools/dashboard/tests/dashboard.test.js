@@ -1024,6 +1024,7 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   let statusPolls = 0;
   const context = vm.createContext({
     document: { addEventListener() {} }, drones: app.drones,
+    AbortController, TextDecoder,
     setTimeout(callback, delay) { badgeTimers.set(callback, badgeNow + delay); return callback; },
     clearTimeout(callback) { badgeTimers.delete(callback); },
     fetch() { statusPolls++; throw new Error('unexpected status poll'); },
@@ -1140,11 +1141,17 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   pane.running = false; // The routine finishes before the separate explicit-restart scenario.
   pane.attach();
   const oldTerminal = pane.socket, oldRos = drone.ros;
-  let finishRestart;
-  pane.post = (path, body) => {
+  let sendRestartEvent, finishRestart, restartStream;
+  context.fetch = async (path, options) => {
     assert.equal(path, '/api/nodes');
-    assert.equal(body.action, 'restart');
-    return new Promise(resolve => { finishRestart = resolve; });
+    assert.equal(JSON.parse(options.body).action, 'restart');
+    assert.equal(options.headers.Accept, 'application/x-ndjson');
+    return { ok: true, headers: { get: () => 'application/x-ndjson' },
+      body: new ReadableStream({ start(controller) {
+        sendRestartEvent = text => controller.enqueue(new TextEncoder().encode(text));
+        finishRestart = event => { sendRestartEvent(JSON.stringify(event) + '\n'); controller.close(); };
+        restartStream = controller;
+      } }) };
   };
   const restart = pane.restart();
   await assert.rejects(pane.restart(), /already in progress/);
@@ -1152,6 +1159,13 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   assert.equal(statusPolls, pollsBeforeRestart, 'status polling pauses during restart');
   assert.equal(drone.connected, false);
   assert.equal(app.elements.get('drone1-connectionStatus').querySelector('[data-connection-label]').textContent, 'Restarting…');
+  sendRestartEvent('{"progress":"Waiting for valid ');
+  sendRestartEvent('UWB fixes: UWB ranges inconsistent with height or anchor geometry"}\n');
+  await new Promise(setImmediate);
+  assert.match(result.textContent, /Waiting for valid UWB fixes.*anchor geometry/);
+  assert.equal(pane.restarting, true);
+  advanceBadges(9000);
+  assert.equal(result.hidden, false, 'restart progress stays visible until completion');
   oldTerminal.onclose();
   oldRos.open();
   assert.equal(drone.connected, false, 'old callbacks cannot restore the interrupted connection');
@@ -1176,11 +1190,15 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   await cancelled;
   assert.equal(drone.ros, null, 'cancelling prevents a late restart response from reconnecting');
 
-  pane.post = async () => { throw new Error('Restart failed'); };
-  await assert.rejects(pane.restart(), /Restart failed/);
+  const failed = pane.restart();
+  finishRestart({ error: 'Restart failed' });
+  await assert.rejects(failed, /Restart failed/);
   assert.equal(drone.waitUntil, 0);
   assert.equal(pane.restarting, false);
   assert.equal(app.elements.get('drone1-connectionStatus').title, 'Nodes failed to restart');
+  const interrupted = pane.restart();
+  restartStream.close();
+  await assert.rejects(interrupted, /ended before a result arrived/);
 });
 
 test('restart recovers stale routine state but blocks concurrent dashboard actions', async () => {

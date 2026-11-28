@@ -200,7 +200,7 @@ def setup_ssh(drone):
             raise RuntimeError('%s: SSH setup failed: %s' % (drone, error)) from error
 
 
-def run(drone, command, timeout=10):
+def run(drone, command, timeout=10, on_line=None):
     """Run a host command over a reused connection; returns (status, stdout)."""
     with _lock:
         client = _clients.get(drone)
@@ -208,7 +208,16 @@ def run(drone, command, timeout=10):
             client = _clients[drone] = connect(drone)
     try:
         _, stdout, _ = client.exec_command(command, timeout=timeout)
-        output = stdout.read().decode('utf-8', 'replace')
+        if on_line is None:
+            output = stdout.read().decode('utf-8', 'replace')
+        else:
+            lines = []
+            with stdout.channel.makefile('rb') as stream:
+                for data in stream:
+                    line = data.decode('utf-8', 'replace')
+                    lines.append(line)
+                    on_line(line)
+            output = ''.join(lines)
         return stdout.channel.recv_exit_status(), output
     except (OSError, paramiko.SSHException, EOFError) as error:
         client.close()
@@ -253,7 +262,7 @@ def status(drone):
     return {'scripts': script_names(scripts), 'nodes': nodes == '1', 'running': running == '1'}
 
 
-def node_action(drone, action):
+def node_action(drone, action, on_progress=None):
     """Run a disarmed maintenance action through the onboard launcher.
 
     Returns the script's last output line, which summarizes the result.
@@ -261,7 +270,13 @@ def node_action(drone, action):
     host(drone)
     if action != 'restart':
         raise ValueError('Unknown node action: %r' % (action,))
-    code, output = run(drone, START + ' restart 2>&1', timeout=240)
+    def progress(line):
+        prefix = 'Restarting: '
+        if line.startswith(prefix):
+            on_progress(line[len(prefix):].strip())
+
+    code, output = run(drone, START + ' restart 2>&1', timeout=240,
+                       on_line=progress if on_progress is not None else None)
     # Interactive container shells print banners first; the script ends with its result.
     lines = output.strip().splitlines() or ['no output']
     if code:

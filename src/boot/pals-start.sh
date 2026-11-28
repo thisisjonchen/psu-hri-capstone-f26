@@ -50,7 +50,7 @@ resolve_ports() {
 }
 
 wait_for_localization() {
-    docker exec "$container" bash -ic 'timeout 85 python boot/wait_for_localization.py'
+    docker exec "$container" bash -ic 'timeout 85 python -u boot/wait_for_localization.py'
     local status=$?
     [[ $status != 124 ]] || echo "Timed out connecting to localization; check ROS and the SE window." >&2
     return "$status"
@@ -106,7 +106,7 @@ esac
 
 docker start "$container" >/dev/null || exit 1
 if [[ "$action" == restart ]]; then
-    echo "Stopping all nodes, rebooting the FC, and restarting."
+    echo "Restarting: Stopping nodes and rebooting the flight controller."
     run_worker sudo -n python3 "$worker" restart || exit 1
     docker start "$container" >/dev/null || exit 1
 fi
@@ -145,10 +145,11 @@ else
     done
     echo "Started screen session '$session'; waiting for rosbridge..."
 fi
-wait_for_bridge || exit 1
 if [[ "$action" == restart ]]; then
-    # Observe the final FC instance while the EKF initializes in parallel.
-    run_worker python3 "$worker" check || exit 1
+    echo "Restarting: Waiting for rosbridge and checking the gyro."
+    run_worker python3 "$worker" check --during-startup || exit 1
     wait_for_localization || exit 1
     echo "Nodes restarted and localized. $result"
+else
+    wait_for_bridge || exit 1
 fi

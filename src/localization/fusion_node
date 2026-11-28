@@ -15,7 +15,7 @@ import tf
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import Odometry
-from pidrone_pkg.msg import AnchorLayout, Mode, State
+from pidrone_pkg.msg import AnchorLayout, Mode, State, UwbRanges
 from sensor_msgs.msg import Range
 from std_msgs.msg import Bool, UInt32
 
@@ -75,12 +75,16 @@ class FusionLocalizationNode(object):
         self.generation_pub = rospy.Publisher('pidrone/localization/generation', UInt32, queue_size=1, latch=True)
         self.uwb_pub = rospy.Publisher('pidrone/ekf/uwb', PoseWithCovarianceStamped, queue_size=10,
                                        tcp_nodelay=True)
+        self.uwb_ranges_pub = rospy.Publisher('pidrone/ekf/uwb_ranges', UwbRanges, queue_size=10,
+                                              tcp_nodelay=True)
         self.broadcaster = tf.TransformBroadcaster()
         self.subscribers = [
             rospy.Subscriber('pidrone/range', Range, self.range_callback, queue_size=1),
             rospy.Subscriber('pidrone/localization/anchors', AnchorLayout, self.anchors_callback,
                              queue_size=10, tcp_nodelay=True),
             rospy.Subscriber('pidrone/localization/uwb', PoseWithCovarianceStamped, self.uwb_callback,
+                             queue_size=10, tcp_nodelay=True),
+            rospy.Subscriber('pidrone/localization/uwb_ranges', UwbRanges, self.uwb_ranges_callback,
                              queue_size=10, tcp_nodelay=True),
             rospy.Subscriber('pidrone/mode', Mode, self.mode_callback, queue_size=1),
             rospy.Subscriber('pidrone/desired/uwb_airborne_aiding', Bool,
@@ -137,6 +141,11 @@ class FusionLocalizationNode(object):
             if self.disarmed():
                 self.uwb_airborne_aiding = msg.data
 
+    def layout_matches(self, layout):
+        return all(anchor_id in self.layout and np.allclose(
+            position, self.layout[anchor_id], atol=self.layout_tolerance, rtol=0)
+            for anchor_id, position in layout.items())
+
     def anchors_callback(self, msg):
         with self.lock:
             stamp = msg.header.stamp
@@ -154,9 +163,7 @@ class FusionLocalizationNode(object):
                 if not complete:
                     return
                 self.layout = layout
-            elif any(anchor_id not in self.layout or not np.allclose(
-                    position, self.layout[anchor_id], atol=self.layout_tolerance, rtol=0)
-                    for anchor_id, position in layout.items()):
+            elif not self.layout_matches(layout):
                 if complete:
                     # A complete replacement confirms the room reference changed.
                     self.layout_changed = True
@@ -173,6 +180,19 @@ class FusionLocalizationNode(object):
                     or not self.fresh(stamp.to_sec(), rospy.get_time())):
                 return
             self.match_uwb(stamp.to_nsec(), msg)
+
+    def uwb_ranges_callback(self, msg):
+        with self.lock:
+            if (self.layout is None or self.layout_changed or self.ekf_reference_lost
+                    or msg.header.frame_id != self.frame
+                    or not self.fresh(msg.header.stamp.to_sec(), rospy.get_time())
+                    or not (self.uwb_airborne_aiding or self.disarmed())
+                    or len(msg.distances) != len(msg.anchor_ids)):
+                return
+            positions = [(p.x, p.y, p.z) for p in msg.positions]
+            if (anchor_outline(msg.anchor_ids, positions, allow_three=True) is not None
+                    and self.layout_matches(dict(zip(msg.anchor_ids, positions)))):
+                self.uwb_ranges_pub.publish(msg)
 
     def match_uwb(self, stamp_ns, fix=None):
         # A pose and its anchor report share the original serial receipt stamp.

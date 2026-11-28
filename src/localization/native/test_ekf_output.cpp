@@ -314,7 +314,7 @@ TEST(EkfOutput, ProjectionUsesSharedRangeGeometryAndPreservesImuFailure) {
     EXPECT_EQ(seed.covariance,actual.covariance);
 }
 
-TEST(EkfOutput, UwbInitializesAndCorrectsOnlyRoomXYAtFixStamp) {
+TEST(EkfOutput, UwbRangesGateBadLinksAndCorrectOnlyRoomXYAtReportStamp) {
     auto profile=startup_profile();
     profile.uwb_offset=pals::Vec(0.,.038,0.);
     pals::LiveEKF filter(profile);
@@ -329,16 +329,25 @@ TEST(EkfOutput, UwbInitializesAndCorrectsOnlyRoomXYAtFixStamp) {
     EXPECT_NEAR(initialized.position()[0],.438,1.e-9);
     EXPECT_NEAR(initialized.position()[1],-.2,1.e-9);
     auto baseline=filter;
+    const pals::Vec tag(.48,-.12,.05);
+    std::vector<pals::UwbRange> ranges;
+    for (const pals::Vec& anchor:{pals::Vec(-1.,-1.,0.),pals::Vec(2.,-1.,0.),
+                                 pals::Vec(2.,1.,0.),pals::Vec(-1.,1.,0.)})
+        ranges.push_back({anchor,cv::norm(tag-anchor)});
+    const pals::Vec initial_tag(.4,-.2,.05);
+    ranges[0].distance=cv::norm(initial_tag-ranges[0].anchor)+.57;
+    auto inconsistent=ranges;
+    inconsistent[2].distance=cv::norm(initial_tag-ranges[2].anchor)+.40;
     const std::int64_t fix_stamp=11000000000LL;
     for (int i=901;i<=1040;++i) {
         const auto ns=1000000000LL+i*10000000LL;
-        // The fix arrives 50 ms after its stamp and is fused at that stamp.
-        if (i==1005) filter.uwb(fix_stamp,.48,-.12,.01);
-        if (i==1006) filter.uwb(ns-200000000LL,.4,-.2,.01);
-        if (i==1018) filter.uwb(ns,3.,3.,.01);
-        const pals::Imu imu{0.,.01,pals::Quaternion(0.,0.,0.,1.),pals::Vec(0.,0.,.098)};
-        feed_imu(filter,ns,imu,i*.01);
-        feed_imu(baseline,ns,imu,i*.01);
+        if (i==950) filter.uwb(ns,.48,-.12,.01);
+        // Use the three good links at the report time, 50 ms before packet arrival.
+        if (i==1005) filter.uwb_ranges(fix_stamp,ranges);
+        if (i==1006) filter.uwb_ranges(ns-200000000LL,ranges);
+        if (i==1018) filter.uwb_ranges(ns,inconsistent);
+        ground_tick(filter,i);
+        ground_tick(baseline,i);
         if (i==1014) EXPECT_EQ(filter.snapshot().filter.state,baseline.snapshot().filter.state);
     }
     const auto result=filter.snapshot(), reference=baseline.snapshot();

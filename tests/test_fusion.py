@@ -322,11 +322,14 @@ class FusionNodeTest(unittest.TestCase):
 
     def test_airborne_uwb_aiding_can_only_be_changed_while_disarmed(self):
         forwarded = self.messages['pidrone/ekf/uwb']
+        ranges = self.messages['pidrone/ekf/uwb_ranges']
 
         def report_fix():
             self.now += .1
             self.ros_now += .1
-            self.report_anchors()
+            layout = self.report_anchors()
+            self.node.uwb_ranges_callback(NS(header=layout.header, anchor_ids=layout.anchor_ids,
+                                             positions=layout.positions, distances=[2.] * 4))
             fix = Pose()
             fix.header.frame_id, fix.header.stamp = 'map', Stamp(self.ros_now)
             self.node.uwb_callback(fix)
@@ -335,17 +338,20 @@ class FusionNodeTest(unittest.TestCase):
         self.node.uwb_airborne_aiding_callback(NS(data=False))
         report_fix()
         self.assertEqual(len(forwarded), 1)
+        self.assertEqual(len(ranges), 1)
 
         self.node.mode_callback(NS(mode='DISARMED'))
         self.node.uwb_airborne_aiding_callback(NS(data=False))
         report_fix()
         self.assertEqual(len(forwarded), 2)
+        self.assertEqual(len(ranges), 2)
 
         for mode in ('ARMED', 'FLYING'):
             self.node.mode_callback(NS(mode=mode))
             self.node.uwb_airborne_aiding_callback(NS(data=True))
             report_fix()
             self.assertEqual(len(forwarded), 2)
+            self.assertEqual(len(ranges), 2)
 
         self.node.mode_callback(NS(mode='DISARMED'))
         self.now += 1.
@@ -358,6 +364,7 @@ class FusionNodeTest(unittest.TestCase):
         self.node.mode_callback(NS(mode='FLYING'))
         report_fix()
         self.assertEqual(len(forwarded), 3)
+        self.assertEqual(len(ranges), 3)
 
     def test_layout_change_and_clock_reset_invalidate_xy(self):
         forwarded = self.messages['pidrone/ekf/uwb']
@@ -401,23 +408,34 @@ class FusionNodeTest(unittest.TestCase):
     def test_partial_anchor_reports_keep_surveyed_geometry(self):
         self.node = type(self.node)()
         forwarded = self.messages['pidrone/ekf/uwb']
+        ranges = self.messages['pidrone/ekf/uwb_ranges']
+
+        def report_partial(shift=0):
+            layout = self.report_anchors(shift=shift, count=3)
+            self.node.uwb_ranges_callback(NS(header=layout.header, anchor_ids=layout.anchor_ids,
+                                             positions=layout.positions, distances=[2.] * 3))
+            return layout.header.stamp
+
         fix = Pose()
         fix.header.frame_id = 'map'
-        fix.header.stamp = self.report_anchors(count=3).header.stamp
+        fix.header.stamp = report_partial()
         self.node.uwb_callback(fix)
         self.assertEqual(forwarded, [])
+        self.assertEqual(ranges, [])
 
         self.tick()
         self.report_anchors()
         self.tick()
-        fix.header.stamp = self.report_anchors(count=3).header.stamp
+        fix.header.stamp = report_partial()
         self.node.uwb_callback(fix)
         self.assertEqual(len(forwarded), 1)
+        self.assertEqual(len(ranges), 1)
 
         self.tick()
-        fix.header.stamp = self.report_anchors(shift=.03, count=3).header.stamp
+        fix.header.stamp = report_partial(shift=.03)
         self.node.uwb_callback(fix)
         self.assertEqual(len(forwarded), 1)
+        self.assertEqual(len(ranges), 1)
         self.assertEqual(len(self.node.layout), 4)
         self.node.step()
         self.assertTrue(self.messages['pidrone/localization/ready'][-1].data)

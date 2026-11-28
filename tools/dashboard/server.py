@@ -20,6 +20,7 @@ from websockets.protocol import State
 from websockets.sync.server import serve
 
 ROOT = Path(__file__).resolve().parent
+RESTART_STREAM = 'application/x-ndjson'
 sys.path.insert(0, str(ROOT))
 from calibration.calibration_service import AnchorCalibration
 import drones
@@ -105,6 +106,35 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             # The browser closed the request before the response finished.
             self.close_connection = True
 
+    def stream_restart(self, drone, action):
+        self.close_connection = True
+        try:
+            self.send_response(200)
+            self.send_header('Content-Type', RESTART_STREAM)
+            self.send_header('Connection', 'close')
+            self.end_headers()
+        except OSError:
+            return
+
+        browser_connected = True
+
+        def send(value):
+            nonlocal browser_connected
+            if browser_connected:
+                try:
+                    self.wfile.write(json.dumps(value).encode('utf-8') + b'\n')
+                    self.wfile.flush()
+                except OSError:
+                    # Keep reading the SSH command to completion after a browser disconnect.
+                    browser_connected = False
+
+        try:
+            output = drones.node_action(drone, action, on_progress=lambda message: send({'progress': message}))
+        except (ValueError, RuntimeError) as error:
+            send({'error': str(error)})
+        else:
+            send({'output': output})
+
     def do_GET(self):
         if not self.allowed():
             return
@@ -155,7 +185,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self.respond(200, {'started': True})
                 return
             if self.path == '/api/nodes':
-                self.respond(200, {'output': drones.node_action(request['drone'], request['action'])})
+                drone, action = request['drone'], request['action']
+                if self.headers.get('Accept') == RESTART_STREAM:
+                    self.stream_restart(drone, action)
+                else:
+                    self.respond(200, {'output': drones.node_action(drone, action)})
                 return
             if isinstance(request, dict) and request.get('action') == 'status':
                 self.respond(200, self.server.calibration.status())

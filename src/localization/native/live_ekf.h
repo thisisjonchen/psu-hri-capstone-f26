@@ -39,6 +39,7 @@ struct Imu {
     std::array<double,9> packet() const;
 };
 struct RangeSample { double stamp, distance, minimum, maximum; };
+struct UwbRange { Vec anchor; double distance; };
 bool valid_range(double distance, double minimum, double maximum);
 Imu calibrated_imu(double duration, const Quaternion&, const Vec&, const Profile&);
 
@@ -138,7 +139,9 @@ public:
                 const std::vector<double>& distortion, const std::string& model);
     void range(std::int64_t stamp, double distance, double minimum, double maximum);
     void image(std::int64_t stamp, const std::vector<unsigned char>& encoded);
+    // Multilaterated positions establish the initial room reference.
     void uwb(std::int64_t stamp, double x, double y, double variance);
+    void uwb_ranges(std::int64_t stamp, const std::vector<UwbRange>&);
     void invalidate_uwb_reference();
     void imu(std::int64_t stamp, Imu sample, double received, const Vec& force, const Vec& rate);
     Snapshot snapshot() const;
@@ -150,7 +153,7 @@ private:
         Vec rate, force;
         cv::Mat previous, image;
         std::shared_ptr<Camera> camera;
-        cv::Vec2d xy;
+        std::vector<UwbRange> uwb_ranges;
     };
     struct Range { std::int64_t stamp = 0; double value = 0.; } range_;
     struct Initial { Vec force, rate; double range; std::int64_t stamp; };
@@ -185,6 +188,7 @@ private:
     void queue(const Measurement&);
     void drain(double through);
     bool correct(const Measurement&);
+    bool correct_uwb(const Measurement&);
     bool correct_camera(const Measurement&, const Vec& rate);
     bool mean_rate(double start, double end, Vec& rate) const;
     void check_reference(double stamp);

@@ -253,6 +253,9 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
                    for key, mode in [('tag', 0x02), ('failed', 0x82), ('anchor-uuid', 0x8a)]}
         scanner = mock.AsyncMock()
         scanner.discovered_devices_and_advertisement_data = entries
+        fresh_device = NS(address='failed')
+        scan = mock.Mock(return_value=scanner)
+        scan.find_device_by_address = mock.AsyncMock(return_value=fresh_device)
         client = mock.AsyncMock()
         info = {INFO: struct.pack('<Q', 1) + bytes(37), MODE: b'\xc0\x80', PAN: b''}
         client.read_gatt_char.side_effect = lambda key: info[key]
@@ -260,7 +263,7 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
             if device.address == 'failed':
                 raise RuntimeError('connection rejected')
             return client
-        fake = NS(BleakScanner=mock.Mock(return_value=scanner), BleakClient=mock.Mock(side_effect=create),
+        fake = NS(BleakScanner=scan, BleakClient=mock.Mock(side_effect=create),
                   BleakError=RuntimeError)
         with mock.patch.dict(sys.modules, {'bleak': fake}), mock.patch('calibration.pans_ble.asyncio.sleep', new=mock.AsyncMock()):
             boards = await ble._scan(lambda: None)
@@ -270,6 +273,9 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('stale', ble.devices)
         self.assertEqual([call.args[0].address for call in fake.BleakClient.call_args_list],
                          ['failed', 'failed', 'anchor-uuid'])
+        scan.find_device_by_address.assert_awaited_once_with('failed', timeout=5)
+        self.assertIs(fake.BleakClient.call_args_list[1].args[0], fresh_device)
+        self.assertNotIn('failed', ble.devices)
         self.assertRegex(ble.scan_warnings[0], r'failed.*connecting.*connection rejected')
         client.disconnect.assert_awaited_once()
 

@@ -91,7 +91,7 @@ class NodeTest(unittest.TestCase):
                 ('diagnostic_msgs', {'DiagnosticArray': Diagnostics, 'DiagnosticStatus': Status,
                                      'KeyValue': SimpleNamespace}),
                 ('geometry_msgs', {'PoseWithCovarianceStamped': Pose, 'Point': SimpleNamespace}),
-                ('pidrone_pkg', {'AnchorLayout': Layout}),
+                ('pidrone_pkg', {'AnchorLayout': Layout, 'UwbRanges': SimpleNamespace}),
                 ('sensor_msgs', {'Imu': object, 'Range': object})]:
             modules[package] = ModuleType(package)
             modules[package + '.msg'] = ModuleType(package + '.msg')
@@ -141,6 +141,10 @@ class NodeTest(unittest.TestCase):
         self.assertEqual(msg.pose.covariance[35], 1e6)
         self.node.step()
         self.assertEqual(len(self.poses), 1)
+        reports = self.messages['pidrone/localization/uwb_ranges']
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0].header.stamp.to_nsec(), msg.header.stamp.to_nsec())
+        self.assertEqual(reports[0].distances, [a.distance for a in self.node.locator.anchor_sample.anchors])
         self.assertEqual(self.health.level, 0)
         values = {item.key: item.value for item in self.health.values}
         self.assertEqual(values['height_source'], 'ToF')
@@ -181,6 +185,8 @@ class NodeTest(unittest.TestCase):
         self.node.locator.anchor_sample = AnchorSample(anchor_ranges(), self.now)
         self.node.step()
         self.assertEqual(self.poses, [])
+        # The EKF receives fresh radio samples even when the legacy XY fit cannot run.
+        self.assertEqual(len(self.messages['pidrone/localization/uwb_ranges']), 2)
         self.assertIn('ToF', self.health.message)
 
     def test_disconnect_attempts_reconnect_without_publishing_old_fix(self):

@@ -10,6 +10,10 @@
 namespace pals {
 namespace {
 constexpr double gravity_m_s2 = 9.8;
+constexpr double uwb_range_check_variance = .10*.10;
+// Repeated slant ranges can share a persistent bias. Give them less authority
+// than the short-term innovation check suggests.
+constexpr double uwb_range_fusion_variance = .45*.45;
 const Vec gravity(0., 0., -gravity_m_s2);
 std::array<double, 225> density() {
     std::array<double, 225> result = {};
@@ -415,19 +419,19 @@ void LiveEKF::image(std::int64_t stamp,const std::vector<unsigned char>& encoded
     queue(m);
 }
 void LiveEKF::uwb(std::int64_t stamp,double x,double y,double variance) {
-    if (stamp<=0 || !uwb_reference_valid_ || !fault_.empty()
+    if (origin_ns_ || stamp<=0 || !uwb_reference_valid_ || !fault_.empty()
         || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(variance) || variance<=0.) return;
-    if (!origin_ns_) {
-        if (rest_since_ && stamp>=rest_since_ && (uwb_initial_.empty() || stamp>uwb_initial_.back().stamp))
-            uwb_initial_.push_back({stamp,x,y,variance});
-        return;
-    }
+    if (rest_since_ && stamp>=rest_since_ && (uwb_initial_.empty() || stamp>uwb_initial_.back().stamp))
+        uwb_initial_.push_back({stamp,x,y,variance});
+}
+void LiveEKF::uwb_ranges(std::int64_t stamp,const std::vector<UwbRange>& ranges) {
+    if (!origin_ns_ || stamp<=0 || !uwb_reference_valid_ || !fault_.empty()
+        || ranges.size()<3 || ranges.size()>4) return;
     Measurement m;
     m.stamp=(stamp-origin_ns_)/1.e9;
     if (m.stamp<=0. || m.stamp<=closed_through_) { ++uwb_late_; return; }
     m.sensor="uwb";
-    m.xy=cv::Vec2d(x,y);
-    m.value=variance;
+    m.uwb_ranges=ranges;
     queue(m);
 }
 
@@ -622,18 +626,7 @@ bool LiveEKF::correct(const Measurement& m) {
         range_trace_.ground_reset=true;
         return true;
     }
-    if (m.sensor=="uwb") {
-        const Rotation r=rotation(filter_.quaternion());
-        const Vec tag=filter_.position()+r*profile_.uwb_offset;
-        const Rotation derivative=-r*skew(profile_.uwb_offset);
-        cv::Mat h=cv::Mat::zeros(2,15,CV_64F);
-        for (int i=0;i<2;++i) {
-            h.at<double>(i,i)=1.;
-            for (int j=0;j<3;++j) h.at<double>(i,6+j)=derivative(i,j);
-        }
-        return filter_.correct((cv::Mat_<double>(2,1)<<m.xy[0]-tag[0],m.xy[1]-tag[1]),
-                               h,cv::Mat::eye(2,2,CV_64F)*m.value,9.21,true);
-    }
+    if (m.sensor=="uwb") return correct_uwb(m);
     cv::Mat h=cv::Mat::zeros(3,15,CV_64F);
     if (m.sensor=="zero_velocity") {
         block(h,0,3,Rotation::eye()); block(h,0,6,skew(filter_.velocity())*rotation(filter_.quaternion()));
@@ -641,6 +634,51 @@ bool LiveEKF::correct(const Measurement& m) {
     }
     block(h,0,12,Rotation::eye());
     return filter_.correct(column(m.rate-filter_.gyro_bias()),h,cv::Mat::eye(3,3,CV_64F)*(.015*.015/m.value),11.34);
+}
+bool LiveEKF::correct_uwb(const Measurement& m) {
+    const auto height_aid=last_aid_.find("range");
+    if (height_aid==last_aid_.end() || m.stamp-height_aid->second>.5) return false;
+    const Rotation r=rotation(filter_.quaternion());
+    const Vec tag=filter_.position()+r*profile_.uwb_offset;
+    const Rotation attitude_derivative=-r*skew(profile_.uwb_offset);
+    const cv::Mat covariance=filter_.public_covariance();
+    cv::Mat h=cv::Mat::zeros(4,15,CV_64F);
+    cv::Mat residual(4,1,CV_64F);
+    std::array<double,4> variances;
+    cv::Matx22d geometry=cv::Matx22d::zeros();
+    int used=0;
+    // Gate every link against the same prior before any range can move it.
+    for (const auto& measurement:m.uwb_ranges) {
+        if (!finite(measurement.anchor) || !std::isfinite(measurement.distance)
+            || measurement.distance<=0.) continue;
+        const Vec delta=tag-measurement.anchor;
+        const double predicted=cv::norm(delta);
+        if (!std::isfinite(predicted) || predicted<=1.e-6) continue;
+        const Vec direction=delta/predicted, attitude=attitude_derivative.t()*direction;
+        const cv::Mat row=h.row(used);
+        auto* derivative=h.ptr<double>(used);
+        for (int j=0;j<3;++j) {
+            derivative[j]=direction[j];
+            derivative[6+j]=attitude[j];
+        }
+        const double error=measurement.distance-predicted;
+        const cv::Mat projected=row*covariance;
+        const double variance=uwb_range_check_variance+projected.dot(row);
+        if (!(variance>0.)) continue;
+        const double score=error*error/variance;
+        if (!std::isfinite(score) || score>6.25) continue;  // 2.5 sigma per link.
+        // Downweight marginal links starting at one sigma.
+        variances[used]=uwb_range_fusion_variance*std::max(1.,score);
+        residual.at<double>(used)=error;
+        const cv::Vec2d xy(direction[0],direction[1]);
+        geometry+=xy*xy.t();
+        ++used;
+    }
+    if (used<3 || cv::determinant(geometry)<=1.e-6) return false;
+    cv::Mat noise=cv::Mat::zeros(used,used,CV_64F);
+    for (int i=0;i<used;++i) noise.at<double>(i,i)=variances[i];
+    const double gate=used==3 ? 11.34 : 13.28;  // 99% chi-square, one dimension per link.
+    return filter_.correct(residual.rowRange(0,used),h.rowRange(0,used),noise,gate,true);
 }
 bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
     const double duration=m.end-m.value;
