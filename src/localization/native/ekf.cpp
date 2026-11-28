@@ -398,13 +398,53 @@ bool valid_quaternion(const double* q) {
     for (int i=0; i<4; ++i) norm += q[i]*q[i];
     return std::isfinite(norm) && norm >= 1e-12;
 }
+// For left injection, the new error is log(Exp(delta + error) * Exp(-delta)).
+// Position and velocity use the same translation Jacobian as the attitude block.
+Matrix full_reset_jacobian(const double* delta, double angle, const double* cross,
+                           const double* translation, double a, double b) {
+    const double angle2=angle*angle;
+    const double da=angle<.05 ? -1./12+angle2*(1./180-angle2/6720)
+                             : (std::sin(angle)/angle-2.*a)/angle2;
+    const double db=angle<.05 ? -1./60+angle2*(1./1260-angle2/60480)
+                             : (a-3.*b)/angle2;
+    Matrix reset = {};
+    for (int i=9;i<15;++i) reset[15*i+i]=1.;
+    for (int i=0;i<3;++i)
+        for (int j=0;j<3;++j)
+            reset[15*(i+6)+j+6]=translation[3*i+j];
+    for (int offset:{0,3}) {
+        const double* shift=delta+offset;
+        double first[3]={}, second[3]={}, injected[3]={};
+        for (int i=0;i<3;++i)
+            for (int j=0;j<3;++j) {
+                first[i]+=cross[3*i+j]*shift[j];
+                injected[i]+=translation[3*i+j]*shift[j];
+            }
+        for (int i=0;i<3;++i)
+            for (int j=0;j<3;++j)
+                second[i]+=cross[3*i+j]*first[j];
+        double shift_cross[9], first_cross[9], injected_cross[9];
+        skew(shift,shift_cross); skew(first,first_cross); skew(injected,injected_cross);
+        for (int i=0;i<3;++i)
+            for (int j=0;j<3;++j) {
+                reset[15*(offset+i)+offset+j]=translation[3*i+j];
+                // Differentiate J(angle) * shift and subtract the new error's rotation of the shift.
+                double derivative=(da*first[i]+db*second[i])*delta[j+6]
+                    -a*shift_cross[3*i+j]-b*first_cross[3*i+j];
+                for (int k=0;k<3;++k)
+                    derivative+=injected_cross[3*i+k]*translation[3*k+j]-b*cross[3*i+k]*shift_cross[3*k+j];
+                reset[15*(offset+i)+j+6]=derivative;
+            }
+    }
+    return reset;
+}
 } // namespace
 
 // Correction state also carries accelerometer and gyro biases after the quaternion.
 // Status 2 fails before consuming the measurement; 3 fails after its innovation gate.
-extern "C" int pals_ekf_correct(double* state, double* covariance, const double* innovation,
-                                const double* observation, const double* noise, std::size_t size,
-                                double gate, int xy_only, double* total, double* nis) {
+int pals::correct_state(double* state, double* covariance, const double* innovation,
+                        const double* observation, const double* noise, std::size_t size,
+                        double gate, CorrectionKind kind, double* total, double* nis) {
     if (!size) return 2;
     double r[9], cross_p[9], cross_v[9];
     rotation(state+6, r); skew(state, cross_p); skew(state+3, cross_v);
@@ -438,6 +478,9 @@ extern "C" int pals_ekf_correct(double* state, double* covariance, const double*
     for (std::size_t i=0; i<size; ++i) *nis += innovation[i]*rhs[16*i];
     if (!std::isfinite(*nis)) return 2;
     if (*nis > gate) return 1;
+    const bool xy_only=kind==CorrectionKind::horizontal_position;
+    const bool floor_tilt=kind==CorrectionKind::floor_tilt;
+    const double heading= floor_tilt ? std::atan2(r[3],r[0]) : 0.;
     if (xy_only) {
         // Restrict in public coordinates; internal position error includes p x attitude.
         for (std::size_t k=0; k<size; ++k) {
@@ -445,6 +488,22 @@ extern "C" int pals_ekf_correct(double* state, double* covariance, const double*
             const double x=gain[0]-cross_p[0]*gain[6]-cross_p[1]*gain[7]-cross_p[2]*gain[8];
             const double y=gain[1]-cross_p[3]*gain[6]-cross_p[4]*gain[7]-cross_p[5]*gain[8];
             std::fill(gain,gain+15,0.); gain[0]=x; gain[1]=y;
+        }
+    } else if (floor_tilt) {
+        // Constrain in public coordinates: gravity cannot change heading, position or velocity.
+        const double forward_xy_squared=r[0]*r[0]+r[3]*r[3];
+        if (forward_xy_squared<.1) return 2;
+        for (std::size_t k=0; k<size; ++k) {
+            double* gain=&rhs[16*k+1];
+            gain[8]=r[6]*(r[0]*gain[6]+r[3]*gain[7])/forward_xy_squared;
+            for (int i=0;i<3;++i) {
+                gain[i]=gain[i+3]=0.;
+                gain[12+i]=0.;
+                for (int j=0;j<3;++j) {
+                    gain[i]+=cross_p[3*i+j]*gain[6+j];
+                    gain[i+3]+=cross_v[3*i+j]*gain[6+j];
+                }
+            }
         }
     }
     double delta[15] = {};
@@ -487,8 +546,11 @@ extern "C" int pals_ekf_correct(double* state, double* covariance, const double*
     const double angle=std::sqrt(delta[6]*delta[6]+delta[7]*delta[7]+delta[8]*delta[8]);
     const double scale=angle < 1e-6 ? .5-angle*angle/48 : std::sin(angle/2)/angle;
     const double correction[]={scale*delta[6],scale*delta[7],scale*delta[8],std::cos(angle/2)};
-    const double ja=angle < 1e-4 ? .5-angle*angle/24 : (1-std::cos(angle))/(angle*angle);
-    const double jb=angle < 1e-4 ? 1./6-angle*angle/120 : (angle-std::sin(angle))/(angle*angle*angle);
+    const double angle2=angle*angle;
+    const double ja=angle<.05 ? .5-angle2*(1./24-angle2*(1./720-angle2/40320))
+                              : (1.-std::cos(angle))/angle2;
+    const double jb=angle<.05 ? 1./6-angle2*(1./120-angle2*(1./5040-angle2/362880))
+                              : (angle-std::sin(angle))/(angle2*angle);
     double cross[9], translation[9], updated_state[6]={};
     skew(delta+6,cross); rotation(correction,r);
     for (int i=0; i<3; ++i)
@@ -496,12 +558,26 @@ extern "C" int pals_ekf_correct(double* state, double* covariance, const double*
             translation[3*i+j]=(i==j ? 1. : 0.)+ja*cross[3*i+j];
             for (int k=0; k<3; ++k) translation[3*i+j] += jb*cross[3*i+k]*cross[3*k+j];
         }
+    if (!floor_tilt) {
+        const Matrix reset=full_reset_jacobian(delta,angle,cross,translation,ja,jb);
+        std::copy(covariance,covariance+225,prior.begin());
+        const Matrix recentered=multiply(multiply(reset,prior),transpose(reset));
+        if (!finite(recentered.data(),recentered.size())) return 3;
+        std::copy(recentered.begin(),recentered.end(),covariance);
+    }
     for (int block=0; block<2; ++block)
         for (int i=0; i<3; ++i)
             for (int j=0; j<3; ++j)
                 updated_state[3*block+i] += r[3*i+j]*state[3*block+j]+translation[3*i+j]*delta[3*block+j];
     std::copy(updated_state,updated_state+6,state);
     quaternion_product(correction,state+6,state+6);
+    if (floor_tilt) {
+        // Cancel the finite-rotation heading change left by the linear constraint.
+        rotation(state+6,r);
+        const double half_yaw=.5*(heading-std::atan2(r[3],r[0]));
+        const double yaw_correction[]={0.,0.,std::sin(half_yaw),std::cos(half_yaw)};
+        quaternion_product(yaw_correction,state+6,state+6);
+    }
     double norm=0.;
     for (int i=6; i<10; ++i) norm += state[i]*state[i];
     norm=std::sqrt(norm);
@@ -509,6 +585,13 @@ extern "C" int pals_ekf_correct(double* state, double* covariance, const double*
     for (int i=0; i<6; ++i) state[10+i] += delta[9+i];
     symmetrize(covariance);
     return 0;
+}
+
+extern "C" int pals_ekf_correct(double* state, double* covariance, const double* innovation,
+                                const double* observation, const double* noise, std::size_t size,
+                                double gate, int xy_only, double* total, double* nis) {
+    return pals::correct_state(state,covariance,innovation,observation,noise,size,gate,
+        xy_only ? pals::CorrectionKind::horizontal_position : pals::CorrectionKind::full,total,nis);
 }
 
 extern "C" std::ptrdiff_t pals_camera_indices(const double* p, const double* q, const double* mount,

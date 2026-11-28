@@ -98,19 +98,31 @@ class AltitudeControllerTest(unittest.TestCase):
     def test_launch_throttle_ramp_is_independent_of_target_height(self):
         for target in (.10, .25, .75):
             with self.subTest(target=target):
-                c = AltitudeController(hover_throttle=1540., rate_i=0.)
+                # Isolate the base throttle ramp from the tracking corrections.
+                c = AltitudeController(hover_throttle=1540., rate_p=1.e-8, rate_i=0.)
                 c.start_takeoff(.05, 10.)
                 commands = []
                 for i in range(151):
                     elapsed = i / RATE
-                    height = min(target, .05 + .1 * elapsed)
-                    climb = .1 if height < target else 0.
-                    commands.append(c.step(target, height, climb, 1., 10. + elapsed))
-                self.assertAlmostEqual(commands[0], 1490.)
-                self.assertAlmostEqual(commands[120], 1540.)
-                self.assertAlmostEqual(commands[-1], 1540.)
+                    commands.append(c.step(target, .05, 0., 1., 10. + elapsed))
+                self.assertAlmostEqual(commands[0], 1490., places=5)
+                self.assertAlmostEqual(commands[120], 1540., places=5)
+                self.assertAlmostEqual(commands[-1], 1540., places=5)
                 self.assertLess(largest_step(commands), 1., 'launch throttle jumped')
-                self.assertAlmostEqual(c.target, min(target, .30))
+
+    def test_takeoff_transitions_to_hold_without_a_throttle_step(self):
+        for target in (.05, .10, .25, .75):
+            with self.subTest(target=target):
+                c = AltitudeController(rate_i=0., takeoff_rate=.15)
+                c.start_takeoff(.05, 10.)
+                commands, heights = [], []
+                for i in range(6 * int(RATE)):
+                    commands.append(c.step(target, target, 0., 1., 10. + i / RATE))
+                    heights.append(c.target)
+                self.assertLess(largest_step(commands), 1., 'takeoff throttle jumped')
+                self.assertTrue(all(.05 <= a <= b <= target for a, b in zip(heights, heights[1:])))
+                self.assertAlmostEqual(commands[-1], c.hover_throttle)
+                self.assertIsNone(c.takeoff)
 
     def test_no_integration_into_throttle_saturation(self):
         c = AltitudeController(throttle_range=(1200., 1520.), rate_i_limit=5.)

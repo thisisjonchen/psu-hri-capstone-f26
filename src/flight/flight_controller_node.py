@@ -9,9 +9,7 @@ import traceback
 
 import numpy as np
 import rospy
-import rospkg
 import tf
-import yaml
 
 from serial import SerialException
 from sensor_msgs.msg import Imu, Range
@@ -75,14 +73,6 @@ class FlightController(object):
         self.battery_message = Battery()
         self.battery_message.vbat = None
         self.battery_message.amperage = None
-        rospack = rospkg.RosPack()
-        path = rospack.get_path('pidrone_pkg')
-        with open(os.path.join(path, 'params', 'multiwii.yaml')) as stream:
-            means = yaml.safe_load(stream)
-        self.accRawToMss = 9.8 / means["az"]
-        self.accZeroX = means["ax"] * self.accRawToMss
-        self.accZeroY = means["ay"] * self.accRawToMss
-        self.accZeroZ = means["az"] * self.accRawToMss
 
     def desired_mode_callback(self, msg):
         """Check readiness before accepting an arm or takeoff request."""
@@ -257,21 +247,18 @@ class FlightController(object):
         previous_roll, previous_pitch, previous_heading = tf.transformations.euler_from_quaternion(quaternion_array)
 
         quaternion = tf.transformations.quaternion_from_euler(roll, pitch, heading)
-        lin_acc_x = raw['ax'] * self.accRawToMss - self.accZeroX
-        lin_acc_y = raw['ay'] * self.accRawToMss - self.accZeroY
-        lin_acc_z = raw['az'] * self.accRawToMss - self.accZeroZ
-
-        # Convert forward/left/up to right/forward/up.
-        lin_acc_x_drone_body = -lin_acc_y
-        lin_acc_y_drone_body = lin_acc_x
-        lin_acc_z_drone_body = lin_acc_z
-
-        # Remove gravity after applying the level calibration offsets.
+        # Convert MSP counts (2048 per g) from forward/left/up to right/forward/up.
         g = 9.8
+        scale = g / 2048.0
+        lin_acc_x_drone_body = -raw['ay'] * scale
+        lin_acc_y_drone_body = raw['ax'] * scale
+        lin_acc_z_drone_body = raw['az'] * scale
+
+        # Remove gravity in the body frame.
         roll_cos, pitch_cos = np.cos(roll), np.cos(pitch)
         lin_acc_x_drone_body += g*np.sin(roll)*pitch_cos
         lin_acc_y_drone_body -= g*roll_cos*np.sin(pitch)
-        lin_acc_z_drone_body += g*(1 - roll_cos*pitch_cos)
+        lin_acc_z_drone_body -= g*roll_cos*pitch_cos
 
         time = rospy.Time.now()
         dt = time.to_sec() - self.time.to_sec()
@@ -336,7 +323,9 @@ class FlightController(object):
         message.valid = reply['valid']
         message.delta_rotation = reply['rotation']
         message.delta_velocity = reply['velocity']
-        if reply['valid'] or not self.integrated_started:
+        # An unacknowledged invalid interval poisons all later FC replies. While
+        # disarmed, discard it so the FC can deliver a fresh interval again.
+        if reply['valid'] or not self.integrated_started or self.curr_mode == 'DISARMED':
             self.imu_ack = reply['sequence']
         self.integrated_started = self.integrated_started or reply['valid']
         return message

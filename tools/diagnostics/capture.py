@@ -22,7 +22,6 @@ import base64
 import csv
 import json
 import math
-import os
 import re
 import subprocess
 import sys
@@ -92,7 +91,6 @@ class CaptureWriter(object):
 
 def stream_ros(seconds, images=True):
     import rospy
-    import rospkg
     from roslib.message import get_message_class
     try:
         from time import monotonic
@@ -104,11 +102,7 @@ def stream_ros(seconds, images=True):
     topics = ROS_TOPICS if images else TELEMETRY_TOPICS
     rospy.init_node('ekf_capture' if images else 'telemetry_capture', anonymous=True,
                    argv=[sys.argv[0], '__log:=/dev/null'], disable_rosout=True, log_level=rospy.WARN)
-    root = rospkg.RosPack().get_path('pidrone_pkg')
-    with open(os.path.join(root, 'params', 'multiwii.yaml')) as calibration:
-        calibration_yaml = calibration.read()
     metadata = dict(started_ns=rospy.Time.now().to_nsec(),
-                    multiwii_yaml=calibration_yaml,
                     parameters=dict((name, rospy.get_param(name, {})) for name in
                                     ('/ekf_localization', '/fusion', '/cam',
                                      '/pidrone/altitude')),

@@ -206,33 +206,61 @@ bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSamp
     *this=projected;
     return true;
 }
-bool vertical_output(const Filter& estimate, const Filter* previous,
-                     const std::vector<Imu>& intervals, std::array<double,2>& output,
-                     double* imu_velocity_delta) {
+bool track_motion_output(const Filter& estimate, const Filter* previous,
+                         const std::vector<Imu>& intervals, std::array<double,2>& vertical,
+                         double* imu_velocity_delta, std::array<double,2>* fast_vertical,
+                         cv::Vec2d* horizontal) {
     if (!std::isfinite(estimate.stamp) || !std::isfinite(estimate.state[2])
         || !std::isfinite(estimate.state[5])) return false;
     // Output may pause while range is unavailable even though fusion keeps running.
     // After a gap, resume from the fresh EKF instead of projecting an expired output.
     if (!previous || estimate.stamp-previous->stamp>.5) {
-        output={{estimate.state[2],estimate.state[5]}};
+        vertical={{estimate.state[2],estimate.state[5]}};
+        if (fast_vertical) *fast_vertical=vertical;
+        if (horizontal) *horizontal=cv::Vec2d(estimate.state.data()+3);
         if (imu_velocity_delta) *imu_velocity_delta=0.;
         return true;
     }
     Filter predicted=*previous;
     if (!predicted.project(intervals)) return false;
-    const double delta=predicted.state[5]-previous->state[5];
-    if (imu_velocity_delta) *imu_velocity_delta=delta;
-    return !pals_ekf_vertical_output(output.data(),estimate.state[2],estimate.state[5],delta,
-        estimate.stamp-previous->stamp);
+    const Vec delta=predicted.velocity()-previous->velocity();
+    if (imu_velocity_delta) *imu_velocity_delta=delta[2];
+    const double dt=estimate.stamp-previous->stamp;
+    if (pals_ekf_vertical_output(vertical.data(),estimate.state[2],estimate.state[5],delta[2],dt)) return false;
+    if (fast_vertical && track_vertical_output(fast_vertical->data(),estimate.state[2],estimate.state[5],
+                                                delta[2],dt,velocity_output_time_constant)) *fast_vertical=vertical;
+    if (horizontal) {
+        const cv::Vec2d reference(estimate.state.data()+3);
+        const cv::Vec2d prediction=*horizontal+cv::Vec2d(delta[0],delta[1]);
+        const double decay=std::exp(-dt/velocity_output_time_constant);
+        *horizontal=reference+decay*(prediction-reference);
+    }
+    return true;
 }
 bool Filter::correct(const cv::Mat& innovation, const cv::Mat& h, const cv::Mat& r, double gate, bool xy_only) {
+    return correct(innovation,h,r,gate,xy_only ? CorrectionKind::horizontal_position : CorrectionKind::full);
+}
+bool Filter::correct(const cv::Mat& innovation, const cv::Mat& h, const cv::Mat& r, double gate,
+                     CorrectionKind kind) {
     if (!cv::checkRange(innovation) || !cv::checkRange(h) || !cv::checkRange(r)) return false;
     auto s=state; auto p=covariance;
     cv::Mat total(r.rows,r.cols,CV_64F); double nis=0.;
-    if (pals_ekf_correct(s.data(),p.data(),innovation.ptr<double>(),h.ptr<double>(),r.ptr<double>(),
-                         innovation.rows,gate,xy_only,total.ptr<double>(),&nis)) return false;
+    if (correct_state(s.data(),p.data(),innovation.ptr<double>(),h.ptr<double>(),r.ptr<double>(),
+                      innovation.rows,gate,kind,total.ptr<double>(),&nis)) return false;
     state=s; covariance=p;
     return true;
+}
+bool Filter::correct_floor_tilt(const Vec& force) {
+    const double magnitude=cv::norm(force);
+    if (!std::isfinite(magnitude) || std::abs(magnitude-gravity_m_s2)>.5 || force[2]<=9.) return false;
+    const Vec up=rotation(quaternion()).t()*Vec(0.,0.,1.);
+    const Vec innovation=force/magnitude-up;
+    const auto derivative=skew(up);
+    cv::Mat h=cv::Mat::zeros(2,15,CV_64F);
+    for (int i=0;i<2;++i) for (int j=0;j<3;++j) h.at<double>(i,6+j)=derivative(i,j);
+    // Reference calibrated gravity; cover residual accelerometer bias and floor vibration in the noise.
+    return correct((cv::Mat_<double>(2,1)<<innovation[0],innovation[1]),h,
+                   cv::Mat::eye(2,2,CV_64F)*(.04*.04),9.21,CorrectionKind::floor_tilt);
 }
 void Filter::reset_height(double height,const Vec& attitude_jacobian,double variance) {
     // The new height comes from range and attitude, not the rejected height prior.
@@ -327,11 +355,16 @@ std::vector<Vec> Camera::undistort(const std::vector<cv::Point2d>& pixels) const
     return result;
 }
 LiveEKF::LiveEKF(const Profile& p):profile_(p) { p.validate(); }
-void LiveEKF::clear_rest() { rest_since_=0; initial_.clear(); uwb_initial_.clear(); }
+void LiveEKF::clear_rest() {
+    rest_since_=0; initial_.clear(); uwb_initial_.clear();
+    floor_force_=Vec(0.,0.,0.); floor_force_duration_=0.;
+}
 void LiveEKF::mode(const std::string& value,double received) {
     if (value!=mode_) {
         takeoff_handoff_=value=="FLYING" && mode_=="ARMED" && origin_ns_
             && reference_valid_ && rest_since_ && was_stationary_;
+        floor_tilt_after_=last_imu_;
+        floor_force_=Vec(0.,0.,0.); floor_force_duration_=0.;
     }
     mode_=value; mode_at_=received;
     if (!ground_rest_allowed()) clear_rest();
@@ -490,6 +523,14 @@ void LiveEKF::imu(std::int64_t ns,Imu sample,double received,const Vec& force,co
     sample.stamp=stamp; imu_.push_back(sample); last_imu_=stamp;
     if (stationary) {
         Measurement m; m.stamp=stamp; m.sensor="zero_velocity"; queue(m);
+        if (mode_=="DISARMED" && was_stationary_) {
+            floor_force_+=force*dt; floor_force_duration_+=dt;
+            if (floor_force_duration_>=.2) {
+                m.sensor="floor_tilt"; m.force=floor_force_/floor_force_duration_;
+                m.value=floor_force_duration_; queue(m);
+                floor_force_=Vec(0.,0.,0.); floor_force_duration_=0.;
+            }
+        }
         if (was_stationary_) {
             stationary_angle_+=rate*dt; stationary_duration_+=dt;
             if (stationary_duration_>=.2) {
@@ -553,6 +594,13 @@ bool LiveEKF::mean_rate(double start,double end,Vec& rate) const {
     rate/=(end-start); return true;
 }
 bool LiveEKF::correct(const Measurement& m) {
+    if (m.sensor=="floor_tilt") {
+        if (mode_!="DISARMED" || !was_stationary_ || !rest_since_
+            || m.stamp-m.value<std::max(floor_tilt_after_,(rest_since_-origin_ns_)/1.e9)
+            || !filter_.correct_floor_tilt(m.force)) return false;
+        ++floor_tilt_updates_;
+        return true;
+    }
     if (m.sensor=="camera") {
         Vec rate; if (!mean_rate(m.value,m.end,rate)) return false;
         try { return correct_camera(m,rate); } catch (const cv::Exception&) { return false; }
@@ -676,6 +724,7 @@ Snapshot LiveEKF::snapshot() const {
     s.reference_valid=reference_valid_; s.fault=fault_;
     s.uwb_reference_valid=uwb_reference_valid_;
     s.uwb_late=uwb_late_; s.uwb_rejected=uwb_rejected_;
+    s.floor_tilt_updates=floor_tilt_updates_;
     s.waiting_for_uwb=!s.initialized && rest_since_ &&
         (last_imu_ns_-rest_since_)/1.e9>=profile_.initial_rest_seconds;
     if (last_aid_.count("range")) s.range_aid=last_aid_.at("range");

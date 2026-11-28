@@ -15,6 +15,7 @@ using Vec = cv::Vec3d;
 using Rotation = cv::Matx33d;
 using Quaternion = cv::Vec4d;
 constexpr double vertical_accel_noise_stddev = .30;
+constexpr double velocity_output_time_constant = .05;
 Rotation rotation(const Quaternion& q);
 Rotation skew(const Vec& v);
 Quaternion product(const Quaternion& a, const Quaternion& b);
@@ -67,10 +68,12 @@ struct Filter {
     bool correct_range(double distance, const Profile&, double* innovation = nullptr);
     bool correct(const cv::Mat& innovation, const cv::Mat& observation, const cv::Mat& noise, double gate,
                  bool xy_only = false);
+    bool correct_floor_tilt(const Vec& force);
     void reset_height(double height, const Vec& attitude_jacobian, double variance);
     cv::Mat public_covariance() const;
     bool navigation_variance_valid() const;
 private:
+    bool correct(const cv::Mat&, const cv::Mat&, const cv::Mat&, double, CorrectionKind);
     using ImuIterator = std::vector<Imu>::const_iterator;
     bool predict(const Imu&, double end, double* bias_up_delta, const double* process_noise);
     bool project(ImuIterator begin, ImuIterator end, double* bias_up_delta,
@@ -83,9 +86,10 @@ struct Output {
     std::array<double, 36> pose_covariance, twist_covariance;
 };
 Output body_output(const Filter&, const Vec& angular_rate);
-bool vertical_output(const Filter& estimate, const Filter* previous,
-                     const std::vector<Imu>& intervals, std::array<double,2>& output,
-                     double* imu_velocity_delta = nullptr);
+bool track_motion_output(const Filter& estimate, const Filter* previous,
+                         const std::vector<Imu>& intervals, std::array<double,2>& vertical,
+                         double* imu_velocity_delta = nullptr, std::array<double,2>* fast_vertical = nullptr,
+                         cv::Vec2d* horizontal = nullptr);
 
 struct RangeTrace {
     std::uint64_t sequence = 0;
@@ -106,6 +110,7 @@ struct Snapshot {
     double range_aid = -1.e100, horizontal_aid = -1.e100;
     double uwb_aid = -1.e100;
     std::uint64_t uwb_late = 0, uwb_rejected = 0;
+    std::uint64_t floor_tilt_updates = 0;
     double takeoff_deadline = -1.e100;
     std::string fault;
     bool range_ready(double now) const;
@@ -142,7 +147,7 @@ private:
         double stamp, end = 0., value = 0.;
         bool ground_rest = false;
         std::string sensor;
-        Vec rate;
+        Vec rate, force;
         cv::Mat previous, image;
         std::shared_ptr<Camera> camera;
         cv::Vec2d xy;
@@ -165,9 +170,12 @@ private:
     double last_imu_ = 0., closed_through_ = -1.e-9, mode_at_ = -1.e100;
     double ground_range_ = -1., rest_range_ = 0., stationary_duration_ = 0.;
     Vec rest_force_, stationary_angle_ = Vec(0., 0., 0.);
+    double floor_tilt_after_ = 0., floor_force_duration_ = 0.;
+    Vec floor_force_ = Vec(0.,0.,0.);
     bool was_stationary_ = false, reference_valid_ = true;
     bool uwb_reference_valid_ = true;
     std::uint64_t uwb_late_ = 0, uwb_rejected_ = 0;
+    std::uint64_t floor_tilt_updates_ = 0;
     bool takeoff_handoff_ = false;
     std::map<std::string, double> last_aid_;
     std::string mode_, fault_;

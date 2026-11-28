@@ -7,7 +7,7 @@ import runpy
 import select
 import sys
 import unittest
-from types import ModuleType, SimpleNamespace as NS
+from types import SimpleNamespace as NS
 from threading import Lock
 from unittest import mock
 
@@ -136,11 +136,6 @@ class FlightControllerLoopTest(unittest.TestCase):
         self.board.receive_available = available
         # Use the real command batching and FC main loop.
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'src'))
-        rospkg = ModuleType('rospkg')
-        rospkg.RosPack = lambda: NS(get_path=lambda name: root)
-        patches = mock.patch.dict(sys.modules, {'rospkg': rospkg})
-        patches.start()
-        self.addCleanup(patches.stop)
         sys.modules['std_msgs.msg'].Header = sys.modules['std_msgs.msg'].String = NS
         sys.modules['geometry_msgs.msg'].Quaternion = NS
         sys.modules['pidrone_pkg.msg'].Battery = NS
@@ -166,6 +161,20 @@ class FlightControllerLoopTest(unittest.TestCase):
             return (readers if self.pending else [], [], [])
 
         namespace['main'].__globals__['select'] = NS(select=wait, error=select.error)
+
+    def test_invalid_integral_can_be_discarded_after_disarm(self):
+        fc = self.controller_class()
+        reply = dict(sequence=1, end_us=10000, duration_us=10000, valid=True,
+                     rotation=(0.,0.,0.,1.), velocity=(0.,0.,.098), sent=1., timestamp=1.002)
+        self.assertTrue(fc.integrated_imu_sample(reply).valid)
+        fc.curr_mode = 'FLYING'
+        reply.update(sequence=2, end_us=20000, valid=False, sent=1.01, timestamp=1.012)
+        self.assertFalse(fc.integrated_imu_sample(reply).valid)
+        self.assertEqual(fc.imu_ack, 1)
+        fc.curr_mode = 'DISARMED'
+        reply.update(sequence=3, end_us=30000, duration_us=20000, sent=1.02, timestamp=1.022)
+        self.assertFalse(fc.integrated_imu_sample(reply).valid)
+        self.assertEqual(fc.imu_ack, 3)
 
     def run_loop(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:

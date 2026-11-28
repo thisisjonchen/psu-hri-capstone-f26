@@ -22,6 +22,9 @@ std::ptrdiff_t pals_camera_linearize(const double*, const double*, const double*
 }
 
 namespace pals {
+enum class CorrectionKind { full, horizontal_position, floor_tilt };
+int correct_state(double*, double*, const double*, const double*, const double*, std::size_t,
+                  double, CorrectionKind, double*, double*);
 // The optional accumulator receives the signed world-Z accelerometer bias correction.
 int predict_integrated(double*, double*, const double*, const double*, const double*,
                        double, double, double*);

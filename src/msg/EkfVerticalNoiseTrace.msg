@@ -1,4 +1,4 @@
-# Both projections start from the same delayed EKF state. Outputs use the 100 ms smoother.
+# Both projections start from the same delayed EKF state. Height uses 100 ms and climb rate uses 50 ms.
 # Heights are in m. Velocities and increments are world-Z up in m/s.
 std_msgs/Header header
 time fusion_stamp

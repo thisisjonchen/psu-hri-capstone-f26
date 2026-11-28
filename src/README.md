@@ -123,11 +123,14 @@ If PID reports altitude unavailable, compare state and raw range ages on
 `/pidrone/localization/fusion_status` with the last accepted range age and
 correction result on `/pidrone/ekf/status`.
 
-Telemetry captures include `/pidrone/ekf/vertical_prediction_trace`, which logs the
-100 ms output, a diagnostic 50 ms output, and the IMU, bias, and range contributions.
+The EKF publishes height with 100 ms smoothing and climb rate with 50 ms smoothing.
+`/pidrone/ekf/vertical_prediction_trace` logs both smoothing settings and the IMU,
+bias, and range contributions.
+While disarmed at confirmed floor rest, the EKF uses averaged accelerometer
+gravity to constrain roll and pitch. `/pidrone/ekf/status` counts accepted updates.
 `/pidrone/ekf/vertical_noise_trace` labels the active and shadow vertical
-acceleration noise settings. Both use the 100 ms smoother. For A/B tests, switch
-the published altitude and climb rate to 0.60 while disarmed using
+acceleration noise settings. For A/B tests, switch the active projection to 0.60
+while disarmed using
 
 ```sh
 rostopic pub -1 /pidrone/desired/vertical_projection_accel_noise_stddev std_msgs/Float64 'data: 0.60'

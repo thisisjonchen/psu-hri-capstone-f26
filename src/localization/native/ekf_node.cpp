@@ -136,14 +136,16 @@ private:
         pals::Filter estimate;
         pals::ProjectionTrace trace;
         std::array<double,2> output={};
+        std::array<double,2> fast_output={};
         double imu_delta=0.;
     };
     pals::Filter last_output_;
     std::array<double,2> vertical_output_ = {};
-    std::array<double,2> shadow_vertical_output_ = {};
-    std::int64_t last_shadow_stamp_=0;
+    std::array<double,2> fast_vertical_output_ = {};
+    cv::Vec2d horizontal_output_ = {};
     pals::Filter last_high_noise_output_;
     std::array<double,2> high_noise_vertical_output_ = {};
+    std::array<double,2> high_noise_fast_vertical_output_ = {};
     std::int64_t last_high_noise_stamp_=0;
     ros::WallTime disarmed_at_;
     bool high_noise_selected_=false,high_noise_active_=false;
@@ -277,6 +279,11 @@ private:
             add_value("ekf_odometry_age_s",last_published_>0,t-last_published_/1.e9);
             add_value("active_vertical_accel_noise_stddev",last_published_>0,
                       high_noise_active_ ? high_vertical_accel_noise_stddev : pals::vertical_accel_noise_stddev);
+            add_value("vertical_climb_rate_smoothing_s",last_published_>0,pals::velocity_output_time_constant);
+            add_value("horizontal_velocity_smoothing_s",last_published_>0,pals::velocity_output_time_constant);
+            diagnostic_msgs::KeyValue floor;
+            floor.key="floor_tilt_updates"; floor.value=std::to_string(s.floor_tilt_updates);
+            status.values.push_back(floor);
             diagnostic_msgs::KeyValue uwb;
             uwb.key="uwb_late_fixes"; uwb.value=std::to_string(s.uwb_late); status.values.push_back(uwb);
             uwb.key="uwb_rejected_fixes"; uwb.value=std::to_string(s.uwb_rejected); status.values.push_back(uwb);
@@ -334,10 +341,13 @@ private:
         }
         const auto previous_stamp=last_published_;
         standard.output=vertical_output_;
-        if (!pals::vertical_output(standard.estimate,previous_stamp ? &last_output_ : nullptr,intervals,
-                                  standard.output,trace_prediction ? &standard.imu_delta : nullptr)) {
-            fail("Invalid vertical output prediction");
-            publish_ready(false,"Invalid vertical output prediction",s); return;
+        standard.fast_output=fast_vertical_output_;
+        auto horizontal=horizontal_output_;
+        if (!pals::track_motion_output(standard.estimate,previous_stamp ? &last_output_ : nullptr,intervals,
+                                       standard.output,trace_prediction ? &standard.imu_delta : nullptr,
+                                       &standard.fast_output,&horizontal)) {
+            fail("Invalid motion output prediction");
+            publish_ready(false,"Invalid motion output prediction",s); return;
         }
         VerticalProjection higher;
         double high_compute_s=0.;
@@ -349,11 +359,12 @@ private:
         // The comparison changes only world-Z height and climb rate in the published state.
         const auto& active=using_high ? higher : standard;
         const auto& estimate=standard.estimate;
-        const auto& vertical=active.output;
+        const std::array<double,2> vertical={{active.output[0],active.fast_output[1]}};
         pals::Output output=pals::body_output(estimate,history_.back().rate);
         const double height_error=vertical[0]-estimate.state[2];
         const pals::Vec velocity_error=pals::rotation(output.quaternion).t()
-            *pals::Vec(0.,0.,vertical[1]-estimate.state[5]);
+            *pals::Vec(horizontal[0]-estimate.state[3],horizontal[1]-estimate.state[4],
+                       vertical[1]-estimate.state[5]);
         output.velocity+=velocity_error;
         // Include output tracking error without changing the EKF covariance or readiness.
         output.pose_covariance[14]+=height_error*height_error;
@@ -379,20 +390,20 @@ private:
             state_pub_.publish(state);
         }
         odom_pub_.publish(odom);
-        const double output_dt=previous_stamp ? estimate.stamp-last_output_.stamp : 0.;
         last_output_=estimate; vertical_output_=standard.output; last_published_=stamp;
-        if (using_high!=high_noise_active_) last_shadow_stamp_=0;
+        fast_vertical_output_=standard.fast_output;
+        horizontal_output_=horizontal;
         high_noise_active_=using_high;
         std::string reason; publish_ready(s.ready(after,estimate,reason),reason,s);
         publish_trace(s,active.estimate,vertical,stamp);
-        if (trace_prediction) publish_prediction_trace(s,active.estimate,vertical,active.trace,
-            active.imu_delta,output_dt,previous_stamp,stamp);
+        if (trace_prediction) publish_prediction_trace(s,active,stamp);
         // Keep the diagnostic-only computation after publication in the baseline run.
         const bool have_high=using_high || (!high_noise_selected_ && trace_noise && project_high_noise(
             s,intervals,ranges,previous_stamp,true,false,higher,high_compute_s));
         if (have_high) {
             last_high_noise_output_=higher.estimate;
             high_noise_vertical_output_=higher.output;
+            high_noise_fast_vertical_output_=higher.fast_output;
             last_high_noise_stamp_=stamp;
             if (trace_noise) publish_noise_trace(s,active,using_high ? standard : higher,
                                                  using_high,high_compute_s,stamp);
@@ -412,13 +423,16 @@ private:
             if (previous_stamp && last_high_noise_stamp_==previous_stamp) {
                 previous=&last_high_noise_output_;
                 higher.output=high_noise_vertical_output_;
+                higher.fast_output=high_noise_fast_vertical_output_;
             } else if (previous_stamp && high_noise_selected_) {
                 // Resume smoothly from the published baseline after a failed candidate sample.
                 previous=&last_output_;
                 higher.output=vertical_output_;
+                higher.fast_output=fast_vertical_output_;
             }
-            if (!pals::vertical_output(higher.estimate,previous,intervals,higher.output,
-                                       trace_prediction ? &higher.imu_delta : nullptr)) return false;
+            if (!pals::track_motion_output(higher.estimate,previous,intervals,higher.output,
+                                           trace_prediction ? &higher.imu_delta : nullptr,
+                                           &higher.fast_output)) return false;
             if (trace_noise) compute_s=(ros::WallTime::now()-started).toSec();
             return true;
         } catch (...) { return false; }
@@ -437,9 +451,9 @@ private:
             msg.active_projected_velocity=active.estimate.state[5];
             msg.shadow_projected_velocity=shadow.estimate.state[5];
             msg.active_output_height=active.output[0];
-            msg.active_output_velocity=active.output[1];
+            msg.active_output_velocity=active.fast_output[1];
             msg.shadow_output_height=shadow.output[0];
-            msg.shadow_output_velocity=shadow.output[1];
+            msg.shadow_output_velocity=shadow.fast_output[1];
             msg.shadow_compute_s=compute_s;
             for (std::size_t i=0;i<active.trace.range_count;++i) {
                 const auto& current=active.trace.ranges[i];
@@ -455,24 +469,16 @@ private:
             noise_trace_pub_.publish(msg);
         } catch (...) {}  // Diagnostics must not interrupt flight estimation.
     }
-    void publish_prediction_trace(const pals::Snapshot& s,const pals::Filter& projected,
-            const std::array<double,2>& output,const pals::ProjectionTrace& trace,
-            double imu_delta,double dt,std::int64_t previous_stamp,std::int64_t stamp) noexcept {
+    void publish_prediction_trace(const pals::Snapshot& s,const VerticalProjection& active,
+                                  std::int64_t stamp) noexcept {
         try {
-            if (!previous_stamp || last_shadow_stamp_!=previous_stamp || dt>.5) {
-                shadow_vertical_output_=output;
-            } else if (pals::track_vertical_output(shadow_vertical_output_.data(),projected.state[2],
-                       projected.state[5],imu_delta,dt,.05)) {
-                last_shadow_stamp_=0;
-                return;
-            }
-            last_shadow_stamp_=stamp;
+            const auto& trace=active.trace;
             pidrone_pkg::EkfVerticalPredictionTrace msg;
             msg.header.stamp.fromNSec(stamp);
             msg.header.frame_id=frame_;
             msg.fusion_stamp.fromNSec(s.origin_ns+std::llround(s.filter.stamp*1.e9));
             msg.fusion_velocity=s.filter.state[5];
-            msg.projected_velocity=projected.state[5];
+            msg.projected_velocity=active.estimate.state[5];
             msg.projection_imu_delta_velocity=trace.imu_velocity_delta;
             msg.projection_accel_bias_delta_velocity=trace.accel_bias_velocity_delta;
             for (std::size_t i=0;i<trace.range_count;++i) {
@@ -483,11 +489,11 @@ private:
                 msg.range_accepted.push_back(range.accepted);
                 msg.range_delta_velocities.push_back(range.velocity_delta);
             }
-            msg.output_imu_delta_velocity=imu_delta;
-            msg.output_height_100ms=output[0];
-            msg.output_velocity_100ms=output[1];
-            msg.output_height_50ms=shadow_vertical_output_[0];
-            msg.output_velocity_50ms=shadow_vertical_output_[1];
+            msg.output_imu_delta_velocity=active.imu_delta;
+            msg.output_height_100ms=active.output[0];
+            msg.output_velocity_100ms=active.output[1];
+            msg.output_height_50ms=active.fast_output[0];
+            msg.output_velocity_50ms=active.fast_output[1];
             prediction_trace_pub_.publish(msg);
         } catch (...) {}  // Diagnostics must not interrupt flight estimation.
     }

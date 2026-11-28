@@ -43,17 +43,21 @@ TEST(EkfOutput, ResumesAfterOutputGapWithoutRequiringExpiredHistory) {
         auto estimate=resting(1.+gap-.3,.25);
         const auto intervals=stationary_imu(1.+gap,std::min(100,static_cast<int>(gap*100+.5)));
         ASSERT_TRUE(estimate.project(intervals));
-        std::array<double,2> vertical={{.05,-.2}};
-        ASSERT_TRUE(pals::vertical_output(estimate,&previous,intervals,vertical));
+        estimate.state[3]=.12; estimate.state[4]=-.09;
+        std::array<double,2> vertical={{.05,-.2}}, fast=vertical;
+        cv::Vec2d horizontal(.3,-.5);
+        ASSERT_TRUE(pals::track_motion_output(estimate,&previous,intervals,vertical,nullptr,&fast,&horizontal));
+        EXPECT_EQ(vertical,fast);
         EXPECT_NEAR(.25,vertical[0],1.e-9);
         EXPECT_NEAR(0.,vertical[1],1.e-9);
+        EXPECT_EQ(cv::Vec2d(.12,-.09),horizontal);
 
         // The next sample resumes normal smoothing, without inventing climb from a height correction.
         const auto resumed=estimate;
         const auto next=stationary_imu(estimate.stamp+.01,1);
         ASSERT_TRUE(estimate.project(next));
         estimate.state[2]+=.1;
-        ASSERT_TRUE(pals::vertical_output(estimate,&resumed,next,vertical));
+        ASSERT_TRUE(pals::track_motion_output(estimate,&resumed,next,vertical));
         EXPECT_GT(vertical[0],.25);
         EXPECT_LT(vertical[0],.35);
         EXPECT_NEAR(0.,vertical[1],1.e-9);
@@ -67,29 +71,56 @@ TEST(EkfOutput, ShortGapPreservesSmoothingAndInvalidIntervalsStillFail) {
     ASSERT_TRUE(estimate.project(intervals));
     estimate.state[2]=.15;
     std::array<double,2> vertical={{.05,0.}};
-    ASSERT_TRUE(pals::vertical_output(estimate,&previous,intervals,vertical));
+    ASSERT_TRUE(pals::track_motion_output(estimate,&previous,intervals,vertical));
     EXPECT_GT(vertical[0],.05);
     EXPECT_LT(vertical[0],.15);
     EXPECT_NEAR(0.,vertical[1],1.e-9);
     intervals.front().duration=.005; // Missing half an IMU interval must not be hidden by recovery.
-    EXPECT_FALSE(pals::vertical_output(estimate,&previous,intervals,vertical));
+    EXPECT_FALSE(pals::track_motion_output(estimate,&previous,intervals,vertical));
 }
 
-TEST(EkfOutput, DiagnosticSmootherUsesTheSameImuIncrement) {
+TEST(EkfOutput, FasterClimbRateUsesTheSameImuIncrement) {
     const auto previous=resting(1.,.5);
     auto intervals=stationary_imu(1.02,2);
     intervals.back().delta_velocity[2]+=.02;
     auto projected=previous;
     ASSERT_TRUE(projected.project(intervals));
     projected.state[5]+=.1;  // The fresh EKF update changes the reference rate.
-    std::array<double,2> production={{.5,0.}}, shadow=production;
+    std::array<double,2> slow={{.5,0.}}, fast=slow, baseline=slow;
     double imu_delta=0.;
-    ASSERT_TRUE(pals::vertical_output(projected,&previous,intervals,production,&imu_delta));
+    ASSERT_TRUE(pals::track_motion_output(projected,&previous,intervals,slow,&imu_delta,&fast));
+    ASSERT_TRUE(pals::track_motion_output(projected,&previous,intervals,baseline));
     EXPECT_NEAR(imu_delta,.02,1.e-9);
-    ASSERT_EQ(pals::track_vertical_output(shadow.data(),projected.state[2],projected.state[5],
-                                          imu_delta,projected.stamp-previous.stamp,.05),0);
-    EXPECT_GT(shadow[1],production[1]);
-    EXPECT_LT(shadow[1],projected.state[5]);
+    EXPECT_EQ(slow,baseline);
+    EXPECT_GT(fast[1],slow[1]);
+    EXPECT_LT(fast[1],projected.state[5]);
+}
+
+TEST(EkfOutput, HorizontalVelocityPassesImuMotionAndTracksCorrectionsAtClimbRateTimeConstant) {
+    const auto previous=resting(1.,.5);
+    std::array<double,2> vertical{}, fast{};
+    cv::Vec2d horizontal(.3,-.5);
+    ASSERT_TRUE(pals::track_motion_output(previous,nullptr,{},vertical,nullptr,&fast,&horizontal));
+    EXPECT_EQ(cv::Vec2d(0.,0.),horizontal);
+
+    auto imu=stationary_imu(1.01,1);
+    imu.front().delta_velocity+=pals::Vec(.02,-.03,.04);
+    auto moving=previous;
+    ASSERT_TRUE(moving.project(imu));
+    ASSERT_TRUE(pals::track_motion_output(moving,&previous,imu,vertical,nullptr,&fast,&horizontal));
+    EXPECT_NEAR(.02,horizontal[0],1.e-9);
+    EXPECT_NEAR(-.03,horizontal[1],1.e-9);
+    EXPECT_NEAR(.04,fast[1],1.e-9);
+
+    const auto next=stationary_imu(1.06,5);
+    auto corrected=moving;
+    ASSERT_TRUE(corrected.project(next));
+    corrected.state[3]+=.08; corrected.state[4]-=.08; corrected.state[5]+=.08;
+    ASSERT_TRUE(pals::track_motion_output(corrected,&moving,next,vertical,nullptr,&fast,&horizontal));
+    const double applied=.08*(1.-std::exp(-1.));
+    EXPECT_NEAR(.02+applied,horizontal[0],1.e-9);
+    EXPECT_NEAR(-.03-applied,horizontal[1],1.e-9);
+    EXPECT_NEAR(.04+applied,fast[1],1.e-9);
 }
 
 TEST(EkfOutput, RecoveryDoesNotMakeStaleRangeOrOutputReady) {
@@ -110,7 +141,52 @@ TEST(EkfOutput, RecoveryDoesNotMakeStaleRangeOrOutputReady) {
     EXPECT_FALSE(s.range_ready(3.97));  // Longer UWB horizon may not extend ToF expiry.
     s.filter.state[2]=std::numeric_limits<double>::quiet_NaN();
     std::array<double,2> vertical={{0.,0.}};
-    EXPECT_FALSE(pals::vertical_output(s.filter,nullptr,{},vertical));
+    EXPECT_FALSE(pals::track_motion_output(s.filter,nullptr,{},vertical));
+}
+
+TEST(EkfOutput, FloorGravityCorrectsTiltAndPreservesHeadingAndMotion) {
+    const pals::Quaternion heading(0.,0.,std::sin(.40),std::cos(.40));
+    const pals::Quaternion roll(std::sin(.04),0.,0.,std::cos(.04));
+    const pals::Quaternion pitch(0.,std::sin(.03),0.,std::cos(.03));
+    pals::Filter f;
+    f.initialize(2.4,-1.8,.01,.06,pals::product(pals::product(heading,pitch),roll),pals::Vec(),pals::Vec());
+    f.state[3]=.03; f.state[4]=-.02;
+    auto prior=f.state;
+    const pals::Vec up(0.,0.,1.);
+    ASSERT_TRUE(f.correct_floor_tilt(up*9.8));
+    const auto r=pals::rotation(f.quaternion());
+    EXPECT_LT(cv::norm(r.t()*up-up),.01);
+    EXPECT_NEAR(std::atan2(r(1,0),r(0,0)),.80,1.e-12);
+    for (int i=0;i<6;++i) EXPECT_NEAR(f.state[i],prior[i],1.e-12);
+    cv::Mat eigenvalues;
+    ASSERT_TRUE(cv::eigen(f.public_covariance(),eigenvalues));
+    EXPECT_GE(eigenvalues.at<double>(14),-1.e-12);
+}
+
+TEST(EkfOutput, FloorGravityRequiresDisarmedRestAndFreshRange) {
+    auto profile=startup_profile();
+    profile.initial_rest_seconds=1.; profile.initial_uwb_fixes=3;
+    pals::LiveEKF filter(profile);
+    auto tick=[&](int i,const char* mode,bool range_valid) {
+        const auto ns=1000000000LL+i*10000000LL;
+        filter.mode(mode,i*.01);
+        filter.range(ns,range_valid ? .05 : -1.,0.,4.);
+        if (i%10==0) filter.uwb(ns,.4,-.2,.01);
+        feed_imu(filter,ns,{0.,.01,pals::Quaternion(0.,0.,0.,1.),pals::Vec(0.,0.,.098)},i*.01);
+    };
+    for (int i=1;i<=230;++i) tick(i,"DISARMED",true);
+    const auto first=filter.snapshot();
+    ASSERT_TRUE(first.initialized);
+    ASSERT_GT(first.floor_tilt_updates,0U);
+    for (int i=231;i<=280;++i) tick(i,"ARMED",true);
+    EXPECT_EQ(filter.snapshot().floor_tilt_updates,first.floor_tilt_updates);
+    for (int i=281;i<=330;++i) tick(i,"FLYING",true);
+    EXPECT_EQ(filter.snapshot().floor_tilt_updates,first.floor_tilt_updates);
+    for (int i=331;i<=375;++i) tick(i,"DISARMED",false);
+    EXPECT_EQ(filter.snapshot().floor_tilt_updates,first.floor_tilt_updates);
+    for (int i=376;i<=495;++i) tick(i,"DISARMED",true);
+    EXPECT_GT(filter.snapshot().floor_tilt_updates,first.floor_tilt_updates);
+    EXPECT_TRUE(filter.snapshot().fault.empty());
 }
 
 TEST(EkfOutput, FreshRangeCorrectsProjectionWithoutChangingItsSeed) {
@@ -297,6 +373,67 @@ TEST(EkfOutput, XyOnlyCorrectionPreservesUnobservedPublicCovariance) {
     cv::Mat eigenvalues;
     ASSERT_TRUE(cv::eigen(posterior,eigenvalues));
     EXPECT_GE(eigenvalues.at<double>(14),-1.e-12);
+}
+
+TEST(EkfOutput, FullCorrectionRecentersCovarianceAfterPoseAndVelocityInjection) {
+    using Error = cv::Vec<double,9>;
+    auto rotate_by=[](const pals::Vec& angle,double scale) {
+        const double norm=cv::norm(angle);
+        const double half=norm*scale/2.;
+        const double factor=norm>0. ? std::sin(half)/norm : scale/2.;
+        return pals::rotation(pals::Quaternion(angle[0]*factor,angle[1]*factor,angle[2]*factor,std::cos(half)));
+    };
+    auto translation=[&](const pals::Vec& angle) {
+        // Independently integrate the rotation along the exponential curve.
+        constexpr int intervals=32;
+        auto jacobian=rotate_by(angle,0.)+rotate_by(angle,1.);
+        for (int i=1;i<intervals;++i)
+            jacobian+=(i%2 ? 4. : 2.)*rotate_by(angle,double(i)/intervals);
+        return jacobian*(1./(3.*intervals));
+    };
+    for (double scale:{0.,1.e-6,1.}) {
+        SCOPED_TRACE(scale);
+        const Error delta(.15,-.08,.12,-.04,.06,.08,.10*scale,-.06*scale,.09*scale);
+        std::array<double,16> state{};
+        state[9]=1.;
+        std::array<double,225> covariance{};
+        cv::Mat observation=cv::Mat::eye(9,15,CV_64F);
+        cv::Mat innovation(9,1,CV_64F), noise=cv::Mat::zeros(9,9,CV_64F);
+        cv::Mat before_reset=cv::Mat::zeros(9,9,CV_64F);
+        for (int i=0;i<9;++i) {
+            const double variance=.03+.008*i;
+            covariance[16*i]=noise.at<double>(i,i)=variance;
+            before_reset.at<double>(i,i)=variance/2.;
+            innovation.at<double>(i)=2.*delta[i];
+        }
+        cv::Mat total(9,9,CV_64F);
+        double nis=0.;
+        ASSERT_EQ(0,pals_ekf_correct(state.data(),covariance.data(),innovation.ptr<double>(),
+            observation.ptr<double>(),noise.ptr<double>(),9,9.21,0,total.ptr<double>(),&nis));
+        const pals::Vec angle(delta.val+6);
+        const auto nominal_rotation=rotate_by(angle,1.);
+        const auto nominal_translation=translation(angle);
+        auto relative_error=[&](const Error& perturbed) {
+            const pals::Vec changed_angle(perturbed.val+6);
+            const auto relative=rotate_by(changed_angle,1.)*nominal_rotation.t();
+            const auto changed_translation=translation(changed_angle);
+            const auto p=changed_translation*pals::Vec(perturbed.val)-relative*nominal_translation*pals::Vec(delta.val);
+            const auto v=changed_translation*pals::Vec(perturbed.val+3)-relative*nominal_translation*pals::Vec(delta.val+3);
+            return Error(p[0],p[1],p[2],v[0],v[1],v[2],.5*(relative(2,1)-relative(1,2)),
+                         .5*(relative(0,2)-relative(2,0)),.5*(relative(1,0)-relative(0,1)));
+        };
+        cv::Mat jacobian(9,9,CV_64F);
+        constexpr double step=1.e-6;
+        for (int j=0;j<9;++j) {
+            auto plus=delta, minus=delta;
+            plus[j]+=step; minus[j]-=step;
+            const auto derivative=(relative_error(plus)-relative_error(minus))*(.5/step);
+            for (int i=0;i<9;++i) jacobian.at<double>(i,j)=derivative[i];
+        }
+        const cv::Mat expected=jacobian*before_reset*jacobian.t();
+        const cv::Mat posterior(15,15,CV_64F,covariance.data());
+        EXPECT_LT(cv::norm(expected-posterior(cv::Rect(0,0,9,9)),cv::NORM_INF),1.e-8);
+    }
 }
 
 TEST(EkfOutput, WaitsForEnoughRecentUwbFixesAndStartsWhenTheyArrive) {

@@ -6,6 +6,9 @@ import math
 from flight.settings import load_flight_settings
 
 
+TAKEOFF_DECELERATION_S = 1.0
+
+
 class AltitudeController(object):
     def __init__(self, hover_throttle=1510.0, takeoff_throttle=1490.0,
                  throttle_range=(1200.0, 1700.0), height_p=0.8, rate_p=1.43,
@@ -83,11 +86,19 @@ class AltitudeController(object):
         if self.takeoff is not None:
             started, start = self.takeoff
             elapsed = max(0.0, now - started)
-            self.target = min(desired_height, start + self.takeoff_rate * elapsed)
             progress = min(1.0, elapsed / self.takeoff_throttle_ramp_s)
             hover = self.takeoff_throttle + (self.hover_throttle - self.takeoff_throttle) * progress
-            if self.target < desired_height:
+            cruise_time = max(0.0, desired_height - start) / self.takeoff_rate
+            deceleration = min(TAKEOFF_DECELERATION_S, cruise_time)
+            brake_at = cruise_time - 0.5 * deceleration
+            remaining = brake_at + deceleration - elapsed
+            if elapsed < brake_at:
+                self.target = start + self.takeoff_rate * elapsed
                 feed_forward = self.takeoff_rate
+            elif remaining > 0.0:
+                # The climb feed-forward is the slope of the height target.
+                feed_forward = self.takeoff_rate * remaining / deceleration
+                self.target = desired_height - 0.5 * feed_forward * remaining
             elif progress >= 1.0:
                 self.takeoff = None
         rate_target = max(-self.descent_limit, min(self.climb_limit,

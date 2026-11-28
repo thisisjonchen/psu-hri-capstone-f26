@@ -31,6 +31,8 @@ can lag behind the code; verify the actual launch configuration and data path.
   push, deploy, or restart hardware processes unless requested or already authorized.
 - Explain the result, relevant verification, and remaining uncertainty concisely.
   Separate measured observations from hypotheses and software checks from flight results.
+- Update README files only when explicitly requested or necessary to keep user-facing
+  setup, usage, or operational instructions accurate.
 - Keep Markdown edits brief: current usage and essential limitations, without experiment history.
 - For experiments, change one relevant variable at a time and reuse existing logs
   and recordings before asking the user to repeat a completed test.
