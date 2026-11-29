@@ -27,6 +27,10 @@ class _RoutineConsoleFilter(logging.Filter):
                     'Please check sender for additional details.')
 
 
+class MovementShortfall(RuntimeError):
+    """A move ended without reaching its target; flight checks still passed."""
+
+
 class Drone(object):
     def __init__(self):
         # Routines initialize rospy first. Quiet this exact console warning while
@@ -418,11 +422,14 @@ class Drone(object):
         raise RuntimeError('Takeoff altitude did not settle within {:.1f} seconds'.format(timeout))
 
     def move(self, x=0.0, y=0.0, z=0.0, speed_limit=0.15, timeout=15.0,
-             room_target=None, check=None):
+             room_target=None, check=None, strict=True):
         """Move relative to the drone: x right, y forward, z up (meters).
 
         Relative moves use local odometry and room waypoints use the fused pose.
         Use speed_limit=None for an uncapped proportional velocity request.
+        With strict=False, a timeout, stall or movement limit returns False
+        instead of raising; flight, sensor and battery checks still raise.
+        Returns True when the target is reached.
         """
         if self.mode != 'FLYING':
             raise RuntimeError('Drone must be flying before moving')
@@ -434,7 +441,7 @@ class Drone(object):
         if speed_limit is None:
             speed_limit = float('inf')
         if x == 0 and y == 0 and z == 0 and room_target is None:
-            return
+            return True
         horizontal = math.hypot(x, y)
         local = room_target is None
         if not local:
@@ -478,7 +485,7 @@ class Drone(object):
                 commanded_distance += last_command_speed * (now - last_command_at)
                 last_command_at = now
                 if horizontal and commanded_distance > max(0.4, horizontal * 1.5):
-                    raise RuntimeError('Movement limit reached without reaching target')
+                    raise MovementShortfall('Movement limit reached without reaching target')
                 ex = ey = 0.0
                 if horizontal:
                     msg = self._hold_pose(allow_prediction=True, local=local)
@@ -496,17 +503,17 @@ class Drone(object):
                 vertical_done = (not z or (settled_since is not None and
                                  now - settled_since >= self.altitude_settle))
                 if horizontal_done and vertical_done:
-                    return
+                    return True
                 if now - started > 3.0:
                     if horizontal:
                         progress_xy = ((p.x - start_xy[0]) * displacement[0] +
                                        (p.y - start_xy[1]) * displacement[1])
                         progress_xy /= horizontal
                         if progress_xy < 0.03:
-                            raise RuntimeError('No horizontal movement detected: {:.3f} m forward progress'.format(
+                            raise MovementShortfall('No horizontal movement detected: {:.3f} m forward progress'.format(
                                 progress_xy))
                     if z and abs(ez) > 0.03 and best_vertical_progress < 0.02:
-                        raise RuntimeError('No vertical movement detected')
+                        raise MovementShortfall('No vertical movement detected')
                 command = self._xy_hold_command()
                 if horizontal and not horizontal_done:
                     command.linear.x, command.linear.y = target_velocity(
@@ -516,29 +523,35 @@ class Drone(object):
                 last_command_speed = planar_speed
                 rospy.sleep(0.1)
             if z:
-                raise RuntimeError(
+                raise MovementShortfall(
                     'Altitude did not settle: target={:.3f} m, measured={:.3f} m, '
                     'best vertical progress={:.3f} m'.format(
                         target_z, self.height, best_vertical_progress))
-            raise RuntimeError('Movement timed out')
+            raise MovementShortfall('Movement timed out')
+        except MovementShortfall as error:
+            if strict:
+                rospy.logerr('Movement failed: %s', error)
+                raise
+            rospy.logwarn('Movement ended early: %s', error)
+            return False
         except Exception as error:
             rospy.logerr('Movement failed: %s', error)
             raise
         finally:
             self.twist_pub.publish(self._xy_hold_command())
 
-    def move_to_altitude(self, height, check=None):
+    def move_to_altitude(self, height, check=None, timeout=15.0, strict=True):
         """Move to an absolute downward-range height in meters."""
         if self.height is None:
             raise RuntimeError('Downward range has not been received')
-        self.move(z=height - self.height, check=check)
+        return self.move(z=height - self.height, timeout=timeout, check=check, strict=strict)
 
-    def move_to(self, x, y, frame, speed_limit=0.06, timeout=30.0, check=None):
+    def move_to(self, x, y, frame, speed_limit=0.06, timeout=30.0, check=None, strict=True):
         """Move to a fixed room XY waypoint, retaining the existing height target."""
         if not frame or any(math.isnan(v) or math.isinf(v) for v in (x, y)):
             raise ValueError('Waypoint requires a frame and finite coordinates')
-        self.move(speed_limit=speed_limit, timeout=timeout,
-                  room_target=(x, y, frame), check=check)
+        return self.move(speed_limit=speed_limit, timeout=timeout,
+                         room_target=(x, y, frame), check=check, strict=strict)
 
     def move_forward(self, meters, speed_limit=0.15, timeout=15.0):
         if meters <= 0:

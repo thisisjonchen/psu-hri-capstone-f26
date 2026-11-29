@@ -960,6 +960,56 @@ class RoutineControlTest(unittest.TestCase):
             drone.move_to(1, 3, 'map', check=mock.Mock(side_effect=RuntimeError('room changed')))
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
         self.assertEqual((final.linear.x, final.linear.y), (0, 0))
+        # A stalled waypoint (e.g. a caught payload) ends quietly only when not strict.
+        clock = [self.fusion.now]
+        self.globals['time'] = NS(time=lambda: clock[0], sleep=lambda _: None)
+        def stalled(seconds):
+            clock[0] += seconds
+            drone.mode_at = drone.height_at = drone.battery_at = clock[0]
+        self.ros.sleep = stalled
+        self.assertFalse(drone.move_to(1, 3, 'map', strict=False))
+        with self.assertRaisesRegex(RuntimeError, 'No horizontal movement'):
+            drone.move_to(1, 3, 'map')
+        def mode_changed(seconds):
+            stalled(seconds)
+            drone.mode = 'ARMED'
+        self.ros.sleep = mode_changed
+        with self.assertRaisesRegex(RuntimeError, 'Flight mode changed'):
+            drone.move_to(1, 3, 'map', strict=False)
+
+    def test_payload_mission_follows_coordinator_phases_and_lands_when_silent(self):
+        sys.modules['std_msgs.msg'].String = lambda data='': NS(data=data)
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'payload_mission.py')
+        mission = runpy.run_path(script)
+        parse = mission['parse_command']
+        base = dict(drone='drone1', mission='m', seq=1, phase='SWEEP', window_s=20.)
+        move = dict(base, action='MOVE', x=1., y=2., frame='map', speed=.03)
+        self.assertEqual(parse(json.dumps(move), 'drone1'), move)
+        for bad in (dict(move, drone='drone2'), dict(move, speed=.5), dict(move, frame=''),
+                    dict(move, action='FLIP'), dict(base, action='ALTITUDE', z=3.), dict(move, window_s=0)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse(json.dumps(bad), 'drone1')
+
+        hold = dict(base, seq=2, phase='VERIFY', action='HOLD')
+        land = dict(base, seq=3, phase='LAND', action='LAND')
+        state = {'command': move, 'age': 0.}
+        link = NS(latest=lambda: (state['command'], state['age']), report=mock.Mock())
+        def moving(*args, **kwargs):
+            state['command'] = hold  # The coordinator's time limit expires mid-move.
+            kwargs['check']()
+        def hovering(seconds):
+            state['command'] = land
+        drone = mock.Mock()
+        drone.move_to.side_effect, drone.hover.side_effect = moving, hovering
+        mission['follow'](drone, link, 3.)
+        self.assertEqual([call[0] for call in drone.mock_calls], ['unlock_xy', 'move_to', 'lock_xy', 'hover'])
+        drone.move_to.assert_called_once_with(1., 2., 'map', speed_limit=.03, timeout=20.,
+                                              check=mock.ANY, strict=False)
+        self.assertEqual([call[0][1] for call in link.report.call_args_list],
+                         ['running', 'preempted', 'running', 'done', 'landing'])
+        state.update(command=hold, age=5.)
+        with self.assertRaisesRegex(RuntimeError, 'silent'):
+            mission['follow'](drone, link, 3.)
 
 
 if __name__ == '__main__':
