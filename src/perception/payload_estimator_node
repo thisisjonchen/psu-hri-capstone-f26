@@ -1,0 +1,92 @@
+#!/usr/bin/env python
+"""Publish P(this drone's payload hook is caught) from controller telemetry.
+
+Publishes JSON on /pidrone/payload/estimate at 2 Hz for the laptop mission
+coordinator: valid, p, reason, window_end (ROS time) and features. Until a model
+trained by tools/payload/train_telemetry.py exists at params/payload_classifier.json,
+every estimate is invalid. Informational only: nothing here affects flight control.
+"""
+import json
+import os
+import threading
+
+import rospkg
+import rospy
+from geometry_msgs.msg import Vector3Stamped
+from pidrone_pkg.msg import Battery, Mode, RC, State
+from std_msgs.msg import String
+
+from perception.payload_features import Classifier, FeatureWindow
+
+
+class PayloadEstimator(object):
+    def __init__(self):
+        self.lock = threading.Lock()
+        default = os.path.join(rospkg.RosPack().get_path('pidrone_pkg'), 'params', 'payload_classifier.json')
+        path = rospy.get_param('~model', default)
+        self.classifier, self.problem = None, 'no trained model at ' + path
+        if os.path.exists(path):
+            try:
+                self.classifier = Classifier.load(path)
+                self.problem = ''
+            except (ValueError, KeyError, TypeError) as error:
+                self.problem = 'invalid model: %s' % error
+                rospy.logwarn('Payload classifier %s', self.problem)
+        window = self.classifier.window if self.classifier else {}
+        self.window = FeatureWindow(**window)
+        self.flying = False
+        self.publisher = rospy.Publisher('/pidrone/payload/estimate', String, queue_size=1)
+        rospy.Subscriber('/pidrone/controller/trim', Vector3Stamped, self.trim_callback, queue_size=10)
+        rospy.Subscriber('/pidrone/fly_commands', RC, self.command_callback, queue_size=10)
+        rospy.Subscriber('/pidrone/battery', Battery, self.battery_callback, queue_size=1)
+        rospy.Subscriber('/pidrone/state', State, self.state_callback, queue_size=10)
+        rospy.Subscriber('/pidrone/mode', Mode, self.mode_callback, queue_size=1)
+
+    def trim_callback(self, msg):
+        stamp = msg.header.stamp.to_sec()
+        with self.lock:
+            for axis in ('x', 'y', 'z'):
+                self.window.add('trim_' + axis, stamp, getattr(msg.vector, axis))
+
+    def command_callback(self, msg):
+        with self.lock:
+            self.window.add('throttle', rospy.get_time(), msg.throttle)
+
+    def battery_callback(self, msg):
+        with self.lock:
+            self.window.add('vbat', rospy.get_time(), msg.vbat)
+
+    def state_callback(self, msg):
+        stamp = msg.header.stamp.to_sec()
+        with self.lock:
+            self.window.add('height', stamp, msg.pose_with_covariance.pose.position.z)
+            self.window.add('climb', stamp, msg.twist_with_covariance.twist.linear.z)
+
+    def mode_callback(self, msg):
+        with self.lock:
+            self.flying = msg.mode == 'FLYING'
+            if not self.flying:
+                self.window.reset()
+
+    def step(self, event=None):
+        now = rospy.get_time()
+        with self.lock:
+            vector, reason = self.window.features(now) if self.flying else (None, 'not flying')
+        p = None
+        if vector is not None and self.classifier is not None:
+            p = self.classifier.probability(vector)
+        reason = self.problem or reason
+        self.publisher.publish(String(data=json.dumps(dict(
+            valid=p is not None, p=p, reason=reason, window_end=now,
+            features=None if vector is None else [float(v) for v in vector]))))
+
+
+def main():
+    rospy.init_node('payload_estimator')
+    node = PayloadEstimator()
+    rospy.Timer(rospy.Duration(0.5), node.step)
+    rospy.spin()
+
+
+if __name__ == '__main__':
+    main()

@@ -3,18 +3,22 @@
 
 Run before starting routines/payload_mission.py on both drones:
 
-  python3 tools/mission/coordinator.py --verify transit
+  python3 tools/mission/coordinator.py [--cnn models/payload_cnn.onnx]
 
 It connects to both drones' rosbridge, waits for the dashboard's synchronized
 start, plans the mission from the averaged AprilTag map (tag 0 PAYLOAD, tag 1
 DROP_OFF; --payload/--dropoff override them) and each drone's room position, then
 sends one phase at a time. Phases advance on time limits only; the coordinator never
-waits for a drone. Watch both drones and disarm manually if they fall out of step.
+waits for a drone. At the end of VERIFY it combines each drone's onboard telemetry
+estimate and, with --cnn, the laptop CNN on its camera feed, then delivers, retries
+or lands. Watch both drones and disarm manually if they fall out of step.
 Ctrl-C sends LAND; the drones also land if commands stop.
 """
 import argparse
+from collections import deque
 import json
 import math
+from pathlib import Path
 import sys
 import threading
 import time
@@ -23,6 +27,8 @@ import uuid
 DRONES = ('drone1', 'drone2')
 COMMAND_TOPIC = '/pidrone/mission/command'
 STATUS_TOPIC = '/pidrone/mission/status'
+ESTIMATE_TOPIC = '/pidrone/payload/estimate'
+IMAGE_TOPIC = '/raspicam_node/image/compressed'
 TAKEOFF_HEIGHT_M = 0.25  # params/flight.yaml takeoff_height_m
 
 # Time limits. Horizontal: 1.5x the speed-limited travel time plus 5 s for
@@ -106,15 +112,21 @@ class Bridge(object):
     TOPICS = {'/pidrone/routine/start': 'std_msgs/Empty',
               '/pidrone/localization/fused': 'geometry_msgs/PoseWithCovarianceStamped',
               '/pidrone/apriltag/map': 'pidrone_pkg/TagMap',
-              STATUS_TOPIC: 'std_msgs/String'}
+              STATUS_TOPIC: 'std_msgs/String',
+              ESTIMATE_TOPIC: 'std_msgs/String'}
 
-    def __init__(self, url):
+    def __init__(self, url, images=False):
         from websockets.sync.client import connect
-        self.socket = connect(url, open_timeout=5, close_timeout=1)
+        self.socket = connect(url, open_timeout=5, close_timeout=1, max_size=2**22)
         self.lock = threading.Lock()
         self.latest, self.received = {}, {}
+        self.estimate_history = deque(maxlen=600)
         for topic, kind in self.TOPICS.items():
             self.send({'op': 'subscribe', 'topic': topic, 'type': kind, 'queue_length': 1})
+        if images:
+            # 5 Hz is enough for the CNN and keeps the Wi-Fi load small.
+            self.send({'op': 'subscribe', 'topic': IMAGE_TOPIC, 'type': 'sensor_msgs/CompressedImage',
+                       'queue_length': 1, 'throttle_rate': 200})
         self.send({'op': 'advertise', 'topic': COMMAND_TOPIC, 'type': 'std_msgs/String'})
         threading.Thread(target=self.receive, daemon=True).start()
 
@@ -125,16 +137,44 @@ class Bridge(object):
         for packet in self.socket:
             message = json.loads(packet)
             if message.get('op') == 'publish':
+                now = time.monotonic()
                 with self.lock:
                     self.latest[message['topic']] = message['msg']
-                    self.received[message['topic']] = time.monotonic()
+                    self.received[message['topic']] = now
+                    if message['topic'] == ESTIMATE_TOPIC:
+                        self.estimate_history.append((now, message['msg']))
 
     def get(self, topic):
         with self.lock:
             return self.latest.get(topic), self.received.get(topic)
 
+    def estimates(self, since):
+        """Valid onboard telemetry probabilities received since a monotonic time."""
+        with self.lock:
+            history = [message for received, message in self.estimate_history if received >= since]
+        values = []
+        for message in history:
+            try:
+                estimate = json.loads(message['data'])
+                if estimate.get('valid') and 0 <= estimate['p'] <= 1:
+                    values.append(float(estimate['p']))
+            except (ValueError, KeyError, TypeError):
+                continue
+        return values
+
     def command(self, command):
         self.send({'op': 'publish', 'topic': COMMAND_TOPIC, 'msg': {'data': json.dumps(command)}})
+
+
+def mean_logit(probabilities):
+    clipped = [min(1 - 1e-3, max(1e-3, p)) for p in probabilities]
+    return sum(math.log(p / (1 - p)) for p in clipped) / len(clipped)
+
+
+def combine(sources):
+    """Naive-Bayes belief from independent sources, each averaged over VERIFY (prior 0.5)."""
+    logits = [mean_logit(values) for values in sources.values() if values]
+    return None if not logits else 1 / (1 + math.exp(-sum(logits)))
 
 
 def tag_position(bridges, tag_id, frame):
@@ -165,8 +205,10 @@ def room_positions(bridges, max_age=1.0):
 
 
 class Coordinator(object):
-    def __init__(self, bridges, args):
+    def __init__(self, bridges, args, cnn=None):
         self.bridges, self.args = bridges, args
+        self.cnn = cnn or {}
+        self.verify_started = None
         self.mission = uuid.uuid4().hex
         self.seq = 0
         self.current = dict((drone, dict(phase='WAITING', action='HOLD', window_s=600.))
@@ -182,6 +224,8 @@ class Coordinator(object):
         self.seq += 1
         self.current = commands
         phase = next(iter(commands.values()))['phase']
+        if phase == 'VERIFY':
+            self.verify_started = time.monotonic()
         print('[%6.1f s] %s (%s), limit %.1f s' % (
             self.elapsed(), phase, next(iter(commands.values()))['action'],
             max(command['window_s'] for command in commands.values())), flush=True)
@@ -225,8 +269,28 @@ class Coordinator(object):
             time.sleep(.2)
 
     def decide(self):
-        """VERIFY outcome. The fused telemetry/CNN estimate replaces this flag later."""
-        return self.args.verify
+        """VERIFY outcome: transit if both hooks are caught, retry if neither, else land."""
+        a = self.args
+        if a.verify != 'estimate':
+            return a.verify
+        beliefs = {}
+        for drone, bridge in sorted(self.bridges.items()):
+            sources = {'telemetry': bridge.estimates(self.verify_started)}
+            if drone in self.cnn:
+                sources['cnn'] = self.cnn[drone].since(self.verify_started)
+            beliefs[drone] = combine(sources)
+            summary = ', '.join('%s %d samples%s' % (
+                name, len(values), ' mean %.2f' % (sum(values) / len(values)) if values else '')
+                for name, values in sorted(sources.items()))
+            print('           %s: %s -> %s' % (drone, summary, 'no estimate' if beliefs[drone] is None
+                                               else 'P(caught) %.2f' % beliefs[drone]), flush=True)
+        if any(belief is None for belief in beliefs.values()):
+            return 'land'
+        if all(belief >= a.attach_threshold for belief in beliefs.values()):
+            return 'transit'
+        if all(belief <= a.retry_threshold for belief in beliefs.values()):
+            return 'retry'
+        return 'land'
 
     def run(self):
         self.wait_for_start()
@@ -264,8 +328,13 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--payload', type=point, help='payload center X,Y in the room frame (default: tag 0)')
     parser.add_argument('--dropoff', type=point, help='drop-off center X,Y (default: tag 1)')
-    parser.add_argument('--verify', choices=('land', 'transit', 'retry'), default='land',
-                        help='VERIFY outcome until the payload estimate exists (default: land)')
+    parser.add_argument('--verify', choices=('estimate', 'land', 'transit', 'retry'), default='estimate',
+                        help='VERIFY outcome: from the payload estimates (default), or forced for testing')
+    parser.add_argument('--cnn', type=Path, help='ONNX hook model from train_cnn.ipynb (with its .json)')
+    parser.add_argument('--attach-threshold', type=float, default=0.6,
+                        help='deliver when every drone is at least this sure its hook is caught')
+    parser.add_argument('--retry-threshold', type=float, default=0.2,
+                        help='retry when every drone is at most this sure; otherwise land')
     parser.add_argument('--attempts', type=int, default=3, help='pickup attempts before landing (default: 3)')
     # Geometry defaults are placeholders until the hand sweep test sets them.
     parser.add_argument('--hook-spacing', type=float, default=1.0, help='payload hook spacing in X (m)')
@@ -290,13 +359,25 @@ def parse_args(argv=None):
         parser.error('heights must satisfy 0.1 <= sweep < lift <= 2.0 m')
     if not 1 <= args.attempts <= 5:
         parser.error('--attempts must be between 1 and 5')
+    if not 0 < args.retry_threshold < args.attach_threshold < 1:
+        parser.error('thresholds must satisfy 0 < retry < attach < 1')
     return args
 
 
 def main():
     args = parse_args()
-    bridges = dict((drone, Bridge('ws://%s.local:9090' % drone)) for drone in DRONES)
-    coordinator = Coordinator(bridges, args)
+    estimator = None
+    if args.cnn:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'payload'))
+        from cnn import CnnEstimator, LiveCnn
+        estimator = CnnEstimator(args.cnn)
+    bridges = dict((drone, Bridge('ws://%s.local:9090' % drone, images=estimator is not None))
+                   for drone in DRONES)
+    cnn = {}
+    if estimator is not None:
+        cnn = dict((drone, LiveCnn(estimator, lambda bridge=bridge: bridge.get(IMAGE_TOPIC)))
+                   for drone, bridge in bridges.items())
+    coordinator = Coordinator(bridges, args, cnn)
     try:
         coordinator.run()
     except KeyboardInterrupt:

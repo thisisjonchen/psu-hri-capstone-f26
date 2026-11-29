@@ -22,6 +22,15 @@ takeoff**; drones fly the existing `hover_routine.py`.
   laptop. Python-only change: switch branch, then **Restart** the nodes; no rebuild needed.
 - Use the same Separation Guard setting for every run (the one you will use for carrying).
 
+## Bench check before any loaded flight (props off)
+
+Each caught hook hangs directly below its drone, inside the downward ToF sensor's 27°
+cone. If the sensor ranges to the hook or payload instead of the floor, the EKF rejects
+its height and stops publishing, the PID heartbeat stops and the flight controller
+disarms. Hold each drone at hover height with the payload hanging at the real drop and
+watch `/pidrone/range`: it must read the floor distance, not the hook. If it does not,
+move the thread's attachment point off the sensor axis before flying runs 3–7.
+
 ## Runs
 
 Each run: both drones, dashboard synchronized start, `hover_routine.py --fly --height H
@@ -43,6 +52,8 @@ landing.
 - Run 7 is the hard negative ("hooked on one side"). Fly it low and be ready to disarm.
 - Image captures buffer JPEGs on the Pi during flight; record images on **one drone per
   run** and keep those runs short.
+- The CNN needs images of both classes in every session: in each session, also record
+  images (`ekf`) for one thread-only run and, if flown, one run-7 flight per drone.
 
 ## Commands (laptop, repository root, one terminal per drone)
 
@@ -53,12 +64,19 @@ python3 tools/diagnostics/capture.py telemetry --drone drone2 --seconds 60 --out
 python3 tools/diagnostics/capture.py ekf --drone drone1 --seconds 40 --out recordings/step0/r05_images_d1
 ```
 
-Name folders `r<run>_<condition>_<drone>`. Keep a run log at `recordings/step0/runs.csv`:
+Name folders `r<run>_<condition>_<drone>`. Keep a run log at `recordings/step0/runs.csv`,
+one row per drone recording (the model training scripts read it):
 
 ```
-run,drone,condition,battery_start_v,height_m,hooks_caught,notes
-r03,drone1,payload,16.1,0.914,2,slight swing after lift-off
+folder,session,drone,condition,own_hook,battery_start_v,height_m,notes
+r03_payload_d1,s1,drone1,payload,1,16.1,0.914,slight swing after lift-off
+r07_onehook_d2,s2,drone2,one_hook,0,15.8,0.914,drone1 side caught only
 ```
+
+- `own_hook`: 1 only if **this drone's** hook was caught for the whole flight; 0 for no
+  thread, thread only, or when only the other drone's hook was caught.
+- `session`: same value for recordings made together (same day and battery set).
+  Models are validated on whole held-out sessions, so record at least three sessions.
 
 ## What we look at afterwards
 

@@ -287,6 +287,33 @@ def read_ekf_events(folder, metadata=None):
         raise ValueError('Incomplete capture: missing completion marker')
 
 
+class CaptureDecoder(object):
+    """Decode recorded messages from their stored schemas (laptop only; needs rosbags)."""
+    def __init__(self):
+        from rosbags.typesys import Stores, get_typestore, get_types_from_msg
+        self.store = get_typestore(Stores.EMPTY)
+        self.types_from_msg = get_types_from_msg
+        self.schemas = {}
+
+    def decode(self, record):
+        name = record['type'].replace('/', '/msg/', 1)
+        key = (name, record['md5sum'])
+        if key not in self.schemas:
+            self.store.register(self.types_from_msg(record['definition'], name))
+            if self.store.generate_msgdef(name)[1] != record['md5sum']:
+                raise ValueError('Recorded schema MD5 mismatch: ' + name)
+            self.schemas[key] = record['definition']
+        elif self.schemas[key] != record['definition']:
+            raise ValueError('Recorded schema changed without an MD5 change')
+        message = self.store.deserialize_ros1(record['payload'], name)
+        header = getattr(message, 'header', None)
+        if header is not None:
+            stamp = header.stamp.sec*10**9 + header.stamp.nanosec
+            if stamp != record['header_stamp_ns']:
+                raise ValueError('Recorded header disagrees with payload timestamp')
+        return message
+
+
 def record(drone, seconds, out_dir):
     out_dir.mkdir(parents=True)
     processes = []

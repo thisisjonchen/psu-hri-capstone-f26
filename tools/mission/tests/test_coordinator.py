@@ -51,6 +51,10 @@ class FakeBridge(object):
             '/pidrone/apriltag/map': {'header': {'frame_id': 'map'}, 'tag_ids': [],
                                       'positions': []}}
         self.commands = []
+        self.probabilities = []
+
+    def estimates(self, since):
+        return self.probabilities
 
     def get(self, topic):
         if topic == '/pidrone/routine/start':
@@ -86,6 +90,25 @@ class CoordinatorTest(unittest.TestCase):
         # Without mapped tags or explicit positions, the mission lands at once.
         phases, _ = self.run_mission([])
         self.assertEqual(phases, ['LAND'])
+
+    def test_verify_combines_both_drones_and_sources(self):
+        bridges = {'drone1': FakeBridge(0.), 'drone2': FakeBridge(1.)}
+        cnn = []
+        coordinator = mission.Coordinator(bridges, mission.parse_args([]),
+                                          cnn={'drone2': mock.Mock(since=lambda start: cnn)})
+        for telemetry, images, expected in [
+                (([.9, .8], [.7]), [.9, .8], 'transit'),
+                (([.9], [.1]), [.2], 'land'),        # only drone1's hook caught
+                (([.1, .05], [.1]), [.15], 'retry'),
+                (([.9], []), [.9], 'transit'),       # drone2 on its CNN alone
+                (([.9], [.1]), [.9], 'land'),        # drone2's sources disagree
+                (([], [.9]), [], 'land')]:           # drone1 has no estimate
+            bridges['drone1'].probabilities, bridges['drone2'].probabilities = telemetry
+            cnn[:] = images
+            with self.subTest(telemetry=telemetry, cnn=images), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(coordinator.decide(), expected)
+        # Two moderately confident independent sources agree more strongly than either alone.
+        self.assertGreater(mission.combine({'telemetry': [.7], 'cnn': [.7]}), .8)
 
 
 if __name__ == '__main__':
