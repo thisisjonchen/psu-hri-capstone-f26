@@ -7,7 +7,7 @@ from flight.settings import load_flight_settings
 
 
 class VelocityController(object):
-    def __init__(self, gain_p=1.2, gain_i=0.4, i_limit_deg=3.0, max_lean_deg=5.0,
+    def __init__(self, gain_p=1.6, gain_i=0.4, i_limit_deg=3.0, max_lean_deg=5.0,
                  angle_limit_deg=60.0, flight_settings=None):
         values = (gain_p, i_limit_deg, max_lean_deg, angle_limit_deg)
         if (not all(not math.isnan(v) and not math.isinf(v) and v > 0 for v in values)

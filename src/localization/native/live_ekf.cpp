@@ -36,6 +36,24 @@ void block(cv::Mat& m, int row, int column, const Rotation& value) {
     cv::Mat(value).copyTo(m(cv::Rect(column,row,3,3)));
 }
 cv::Mat column(const Vec& v) { return cv::Mat(v).clone(); }
+double corner_strength(const cv::Mat& image, int x, int y) {
+    int sum_xx=0, sum_xy=0, sum_yy=0;
+    for (int dy=-3;dy<=3;++dy) {
+        const auto* row=image.ptr<unsigned char>(y+dy);
+        const auto* above=image.ptr<unsigned char>(y+dy-1);
+        const auto* below=image.ptr<unsigned char>(y+dy+1);
+        for (int dx=-3;dx<=3;++dx) {
+            const int column=x+dx;
+            const int gx=int(row[column+1])-int(row[column-1]);
+            const int gy=int(below[column])-int(above[column]);
+            sum_xx+=gx*gx;
+            sum_xy+=gx*gy;
+            sum_yy+=gy*gy;
+        }
+    }
+    // Twice the smaller eigenvalue measures how well the patch constrains motion in both directions.
+    return sum_xx+sum_yy-std::hypot(double(sum_xx-sum_yy),double(2*sum_xy));
+}
 std::vector<int> spread(int size, int limit) {
     std::vector<int> result;
     const int count=std::min(size,limit);
@@ -694,8 +712,24 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
         profile_.camera_offset.val,camera.rays.front().val,camera.rays.size(),0.,
         profile_.camera_min_height,profile_.camera_max_floor_distance,indices.data());
     if (count<8) return false;
+    // Grid centers are eight pixels from cell edges, leaving room for the local gradient window.
+    using Candidate=std::pair<double,cv::Point2f>;
+    std::vector<Candidate> candidates;
+    candidates.reserve(count);
+    for (int i=0;i<count;++i) {
+        const auto& point=camera.centers[indices[i]];
+        // The lower edge can contain the airframe and its shadow during liftoff.
+        if (point.y>=.90*camera.height) continue;
+        candidates.emplace_back(corner_strength(m.image,int(point.x),int(point.y)),point);
+    }
+    if (candidates.size()<8) return false;
+    std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){
+        return a.first>b.first;
+    });
     std::vector<cv::Point2f> points,back,forward;
-    for (int i:spread(count,48)) points.emplace_back(camera.centers[indices[i]]);
+    const auto track_count=std::min<std::size_t>(30,candidates.size());
+    points.reserve(track_count);
+    for (std::size_t i=0;i<track_count;++i) points.push_back(candidates[i].second);
     std::vector<unsigned char> found_back,found_forward; std::vector<float> error_back,error_forward;
     const cv::TermCriteria criteria(cv::TermCriteria::COUNT|cv::TermCriteria::EPS,30,.01);
     cv::calcOpticalFlowPyrLK(m.image,m.previous,points,back,found_back,error_back,cv::Size(15,15),2,criteria,0,1.e-4);
@@ -735,8 +769,18 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
         noises.push_back(j*j.t()*pixel_rate_variance);
     }
     const cv::Vec2d center(median(residual_x),median(residual_y));
-    cv::Mat h=cv::Mat::zeros(2,15,CV_64F),information=cv::Mat::zeros(2,2,CV_64F),innovation=cv::Mat::zeros(2,1,CV_64F);
-    int kept=0;
+    // Preserve the flow difference between floor patches at different depths.
+    std::vector<double> rows;
+    rows.reserve(used);
+    for (int i=0;i<used;++i) rows.push_back(selected_current[indices[i]].y);
+    const double middle_row=median(rows);
+    struct Band {
+        int matches=0;
+        cv::Mat information=cv::Mat::zeros(2,2,CV_64F);
+        cv::Mat jacobian=cv::Mat::zeros(2,15,CV_64F);
+        cv::Mat innovation=cv::Mat::zeros(2,1,CV_64F);
+    };
+    Band bands[2];
     for (int i=0;i<used;++i) {
         const auto& covariance=noises[i]; const cv::Vec2d delta=residuals[i]-center;
         const double determinant=cv::determinant(covariance);
@@ -744,17 +788,41 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
         const auto inverse=covariance.inv();
         const double score=delta.dot(inverse*delta);
         if (!std::isfinite(score) || score>9.21) continue;
-        ++kept;
+        Band& band=bands[rows[i]>middle_row ? 1 : 0];
+        ++band.matches;
         const cv::Mat weight(inverse);
-        h+=weight*cv::Mat(2,15,CV_64F,jacobians.data()+30*i); information+=weight;
-        innovation+=weight*cv::Mat(residuals[i]);
+        band.information+=weight;
+        band.jacobian+=weight*cv::Mat(2,15,CV_64F,jacobians.data()+30*i);
+        band.innovation+=weight*cv::Mat(residuals[i]);
     }
-    if (kept<8) return false;
-    // Weight each match by its normalized-image uncertainty.
-    cv::Mat n=information.inv(); h=n*h; innovation=n*innovation;
-    const cv::Mat gyro_projection=h(cv::Rect(12,0,3,2));
-    n+=gyro_projection*gyro_projection.t()*(.015*.015/duration);
-    return filter_.correct(innovation,h,n,9.21);
+    if (bands[0].matches+bands[1].matches<8) return false;
+    const bool use_both=bands[0].matches>=4 && bands[1].matches>=4;
+    if (!use_both) {
+        bands[0].information+=bands[1].information;
+        bands[0].jacobian+=bands[1].jacobian;
+        bands[0].innovation+=bands[1].innovation;
+    }
+    const int size=use_both ? 4 : 2;
+    cv::Mat h(size,15,CV_64F), innovation(size,1,CV_64F);
+    cv::Mat noise=cv::Mat::zeros(size,size,CV_64F);
+    for (int row=0;row<size;row+=2) {
+        const Band& band=bands[row/2];
+        const cv::Mat covariance=band.information.inv();
+        const cv::Mat jacobian=covariance*band.jacobian;
+        const cv::Mat residual=covariance*band.innovation;
+        covariance.copyTo(noise(cv::Rect(row,row,2,2)));
+        jacobian.copyTo(h.rowRange(row,row+2));
+        residual.copyTo(innovation.rowRange(row,row+2));
+    }
+    const cv::Mat gyro_projection=h.colRange(12,15);
+    noise+=gyro_projection*gyro_projection.t()*(.015*.015/duration);
+    if (use_both) {
+        // Both bands see the same climb. Allow correlated error along its image projection.
+        constexpr double climb_model_stddev_m_s=.20;
+        const cv::Mat climb=h.col(5);
+        noise+=climb*climb.t()*(climb_model_stddev_m_s*climb_model_stddev_m_s);
+    }
+    return filter_.correct(innovation,h,noise,use_both ? 13.28 : 9.21);
 }
 Snapshot LiveEKF::snapshot() const {
     Snapshot s; s.initialized=origin_ns_!=0; s.origin_ns=origin_ns_; s.filter=filter_; s.delay=profile_.delay;

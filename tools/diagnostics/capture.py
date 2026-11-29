@@ -55,8 +55,11 @@ ROS_TOPICS = (
     '/pidrone/ekf/vertical_noise_trace',
     '/pidrone/ekf/status', '/pidrone/localization/fusion_status',
     '/pidrone/localization/uwb', '/pidrone/ekf/uwb_ranges',
+    '/rosout_agg',
 )
-TELEMETRY_TOPICS = tuple(topic for topic in ROS_TOPICS if not topic.startswith('/raspicam_node/'))
+# Subscribing to the noise trace triggers a second EKF projection on every output.
+TELEMETRY_TOPICS = tuple(topic for topic in ROS_TOPICS if not topic.startswith('/raspicam_node/')
+                         and topic != '/pidrone/ekf/vertical_noise_trace')
 
 
 class CaptureWriter(object):

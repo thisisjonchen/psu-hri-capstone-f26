@@ -23,6 +23,7 @@ from localization.position import valid_range
 from localization import monotonic
 from localization.fusion import anchor_outline
 from localization.rotations import quaternion_matrix
+from localization.uwb_velocity import UwbVelocityCheck
 
 
 class FusionLocalizationNode(object):
@@ -57,6 +58,11 @@ class FusionLocalizationNode(object):
         self.layout = None
         self.layout_stamp = None
         self.layout_changed = False
+        self.velocity_check = None
+        self.flying = False
+        # EKF calibration uses forward/left/up; published body odometry is right/forward/up.
+        forward, left, up = rospy.get_param('ekf_localization/calibration/uwb_offset_body', [0., 0., 0.])
+        self.tag_offset = np.array([-left, forward, up])
         self.pending_uwb = OrderedDict()
         self.disarmed_at = None
         self.uwb_airborne_aiding = True
@@ -122,6 +128,10 @@ class FusionLocalizationNode(object):
                     or abs(np.linalg.norm(quaternion) - 1.) > .001):
                 return
             self.ekf_odom = msg
+            self.body_to_map = quaternion_matrix(quaternion)
+            if self.flying and self.velocity_check is not None and not self.layout_changed:
+                self.velocity_check.add_odometry(stamp, self.body_to_map.dot([v.x, v.y, v.z]),
+                                                 p.z, self.body_to_map.dot(self.tag_offset))
 
     def range_callback(self, msg):
         with self.lock:
@@ -132,6 +142,11 @@ class FusionLocalizationNode(object):
     def mode_callback(self, msg):
         with self.lock:
             self.disarmed_at = monotonic() if msg.mode == 'DISARMED' else None
+            if msg.mode in ('DISARMED', 'ARMED', 'FLYING'):
+                flying = msg.mode == 'FLYING'
+                if self.flying != flying and self.velocity_check is not None:
+                    self.velocity_check.reset()
+                self.flying = flying
 
     def disarmed(self):
         return self.disarmed_at is not None and 0 <= monotonic() - self.disarmed_at <= self.timeout
@@ -163,6 +178,7 @@ class FusionLocalizationNode(object):
                 if not complete:
                     return
                 self.layout = layout
+                self.velocity_check = UwbVelocityCheck(layout, self.odometry_timeout)
             elif not self.layout_matches(layout):
                 if complete:
                     # A complete replacement confirms the room reference changed.
@@ -193,6 +209,8 @@ class FusionLocalizationNode(object):
             if (anchor_outline(msg.anchor_ids, positions, allow_three=True) is not None
                     and self.layout_matches(dict(zip(msg.anchor_ids, positions)))):
                 self.uwb_ranges_pub.publish(msg)
+                if self.flying:
+                    self.velocity_check.add_ranges(msg.header.stamp.to_sec(), msg.anchor_ids, msg.distances)
 
     def match_uwb(self, stamp_ns, fix=None):
         # A pose and its anchor report share the original serial receipt stamp.
@@ -235,8 +253,10 @@ class FusionLocalizationNode(object):
             else:
                 tilt_ok = False
             state_available = range_fresh and self.range_valid and odom_fresh and tilt_ok
+            velocity_conflict = self.velocity_check is not None and self.velocity_check.unreliable
             local_ready = bool(state_available and self.ekf_ready
-                               and self.fresh(self.ekf_ready_at, now, self.ekf_ready_timeout))
+                               and self.fresh(self.ekf_ready_at, now, self.ekf_ready_timeout)
+                               and not velocity_conflict)
             ready = bool(local_ready and self.layout is not None and not self.layout_changed)
             reason = ('OK' if ready
                       else 'Clock changed; restart localization on the floor' if self.ekf_reference_lost
@@ -244,6 +264,7 @@ class FusionLocalizationNode(object):
                       else 'ToF invalid' if not self.range_valid
                       else 'EKF odometry missing or stale' if not odom_fresh
                       else 'Excessive tilt for altitude control' if not tilt_ok
+                      else 'UWB anchor pairs disagree with EKF horizontal velocity' if velocity_conflict
                       else 'Waiting for EKF readiness' if not local_ready
                       else 'Anchor layout changed; restart localization on the floor' if self.layout_changed
                       else 'Four surveyed anchors required')
@@ -303,7 +324,7 @@ class FusionLocalizationNode(object):
     def publish_estimates(self, quaternion, local_ready, ready):
         odometry = self.ekf_odom
         stamp = odometry.header.stamp.to_sec()
-        body_to_map = quaternion_matrix(quaternion)
+        body_to_map = self.body_to_map
         pose = deepcopy(odometry.pose)
         (pose.pose.position.x, pose.pose.position.y), gap = self.limit(odometry, body_to_map)
         covariance = list(pose.covariance)

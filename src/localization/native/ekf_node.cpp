@@ -17,6 +17,7 @@
 #include <pidrone_pkg/State.h>
 #include <pidrone_pkg/UwbRanges.h>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
@@ -25,6 +26,8 @@
 namespace {
 constexpr double high_vertical_accel_noise_scale=2.;
 constexpr double high_vertical_accel_noise_stddev=pals::vertical_accel_noise_stddev*high_vertical_accel_noise_scale;
+using Clock=std::chrono::steady_clock;
+using Milliseconds=std::chrono::duration<double,std::milli>;
 
 void numbers(XmlRpc::XmlRpcValue value,std::vector<double>& out) {
     if (value.getType()==XmlRpc::XmlRpcValue::TypeArray) {
@@ -61,8 +64,9 @@ pals::Profile load_profile(ros::NodeHandle& node) {
     return p;
 }
 struct Event {
-    enum Kind { IMU, RANGE, IMAGE, CAMERA, MODE, UWB, UWB_RANGES } kind;
+    enum Kind { IMU, RANGE, IMAGE, CAMERA, MODE, UWB, UWB_RANGES, KIND_COUNT } kind;
     double received;
+    Clock::time_point enqueued;
     std::int64_t stamp=0;
     pals::Imu imu;
     pals::Vec force, rate;
@@ -121,6 +125,9 @@ private:
     std::mutex queue_mutex_,snapshot_mutex_;
     std::condition_variable available_;
     std::deque<Event> queue_;
+    std::size_t peak_queue_depth_=0;
+    struct WorkerTiming { double wait_ms=-1., work_ms=-1.; };
+    std::array<WorkerTiming,Event::KIND_COUNT> worker_timing_{};
     bool stopping_=false;
     std::atomic<bool> failed_{false};
     std::atomic<bool> invalidate_uwb_{false};
@@ -130,8 +137,9 @@ private:
     std::deque<TimedImu> history_;
     std::deque<sensor_msgs::Range::ConstPtr> ranges_;
     std::int64_t last_range_stamp_=0;
-    ros::Time raw_range_stamp_;
+    ros::Time raw_range_stamp_, raw_image_stamp_, raw_uwb_ranges_stamp_;
     std::int64_t last_imu_=0,last_published_=0;
+    double max_imu_output_ms_=-1.;
     std::int64_t last_trace_stamp_=0;
     std::uint64_t last_trace_range_=0;
     std::uint32_t last_sequence_=0,last_sample_us_=0;
@@ -167,11 +175,13 @@ private:
     void enqueue(Event event) {
         if (failed_) return;
         event.received=ros::Time::now().toSec();
+        event.enqueued=Clock::now();
         bool full=false;
         {
             std::lock_guard<std::mutex> lock(queue_mutex_);
             full=queue_.size()>=256;
             if (!full) queue_.push_back(std::move(event));
+            peak_queue_depth_=std::max(peak_queue_depth_,queue_.size());
         }
         if (full) fail("Input queue overflow; restart the EKF node");
         else available_.notify_one();
@@ -187,7 +197,10 @@ private:
         }
         Event e; e.kind=Event::RANGE; e.range=msg; enqueue(e);
     }
-    void image(const sensor_msgs::CompressedImage::ConstPtr& msg) { Event e; e.kind=Event::IMAGE; e.image=msg; enqueue(e); }
+    void image(const sensor_msgs::CompressedImage::ConstPtr& msg) {
+        raw_image_stamp_=msg->header.stamp;
+        Event e; e.kind=Event::IMAGE; e.image=msg; enqueue(e);
+    }
     void camera(const sensor_msgs::CameraInfo::ConstPtr& msg) { Event e; e.kind=Event::CAMERA; e.camera=msg; enqueue(e); }
     void mode(const pidrone_pkg::Mode::ConstPtr& msg) {
         disarmed_at_=msg->mode=="DISARMED" ? ros::WallTime::now() : ros::WallTime();
@@ -218,6 +231,7 @@ private:
         const auto count=msg->distances.size();
         if (msg->header.frame_id!=frame_ || msg->header.stamp>ros::Time::now()
             || count<3 || count>4 || msg->positions.size()!=count || msg->anchor_ids.size()!=count) return;
+        raw_uwb_ranges_stamp_=msg->header.stamp;
         Event e; e.kind=Event::UWB_RANGES; e.uwb_ranges=msg; enqueue(e);
     }
     void generation(const std_msgs::UInt32::ConstPtr& msg) {
@@ -250,8 +264,10 @@ private:
         history_.push_back({stamp,sample,rate});
         while (!history_.empty() && (stamp-history_.front().stamp)/1.e9>1.) history_.pop_front();
         Event e; e.kind=Event::IMU; e.stamp=stamp; e.imu=sample; e.force=force; e.rate=rate; enqueue(e);
+        const auto output_begin=Clock::now();
         try { publish(s,stamp); }
         catch (const std::exception& error) { fail(error.what()); publish_ready(false,error.what(),s); }
+        max_imu_output_ms_=std::max(max_imu_output_ms_,Milliseconds(Clock::now()-output_begin).count());
     }
     void publish_ready(bool value,const std::string& reason,const pals::Snapshot& s) {
         const ros::WallTime now=ros::WallTime::now();
@@ -277,12 +293,15 @@ private:
             status.level=value ? status.OK : status.WARN;
             status.message=reason;
             const double t=output.header.stamp.toSec();
-            auto add_value=[&](const char* key,bool available,double value) {
+            auto add_value=[&](const std::string& key,bool available,double value) {
                 diagnostic_msgs::KeyValue field;
                 field.key=key; field.value=available ? std::to_string(value) : "missing";
                 status.values.push_back(field);
             };
             add_value("raw_range_age_s",!raw_range_stamp_.isZero(),t-raw_range_stamp_.toSec());
+            add_value("imu_input_age_s",last_imu_>0,t-last_imu_/1.e9);
+            add_value("camera_image_input_age_s",!raw_image_stamp_.isZero(),t-raw_image_stamp_.toSec());
+            add_value("uwb_ranges_input_age_s",!raw_uwb_ranges_stamp_.isZero(),t-raw_uwb_ranges_stamp_.toSec());
             add_value("accepted_range_age_s",s.range_aid>=0.,t-s.origin_ns/1.e9-s.range_aid);
             add_value("accepted_uwb_age_s",s.uwb_aid>=0.,t-s.origin_ns/1.e9-s.uwb_aid);
             add_value("ekf_odometry_age_s",last_published_>0,t-last_published_/1.e9);
@@ -290,6 +309,35 @@ private:
                       high_noise_active_ ? high_vertical_accel_noise_stddev : pals::vertical_accel_noise_stddev);
             add_value("vertical_climb_rate_smoothing_s",last_published_>0,pals::velocity_output_time_constant);
             add_value("horizontal_velocity_smoothing_s",last_published_>0,pals::velocity_output_time_constant);
+            add_value("fusion_horizon_lag_s",s.initialized,t-s.origin_ns/1.e9-s.filter.stamp-s.delay);
+            add_value("imu_output_max_ms",max_imu_output_ms_>=0.,max_imu_output_ms_);
+            max_imu_output_ms_=-1.;
+            std::size_t depth,peak;
+            double oldest=0.;
+            {
+                std::lock_guard<std::mutex> lock(queue_mutex_);
+                depth=queue_.size();
+                peak=peak_queue_depth_;
+                peak_queue_depth_=depth;
+                if (depth) oldest=Milliseconds(Clock::now()-queue_.front().enqueued).count();
+            }
+            add_value("worker_queue_depth",true,depth);
+            add_value("worker_queue_peak_depth",true,peak);
+            add_value("worker_queue_oldest_ms",true,oldest);
+            std::array<WorkerTiming,Event::KIND_COUNT> timing;
+            {
+                std::lock_guard<std::mutex> lock(snapshot_mutex_);
+                timing=worker_timing_;
+                worker_timing_={};
+            }
+            const std::pair<Event::Kind,const char*> measured[]={
+                {Event::IMU,"imu"},{Event::RANGE,"tof"},{Event::IMAGE,"jpeg"},{Event::UWB_RANGES,"uwb_ranges"}};
+            for (const auto& item:measured) {
+                const auto& stats=timing[item.first];
+                const std::string prefix="worker_"+std::string(item.second);
+                add_value(prefix+"_wait_max_ms",stats.wait_ms>=0.,stats.wait_ms);
+                add_value(prefix+"_work_max_ms",stats.work_ms>=0.,stats.work_ms);
+            }
             diagnostic_msgs::KeyValue floor;
             floor.key="floor_tilt_updates"; floor.value=std::to_string(s.floor_tilt_updates);
             status.values.push_back(floor);
@@ -540,6 +588,7 @@ private:
                 e=std::move(queue_.front()); queue_.pop_front();
             }
             if (failed_) continue;
+            const auto started=Clock::now();
             try {
                 if (invalidate_uwb_.exchange(false)) filter_.invalidate_uwb_reference();
                 if (e.kind==Event::IMU) {
@@ -566,9 +615,14 @@ private:
                 } else filter_.mode(e.mode->mode,e.received);
                 const auto completed=filter_.snapshot();
                 if (!completed.fault.empty()) { fail(completed.fault); continue; }
+                const double work_ms=Milliseconds(Clock::now()-started).count();
+                const double wait_ms=Milliseconds(started-e.enqueued).count();
                 // Never hold this lock during tracking, fusion, or projection.
                 std::lock_guard<std::mutex> lock(snapshot_mutex_);
                 if (!failed_) snapshot_=completed;
+                auto& timing=worker_timing_[e.kind];
+                timing.wait_ms=std::max(timing.wait_ms,wait_ms);
+                timing.work_ms=std::max(timing.work_ms,work_ms);
             } catch (const std::exception& error) { fail(error.what()); }
         }
     }

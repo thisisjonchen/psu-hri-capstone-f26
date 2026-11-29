@@ -440,6 +440,77 @@ class FusionNodeTest(unittest.TestCase):
         self.node.step()
         self.assertTrue(self.messages['pidrone/localization/ready'][-1].data)
 
+    def test_range_velocity_conflict_pauses_xy_but_keeps_altitude_and_recovers(self):
+        controller = self.controller()
+        self.node.mode_callback(NS(mode='FLYING'))
+        layout = self.report_anchors()
+        ids = layout.anchor_ids[::-1]
+        positions = layout.positions[::-1]
+        tag = np.array([1., 3., .5])
+        controller.velocity.integral = [.12, -.08]
+
+        def sample(speed, count=4, bad_link=False):
+            tag[1] += speed * .1
+            self.tick(.1, velocity=(0, .12, 0))
+            distances = [np.linalg.norm(tag - [a.x, a.y, a.z]) for a in positions[:count]]
+            if bad_link:
+                distances[0] += 1.
+            self.node.uwb_ranges_callback(NS(header=NS(frame_id='map', stamp=Stamp(self.ros_now)),
+                                             anchor_ids=ids[:count], positions=positions[:count],
+                                             distances=distances))
+            self.node.step()
+            return self.messages['pidrone/localization/local_ready'][-1].data
+
+        for i in range(24):
+            self.assertTrue(sample(.12, bad_link=i == 12))
+        for _ in range(20):
+            self.assertTrue(sample(-.55, count=3))
+        for _ in range(22):
+            ready = sample(-.55)
+        self.assertFalse(ready)
+        odom_count = len(self.messages['pidrone/localization/odometry'])
+        for _ in range(18):
+            self.assertFalse(sample(.12, count=3))
+        self.assertEqual(len(self.messages['pidrone/localization/odometry']), odom_count)
+        self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)
+        self.assertIn('UWB', self.messages['pidrone/localization/fusion_status'][-1].status[0].message)
+        controller.current_state_callback(self.messages['pidrone/state'][-1])
+        controller.local_ready_callback(self.messages['pidrone/localization/local_ready'][-1])
+        self.assertIsNone(controller.altitude_state_issue(self.ros_now))
+        self.assertEqual(controller.current_position.z, .5)
+        self.assertFalse(controller.calc_error())
+        self.assertEqual((controller.pid_error.x, controller.pid_error.y), (0., 0.))
+        controller.step()
+        self.assertEqual(controller.velocity.integral, [.12, -.08])
+        for _ in range(22):
+            ready = sample(.12)
+        self.assertTrue(ready)
+        self.assertGreater(len(self.messages['pidrone/localization/odometry']), odom_count)
+
+    def test_velocity_check_compensates_height_and_tag_rotation_at_radio_stamp(self):
+        from localization.uwb_velocity import UwbVelocityCheck
+        # Both opposite edges rise in +X. Pure climb therefore changes both range differences.
+        ids = ['nw', 'se', 'ne', 'sw']
+        anchors = np.array([[0., 2., 0.], [2., 0., 1.5], [2.2, 2., 1.5], [0., 0., 0.]])
+        check = UwbVelocityCheck(dict(zip(ids, anchors)), .15)
+
+        def tag_offset(s):
+            return np.array([.15 * math.sin(s), .15 * math.cos(s), 0.])
+
+        for i in range(65):
+            t = i * .1
+            radio_stamp = t - .05
+            # Deliver each range before its bracketing odometry sample.
+            position = np.array([1., 1., .25 + .6 * radio_stamp]) + tag_offset(radio_stamp)
+            if t >= 3.:
+                position[0] -= .65 * (radio_stamp - 3.)
+            distances = np.linalg.norm(anchors - position, axis=1)
+            check.add_ranges(radio_stamp, ids, distances)
+            check.add_odometry(t, np.zeros(3), .25 + .6*t, tag_offset(t))
+            if t < 3.:
+                self.assertFalse(check.unreliable)
+        self.assertTrue(check.unreliable)
+
     def controller(self):
         script = os.path.join(os.path.dirname(__file__), '..', 'src', 'flight', 'pid_controller.py')
         controller = runpy.run_path(script)['PIDController']()

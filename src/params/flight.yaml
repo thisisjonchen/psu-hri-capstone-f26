@@ -44,7 +44,7 @@ altitude:
 
 velocity:
   # Horizontal velocity PI (1/s and 1/s^2), shared by roll and pitch.
-  gain_p: 1.2
+  gain_p: 1.6
   gain_i: 0.4
   i_limit_deg: 3.0
   max_lean_deg: 5.0
