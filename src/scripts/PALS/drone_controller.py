@@ -10,11 +10,18 @@ import tf
 from rosgraph.roslogging import RosStreamHandler
 from geometry_msgs.msg import Pose, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry
-from pidrone_pkg.msg import AnchorLayout, Battery, Mode, PeerState
+from pidrone_pkg.msg import AnchorLayout, Battery, Mode, PeerState, TagMap, TagTable
 from sensor_msgs.msg import Range
 from std_msgs.msg import Bool, Empty, Float32
 from altitude_controller import AltitudeController
 from localization.fusion import inside_outline, rotate, target_velocity, XY_PREDICTION_TIMEOUT
+
+
+def eased(now, start, span):
+    """Fraction along an eased path s = (1 - cos(pi u)) / 2 at now, and its rate (1/s)."""
+    u = min(1.0, max(0.0, (now - start) / span)) if span > 0 else 1.0
+    rate = math.pi / 2 * math.sin(math.pi * u) / span if 0 < u < 1 else 0.0
+    return (1 - math.cos(math.pi * u)) / 2, rate
 
 
 class _RoutineConsoleFilter(logging.Filter):
@@ -47,6 +54,11 @@ class Drone(object):
     YAW_GAIN = 2.0 # RC microseconds of yaw stick per degree of heading error
     YAW_COMMAND_LIMIT = 50.0 # Same stick deflection as the dashboard yaw keys
     YAW_SETTLE_SECONDS = 0.5 # How long heading must stay within tolerance
+
+    # AprilTags (apriltag_detection_drone zones)
+    PAYLOAD_TAG_ID = 0
+    DROP_OFF_TAG_ID = 1
+    LEADER_ID = 'drone1' # coordination.LEADER; its payload state is authoritative
 
     def __init__(self):
         # Routines initialize rospy first. Quiet this exact console warning while
@@ -86,6 +98,13 @@ class Drone(object):
         # The dashboard's peer relay streams the other drone's pose while both are connected.
         self.peer = self.peer_at = None
         rospy.Subscriber('/pidrone/coordination/peer', PeerState, self._peer_received, queue_size=1)
+        # Tag table for this run only: tag id -> (x, y, observed seconds); newest reading wins.
+        self.started = rospy.get_time()
+        self.tags = {}
+        self.payload_attached = False
+        self.carrying = False  # this drone's routine attached the payload (leader)
+        self.tags_pub = rospy.Publisher('/pidrone/coordination/tags', TagTable, queue_size=1)
+        rospy.Subscriber('/pidrone/apriltag/map', TagMap, self._tag_map_received, queue_size=1)
         self.anchors = None
         rospy.Subscriber('/pidrone/localization/anchors', AnchorLayout, self._anchors_received, queue_size=1)
         rospy.Subscriber('/pidrone/mode', Mode, self._mode_received)
@@ -98,6 +117,8 @@ class Drone(object):
         self.heartbeat = rospy.Timer(
             rospy.Duration(0.5), self._heartbeat)
         rospy.on_shutdown(self.heartbeat.shutdown)
+        self.tag_timer = rospy.Timer(rospy.Duration(0.1), self._publish_tags)
+        rospy.on_shutdown(self.tag_timer.shutdown)
 
     def _heartbeat(self, event):
         if rospy.is_shutdown():
@@ -112,6 +133,78 @@ class Drone(object):
 
     def _peer_received(self, msg):
         self.peer, self.peer_at = msg, time.time()
+        table, leader = msg.tags, msg.drone_id == self.LEADER_ID
+        if leader:
+            self.payload_attached = table.payload_attached
+        if not self._tag_frame(msg.header.frame_id):
+            return
+        for entry in zip(table.tag_ids, table.tag_x, table.tag_y, table.tag_observed):
+            self._merge_tag(entry[0], entry[1], entry[2], entry[3].to_sec(), leader)
+
+    def _tag_map_received(self, msg):
+        if not self._tag_frame(msg.header.frame_id):
+            return
+        for tag_id, p, observed in zip(msg.tag_ids, msg.positions, msg.observed):
+            if observed.to_sec() >= self.started:
+                self._merge_tag(tag_id, p.x, p.y, observed.to_sec(), False)
+
+    def _tag_frame(self, frame):
+        return self.fused_pose is not None and frame == self.fused_pose.header.frame_id
+
+    def _merge_tag(self, tag_id, x, y, observed, authoritative):
+        if any(math.isnan(v) or math.isinf(v) for v in (x, y, observed)):
+            return
+        if tag_id == self.PAYLOAD_TAG_ID and self.payload_attached:
+            # While attached, only the leader places the payload, regardless of clock skew.
+            if authoritative:
+                self.tags[tag_id] = (x, y, observed)
+            return
+        old = self.tags.get(tag_id)
+        if old is None or observed > old[2]:
+            self.tags[tag_id] = (x, y, observed)
+
+    def _publish_tags(self, event):
+        if rospy.is_shutdown():
+            return
+        if self.carrying:
+            try:
+                (ax, ay), (bx, by) = self.room_xy(), self.peer_xy()
+                self._merge_tag(self.PAYLOAD_TAG_ID, (ax + bx) / 2, (ay + by) / 2, rospy.get_time(), True)
+            except RuntimeError as error:
+                rospy.logwarn_throttle(5, 'Payload position not updated: %s', error)
+        msg = TagTable()
+        msg.header.stamp = rospy.Time.from_sec(rospy.get_time())
+        msg.header.frame_id = self.fused_pose.header.frame_id if self.fused_pose else ''
+        entries = sorted(self.tags.items())
+        msg.tag_ids = [tag_id for tag_id, _ in entries]
+        msg.tag_x = [entry[0] for _, entry in entries]
+        msg.tag_y = [entry[1] for _, entry in entries]
+        msg.tag_observed = [rospy.Time.from_sec(entry[2]) for _, entry in entries]
+        msg.payload_attached = self.payload_attached
+        try:
+            self.tags_pub.publish(msg)
+        except rospy.ROSException:
+            if not rospy.is_shutdown():
+                raise
+
+    def tag_xy(self, tag_id):
+        """Newest room position of a tag seen by either drone (or set) during this run."""
+        if tag_id not in self.tags:
+            raise RuntimeError('Tag {} has not been located in this run'.format(tag_id))
+        return self.tags[tag_id][:2]
+
+    def set_tag(self, tag_id, x, y):
+        """Place a tag by hand; it counts as the newest reading and reaches the peer."""
+        if any(math.isnan(v) or math.isinf(v) for v in (x, y)):
+            raise ValueError('Tag position must be finite')
+        self.tags[tag_id] = (x, y, rospy.get_time())
+
+    def set_payload_attached(self, attached=True):
+        """Leader only: the payload follows the pair's midpoint until set False or disarm."""
+        self.payload_attached = self.carrying = bool(attached)
+        if attached:
+            (ax, ay), (bx, by) = self.room_xy(), self.peer_xy()
+            self.set_tag(self.PAYLOAD_TAG_ID, (ax + bx) / 2, (ay + by) / 2)
 
     def _anchors_received(self, msg):
         if len(msg.positions) == 4:  # partial reports do not replace the layout
@@ -120,6 +213,8 @@ class Drone(object):
     def _mode_received(self, msg):
         self.mode = msg.mode
         self.mode_at = time.time()
+        if msg.mode == 'DISARMED':
+            self.payload_attached = self.carrying = False  # released at landing
 
     def _range_received(self, msg):
         if msg.min_range <= msg.range <= msg.max_range:
@@ -411,9 +506,7 @@ class Drone(object):
                     raise RuntimeError('Position frame changed during movement')
                 p, q = msg.pose.pose.position, msg.pose.pose.orientation
                 now = time.time()
-                u = min(1.0, max(0.0, (now - start) / span)) if span > 0 else 1.0
-                s = (1 - math.cos(math.pi * u)) / 2
-                rate = math.pi / 2 * math.sin(math.pi * u) / span if 0 < u < 1 else 0.0
+                s, rate = eased(now, start, span)
                 # Path velocity plus a correction toward the path point (room frame).
                 vx = dx * rate + self.xy_hold_gain * (x0 + dx * s - p.x)
                 vy = dy * rate + self.xy_hold_gain * (y0 + dy * s - p.y)
@@ -435,6 +528,31 @@ class Drone(object):
             raise
         self.lock_xy()
         rospy.loginfo('Timed move reached %.3f, %.3f (target %.3f, %.3f)', p.x, p.y, x, y)
+
+    def move_to_altitude_at(self, height, start, arrive, end, check):
+        """Timed height change for paired plans: from start, ease the height target from
+        the current target to height, arriving at `arrive`, holding X/Y; be within 5 cm
+        for the last ALTITUDE_SETTLE_SECONDS before end. check() is called every cycle."""
+        if math.isnan(height) or math.isinf(height) or height <= 0:
+            raise ValueError('Target altitude must be finite and positive')
+        if self.xy_anchor is None:
+            self.lock_xy()
+        h0, span = self.target_height, arrive - start
+        settled_since = None
+        while True:
+            check()
+            self._check_flight('altitude change')
+            self.twist_pub.publish(self._xy_hold_command())
+            now = time.time()
+            self._set_altitude(h0 + (height - h0) * eased(now, start, span)[0])
+            settled_since = self._settled_since(height, 0.05, settled_since, now)
+            if now >= end:
+                break
+            rospy.sleep(min(0.1, end - now))
+        if settled_since is None or end - settled_since < self.ALTITUDE_SETTLE_SECONDS:
+            raise RuntimeError('Altitude was not settled within 5 cm of {:.2f} m by the plan end; at {:.2f} m'.format(
+                height, self.height))
+        rospy.loginfo('Timed altitude change settled at %.2f m', self.height)
 
     def takeoff(self, hold_xy=False, continue_after=None, height=None):
         """Solo takeoff, refused while the other drone is connected; optionally

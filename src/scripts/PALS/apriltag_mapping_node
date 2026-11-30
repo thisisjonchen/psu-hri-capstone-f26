@@ -80,6 +80,7 @@ class AprilTagMappingNode(object):
             msg.zones.append(entry['zone'])
             msg.positions.append(point)
             msg.sample_counts.append(self.min_samples)
+            msg.observed.append(entry['observed'])
         self.publisher.publish(msg)
 
     def generation_callback(self, msg):
@@ -251,6 +252,7 @@ class AprilTagMappingNode(object):
                 if len(samples) == self.min_samples:
                     entry['position'] = np.mean(samples, axis=0)
                     entry['zone'] = message.zones[index]
+                    entry['observed'] = message.header.stamp
                     changed = True
             if changed:
                 self.publish_map()

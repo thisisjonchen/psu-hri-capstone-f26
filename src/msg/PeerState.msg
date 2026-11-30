@@ -7,3 +7,5 @@ uint32 recipient_generation
 geometry_msgs/PoseWithCovariance pose
 # XY velocity expressed in the same map frame.
 geometry_msgs/Vector3 velocity
+# The other drone's tag table (empty while it runs no routine).
+TagTable tags

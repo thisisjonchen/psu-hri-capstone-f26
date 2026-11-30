@@ -1,5 +1,73 @@
 # Leader–follower coordination: handoff
 
+## Status 2026-11-21 (read this first)
+
+Branch `leader_follower_stability`, **local only: do not push until the paired routine
+is finished and flight-tested.** Nothing below has been deployed or flown.
+
+**Committed:** `paired_move.py`; merge of `main` at `f51eacb` (`20521f8`). In that merge
+this branch's handshake won for every routine piece: the separation guard, dashboard
+synchronized start, `prototype-2.py`, `payload_carry.py`, `takeoff(continue_above)` and
+`land(disarm_height)` were left out.
+
+**Uncommitted on disk (built, unit-tested):**
+- Shared tag table. `TagTable.msg` (ids, x, y, observed time, `payload_attached`) is nested
+  in `PeerState` as `tags`; `TagMap` gains `observed`. Each `Drone` keeps a table for the
+  current run only: its camera map merged with the peer's table, newest reading wins.
+  `tag_xy`, `set_tag` and `set_payload_attached` (leader: the payload follows the pair's
+  midpoint, sightings ignored, released at disarm). Manual and attached-payload writes
+  replace regardless of time. The relay copies each drone's `/pidrone/coordination/tags`
+  into the other's `PeerState` (empty when no routine runs). The dashboard map shows
+  drone1's table, then drone2's, else each camera's own map.
+- `Leader.wait_for(condition, timeout, what)`: hover between plans until true; land both on timeout.
+- `routines/paired_transport.py`: parameters are constants in the file (only `--fly`).
+
+**Routine steps:**
+1. Lift-off and hover: **built**. Takeoff, then hover until either drone locates the payload
+   tag; both land after `PAYLOAD_SEARCH_S`.
+2. Center on payload in X: **built, unit-tested, not flown** (`center_on_payload`).
+   - Keeps the pair's midpoint Y; skips if the midpoint is within 10 cm of the payload X.
+   - After each move, repeats while the payload is tracked (reading observed within 1 s) and
+     still more than 10 cm off; no repeat cap. A move outside the anchor outline lands both.
+   - `CENTER_SPEED` 0.05 m/s, passed as `move_to`'s new optional 4th param (cap stays 0.06).
+   - D comes from `spacing()` in the routine (yaml for now); the ground measurement of D is
+     being built separately and plugs in there.
+3. Pick up by flying through the payload (`pick_up_payload`): **built, unit-tested, not flown.**
+   - Locks the newest payload reading at the start as ground truth; hooks sit left/right of the tag.
+   - `move_to_altitude(SWEEP_HEIGHT_M 0.4)`, `move_to(x, y + SWEEP_PAST_M 0.25, D, SWEEP_SPEED 0.05)`,
+     stop, `move_to_altitude(CARRY_HEIGHT_M 0.75)`, then `set_payload_attached()`. Liftoff hover is 0.75 m.
+   - Pickup success is assumed; a neural-net check is planned where the routine comments say.
+   - No starting-position check (set up by the operator). Thrust for the payload weight is ignored.
+   - New block `move_to_altitude` (`actions.py`) and `Drone.move_to_altitude_at`: eased timed height
+     change, 0.10 m/s average, each drone rejects over 0.12 m/s.
+4. Search for the drop-off zone (`search_for_drop_off`): **built, unit-tested, not flown.**
+   - Until either drone has seen tag `DROP_OFF_TAG_ID`, hop forward (+Y) `SEARCH_HOP_M` 0.25 m at
+     `SEARCH_SPEED` 0.05 m/s from the pair's current midpoint (formation and carry height kept);
+     checks before each hop, so an already-seen drop-off needs no hop. A paired move can't stop
+     mid-plan in sync, hence hops. Gives up when a hop would leave the anchor outline (both land).
+5. Land (`land`): **built, not flown.** The synchronized `pair.land()` where the search ended; no
+   placement move yet.
+
+**Next: merge the restructured `main` (`17bb23f`).** Files moved to `src/flight`,
+`src/localization`, `src/perception`, `src/routines`, `tests/` and `tools/dashboard`;
+`Drone` constants moved to `flight.yaml`/`position.yaml`; `main` re-enables UWB EKF
+corrections after startup and lets the EKF start without UWB (verify room alignment
+before room moves). Decide first:
+1. Remove `DistanceGuard` and the dashboard synchronized start again, or keep the guard
+   as the separation safety (its 0.85–1.15 m limits assume 1.0 m spacing)?
+2. Home for `coordination.py`/`actions.py` (proposed `src/flight/`, not `src/routines/`).
+3. Move this branch's new `Drone` constants into the yaml settings?
+4. Commit the uncommitted work before merging.
+
+Still unbuilt: the separation check (unless the guard is kept).
+
+**Clock offset (built 2026-11-24, uncommitted, simulation only):** the relay estimates the
+drone-to-drone offset from `PlanStatus` stamps and publishes it on
+`/pidrone/coordination/clock_offset`; the handshake proposes and accepts only within 50 ms.
+Chrony setup (laptop serves, drones follow) is in `tools/clock/`; not yet applied to the Pis.
+
+---
+
 Status as of 2026-11-07, branch `Routines` (forked from `coordination-stability` at
 `e955473`). **Nothing in this document has been committed, deployed or flown.** All
 verification so far is hardware-free unit tests.

@@ -100,7 +100,7 @@ class Land(Action):
 
 @register
 class MoveTo(Action):
-    """Routine params [x, y] or [x, y, d]; plan params [x, y, d, drone1 side, seconds].
+    """Routine params [x, y], [x, y, d] or [x, y, d, speed]; plan params [x, y, d, drone1 side, seconds].
 
     The pair moves to the room midpoint (x, y), d apart along room X: the drone
     with the lower X takes x - d/2, so they never cross. Both follow eased timed
@@ -108,7 +108,7 @@ class MoveTo(Action):
     the time from its own distance; this assumes the drones start in formation.
     """
     name = 'move_to'
-    SPEED = 0.05         # leader's average path speed (m/s)
+    SPEED = 0.05         # default leader's average path speed (m/s)
     MAX_SPEED = 0.06     # fastest average speed a drone accepts for its own path
     SETTLE_PAD_S = 3.0
     MIN_SPACING = 0.5
@@ -129,14 +129,17 @@ class MoveTo(Action):
         return -1.0 if own < peer else 1.0
 
     def prepare(self, drone, params):
-        if len(params) not in (2, 3):
-            raise ValueError('move_to takes [x, y] or [x, y, d]')
+        if len(params) not in (2, 3, 4):
+            raise ValueError('move_to takes [x, y], [x, y, d] or [x, y, d, speed]')
         x, y = params[:2]
-        d = params[2] if len(params) == 3 else nominal_separation()
+        d = params[2] if len(params) >= 3 else nominal_separation()
+        speed = params[3] if len(params) == 4 else self.SPEED
+        if not 0 < speed <= self.MAX_SPEED:
+            raise ValueError('move_to speed must be above 0 and at most {} m/s'.format(self.MAX_SPEED))
         side = self._side(drone)
         tx, ty = self._target([x, y, d, side])
         ox, oy = drone.room_xy()
-        return [x, y, d, side, math.hypot(tx - ox, ty - oy) / self.SPEED + self.SETTLE_PAD_S]
+        return [x, y, d, side, math.hypot(tx - ox, ty - oy) / speed + self.SETTLE_PAD_S]
 
     def validate(self, drone, params):
         if len(params) != 5 or not finite(params):
@@ -167,3 +170,45 @@ class MoveTo(Action):
     def run(self, drone, start, end, params, check):
         tx, ty = self._target(params)
         drone.move_to_at(tx, ty, start, end - self.SETTLE_PAD_S, end, check)
+
+
+@register
+class MoveToAltitude(Action):
+    """Routine params [height]; plan params [height, seconds].
+
+    Both drones ease their height target from the current one to height, holding
+    X/Y, arriving SETTLE_PAD_S before the shared end. The leader sets the time
+    from its own change; each drone checks its own change fits.
+    """
+    name = 'move_to_altitude'
+    SPEED = 0.10         # leader's average vertical speed (m/s), the takeoff climb rate
+    MAX_SPEED = 0.12     # eased peak ~1.6x this stays under the 0.2 m/s descent limit
+    SETTLE_PAD_S = 3.0
+    MIN_HEIGHT, MAX_HEIGHT = Takeoff.MIN_HEIGHT, Takeoff.MAX_HEIGHT
+    MAX_SECONDS = 60.0
+
+    def prepare(self, drone, params):
+        if len(params) != 1:
+            raise ValueError('move_to_altitude takes [height]')
+        return [params[0], abs(params[0] - drone.target_height) / self.SPEED + self.SETTLE_PAD_S]
+
+    def validate(self, drone, params):
+        if len(params) != 2 or not finite(params):
+            raise ValueError('move_to_altitude params are [height, seconds]')
+        height, seconds = params
+        if not self.MIN_HEIGHT <= height <= self.MAX_HEIGHT:
+            raise ValueError('move_to_altitude height must be {}-{} m'.format(self.MIN_HEIGHT, self.MAX_HEIGHT))
+        if not self.SETTLE_PAD_S <= seconds <= self.MAX_SECONDS:
+            raise ValueError('move_to_altitude time must be {:.0f}-{:.0f} s'.format(self.SETTLE_PAD_S, self.MAX_SECONDS))
+        if drone.mode != 'FLYING':
+            raise ValueError('move_to_altitude starts in flight')
+        change, path = abs(height - drone.target_height), seconds - self.SETTLE_PAD_S
+        if change > self.MAX_SPEED * path:
+            raise ValueError('move_to_altitude needs {:.2f} m in {:.1f} s, over {} m/s'.format(
+                change, path, self.MAX_SPEED))
+
+    def duration(self, params):
+        return params[1]
+
+    def run(self, drone, start, end, params, check):
+        drone.move_to_altitude_at(params[0], start, end - self.SETTLE_PAD_S, end, check)

@@ -7,3 +7,5 @@ string[] zones
 geometry_msgs/Point[] positions
 # Counts describe observations supporting each position, not lifetime detections.
 uint32[] sample_counts
+# Image time of the latest frame confirming each position.
+time[] observed

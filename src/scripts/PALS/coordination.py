@@ -289,6 +289,21 @@ class Leader(Handshake):
             self._hold(STEP_S)
         self._execute(plan.plan_id, action, params, start, plan.hold_s)
 
+    def wait_for(self, condition, timeout, what):
+        """Hold between plans until condition() is true. Raises (both land) after
+        timeout seconds, when the hold expires or when the follower fails."""
+        try:
+            deadline = time.time() + timeout
+            while not condition():
+                if time.time() > deadline:
+                    raise RuntimeError('{} not found within {:.0f} s'.format(what, timeout))
+                self._check_hold()
+                self._check_idle()
+                self._hold(STEP_S)
+        except Exception as error:
+            self._report_failure(error)
+            raise
+
     def finish(self):
         """Tell the follower the routine has ended."""
         self._set(self.status[0], 'finished')

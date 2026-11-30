@@ -1697,6 +1697,15 @@ test('mapped AprilTags average positions by ID and clear reports on generation c
   assert.equal(app.fleetMap.tagReports.drone1, undefined);
   assert.equal(app.fleetMap.mappedTags().length, 2); // Drone 2's independent map remains.
   assert.equal(app.fleetMap.mappedTags()[0].x, 1.5);
+  // A routine's shared table replaces the camera maps: drone1's first, then drone2's.
+  const table = (x, attached = false) => ({ header: { frame_id: 'map' }, tag_ids: [0], tag_x: [x], tag_y: [1],
+    tag_observed: [{ secs: 100, nsecs: 0 }], payload_attached: attached });
+  app.receive(b, '/pidrone/coordination/tags', table(2.5));
+  app.receive(a, '/pidrone/coordination/tags', table(2, true));
+  assert.deepEqual(Array.from(app.fleetMap.mappedTags(), tag => [tag.zone, tag.x, tag.attached]), [['PAYLOAD', 2, true]]);
+  app.advanceTime(1501);
+  app.receive(b, '/pidrone/coordination/tags', table(2.5));
+  assert.deepEqual(Array.from(app.fleetMap.mappedTags(), tag => [tag.x, tag.attached]), [[2.5, false]]);
   b.disconnect();
   assert.equal(app.fleetMap.mappedTags().length, 0);
 });

@@ -50,6 +50,7 @@ Room frame: `map` (UWB), yaw counterclockwise, 0 = facing +Y, 180 = facing -Y.
 | `turn_to(yaw_deg)` | Turn in place to a room yaw; holds the `lock_xy()` anchor. Call while stopped. |
 | `land(hold_xy=False, check=None, deadline=None)` | Descend and disarm at ground + 5 cm, or after 1 s stalled below ground + 10 cm. Default timeout: at least 10 s. |
 | `finish(hold_xy=False)` | Land if flying, else disarm; the safe `finally` exit. |
+| `move_to_altitude_at(height, start, arrive, end, check)` | Timed height change used by the paired `move_to_altitude` action. |
 | `takeoff_seconds(height)` / `landing_seconds()` | Arm + climb time from the ground; descent time from the current height. Used by paired blocks. |
 | `move_to_at(x, y, start, arrive, end, check)` | Timed room move used by the paired `move_to` action (see below). |
 | `room_xy()` / `peer_xy()` / `check_in_room(points)` | Own and peer room position (peer from the relay); raise if a point is outside the four-anchor outline. |
@@ -63,6 +64,14 @@ stale sensors, low battery or a mode change; `finally: drone.finish()` then land
 `../tag_hold.py`: `tag = TagHold(drone)`, `tag.wait_ready()` before `ready()`, then in flight
 `tag.acquire(tag_id=None)`, `drone.hover(seconds, tag.command)` and `tag.finish()`.
 See `apriltag_lockon.py`.
+
+Shared tag table (one run only): each `Drone` merges its own camera map with the peer's
+table from the relay (`PeerState.tags`); the newest reading of each tag wins.
+`drone.tag_xy(Drone.PAYLOAD_TAG_ID)` returns room (x, y) or raises if no drone has seen it.
+`drone.set_tag(id, x, y)` places a tag by hand. On the leader, `drone.set_payload_attached()`
+makes the payload follow the pair's midpoint and ignores payload sightings until disarm.
+The dashboard map shows drone1's table (drone2's if drone1 is disconnected). Readings
+from different drones are ordered by their clocks (synchronized with chrony, `tools/clock/`).
 
 ## Paired routines (`../coordination.py`, blocks in `../actions.py`)
 
@@ -83,6 +92,7 @@ try:
         pair = Leader(drone, lead_s=10, hold_s=30)   # defaults for every block
         pair.takeoff(0.5)
         pair.land(hold_s=5)            # per-call override; any block: pair.<name>(*params)
+        pair.wait_for(condition, timeout, what)  # hover between plans until true; raises after timeout
         pair.finish()                  # follower's run() returns
     else:
         Follower(drone).run()          # executes the leader's plans until it finishes
@@ -108,7 +118,8 @@ Adding a block: follow the architecture, contract and checklist in `../README.md
 |---|---|---|
 | `takeoff` | `[height]` (0.25-1.0 m) | Arm at the start; at +1 s lock X/Y and fly; ramp to the height at `takeoff_rate` (0.10 m/s); be within 5 cm for the last 1 s before the end. The leader sets the action time to arm + climb from its ground height + 3 s. Requires `ready()`, battery >= 15.2 V and fresh EKF local and room estimates. |
 | `land` | none | Descend holding X/Y; disarm at ground + 5 cm, or after 1 s stalled below ground + 10 cm, by the end. The leader sets the action time to its own descent time (`LAND_RATE`, then `LAND_FINAL_RATE` below 0.15 m) + 1 s stall window + 3 s; each drone rejects a plan shorter than its own descent. Requires flight with the X/Y lock. |
-| `move_to` | `[x, y]` or `[x, y, d]` (d ≥ 0.5 m, default `nominal_separation_m` = 0.762 m) | Move to the room midpoint (x, y) with the drones d apart along room X: the drone at lower X takes `x − d/2`, so they never cross. Each follows a straight eased path (`s = (1 − cos πu)/2`, room pose, X/Y unlocked) that arrives 3 s before the end, then must be within 6 cm for the last 1 s and locks X/Y. The leader sets the time to its own distance / 0.05 m/s + 3 s. Each drone rejects the plan if its own path would need over 0.06 m/s, if either target is outside the anchor outline, or if the drones are not at least 0.25 m apart along X in the planned order. Assumes they start in formation (same Y, about d apart). |
+| `move_to` | `[x, y]`, `[x, y, d]` or `[x, y, d, speed]` (d ≥ 0.5 m, default `nominal_separation_m` = 0.762 m; speed 0-0.06 m/s, default 0.05) | Move to the room midpoint (x, y) with the drones d apart along room X: the drone at lower X takes `x − d/2`, so they never cross. Each follows a straight eased path (`s = (1 − cos πu)/2`, room pose, X/Y unlocked) that arrives 3 s before the end, then must be within 6 cm for the last 1 s and locks X/Y. The leader sets the time to its own distance / speed + 3 s. Each drone rejects the plan if its own path would need over 0.06 m/s, if either target is outside the anchor outline, or if the drones are not at least 0.25 m apart along X in the planned order. Assumes they start in formation (same Y, about d apart). |
+| `move_to_altitude` | `[height]` (0.25-1.0 m) | Both drones ease their height target from the current one to the height (same `s = (1 − cos πu)/2` profile), holding X/Y, arriving 3 s before the end; must be within 5 cm for the last 1 s. The leader sets the time to its own change / 0.10 m/s + 3 s; each drone rejects a plan that needs over 0.12 m/s for its own change (eased peak ~0.19 m/s, under the 0.2 m/s descent limit). Requires flight. |
 
 ### Paired routines available
 
@@ -116,6 +127,7 @@ Adding a block: follow the architecture, contract and checklist in `../README.md
 |---|---|
 | `paired_hover.py --fly [--height 0.5] [--seconds 10]` | `pair.takeoff(h, hold_s=N + 5)`, `pair.land(lead_s=N, hold_s=5)`; the drones hold X/Y during the land plan's lead time |
 | `paired_move.py --fly --x X --y Y [--d D] [--height 0.5]` | `pair.takeoff(h)`, `pair.move_to(X, Y[, D])`, `pair.land()` |
+| `paired_transport.py --fly` (parameters are constants in the file) | Step 1: `pair.takeoff(h)`, then `pair.wait_for(...)` hovers until either drone locates the payload tag (lands both after `PAYLOAD_SEARCH_S`). Step 2: `pair.move_to(payload X, pair Y, D, CENTER_SPEED)` until the midpoint is within 10 cm of the payload X; repeats while the payload is seen (reading under 1 s old) and still off, no cap. Step 3: lock the newest payload (x, y), `pair.move_to_altitude(0.4)`, `pair.move_to(x, y + 0.25, D, 0.05)`, `pair.move_to_altitude(0.75)`, then `drone.set_payload_attached()` (success assumed). Step 4: until either drone has seen the drop-off tag, `pair.move_to(pair X, pair Y + 0.25, D, 0.05)` hops; a hop outside the anchor outline lands both. Step 5: `pair.land()` |
 
 Payload blocks (pickup, lift, lower) are not built; see `../../../params/payload_geometry.yaml`
 for the two-hook board and cord.

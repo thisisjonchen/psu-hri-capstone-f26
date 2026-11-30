@@ -8,6 +8,7 @@ const xySources = [
 
 const roomFrame = frame => typeof frame === 'string' ? frame.replace(/^\/+/, '') : '';
 const droneColor = id => id === 'drone1' ? '#0072b2' : '#d55e00';
+const tagZones = { 0: 'PAYLOAD', 1: 'DROP_OFF' }; // apriltag_detection_drone
 function roomTick(value, index, ticks) {
   // Exact viewport limits can land very close to the first/last regular tick.
   const direction = index === 0 ? 1 : index === ticks.length - 1 ? -1 : 0;
@@ -29,6 +30,7 @@ class FleetMap {
     this.anchorReports = {};
     this.anchorStamps = {};
     this.tagReports = {};
+    this.tagTables = {};
     this.layoutUsable = false;
     const datasets = Object.values(drones).flatMap(drone => xySources.flatMap(([key, label, dash]) =>
       [0, 1, 2].map(i => ({
@@ -202,6 +204,7 @@ class FleetMap {
           }));
           this.chart.data.datasets.forEach(dataset => { dataset.lastData = []; });
           this.tagReports = {};
+          this.tagTables = {};
         }
         this.room = candidate;
         this.targets = {};
@@ -306,8 +309,26 @@ class FleetMap {
     this.render();
   }
 
+  // A running routine's shared tag table (see Drone.tag_xy).
+  updateTagTable(id, message) {
+    const ids = message.tag_ids, xs = message.tag_x, ys = message.tag_y;
+    const frame = roomFrame(message.header && message.header.frame_id);
+    if (!frame || ![ids, xs, ys].every(Array.isArray) || ids.length !== xs.length || ids.length !== ys.length ||
+        !ids.every(tag => Number.isInteger(tag) && tag >= 0) || ![...xs, ...ys].every(Number.isFinite)) return;
+    const attached = message.payload_attached === true;
+    this.tagTables[id] = { frame, receivedAt: Date.now(), tags: ids.map((tag, i) => ({
+      id: tag, zone: tagZones[tag] || 'TAG', x: xs[i], y: ys[i], attached: attached && tag === 0
+    })) };
+    this.render();
+  }
+
   mappedTags() {
     if (!this.room || !this.layoutUsable) return [];
+    // The leader's table is authoritative; drone2's stands in while drone1 is disconnected.
+    const table = ['drone1', 'drone2'].map(id => drones[id] && drones[id].connected && this.tagTables[id])
+      .find(table => table && Date.now() - table.receivedAt <= 1500 && table.frame === this.room.frame);
+    if (table) return [...table.tags].sort((a, b) => a.id - b.id);
+    // Without a routine, show each camera's own map.
     const groups = new Map();
     Object.keys(drones).forEach(id => {
       const report = this.tagReports[id];
@@ -335,7 +356,8 @@ class FleetMap {
     ctx.beginPath(); ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top); ctx.clip();
     ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     this.mappedTags().forEach(tag => {
-      const text = tag.zone + ' · Tag ' + tag.id + ' (' + tag.x.toFixed(2) + ', ' + tag.y.toFixed(2) + ')';
+      const text = tag.zone + ' · Tag ' + tag.id + ' (' + tag.x.toFixed(2) + ', ' + tag.y.toFixed(2) + ')' +
+        (tag.attached ? ' · picked up' : '');
       const px = chart.scales['room-x'].getPixelForValue(tag.x);
       const py = chart.scales['room-y'].getPixelForValue(tag.y);
       const x = Math.min(area.right - ctx.measureText(text).width - 4, Math.max(area.left + 4, px + 10));
@@ -593,6 +615,7 @@ class FleetMap {
     delete this.anchorReports[id];
     delete this.anchorStamps[id];
     delete this.tagReports[id];
+    delete this.tagTables[id];
     this.refreshAnchors();
   }
 }
@@ -905,6 +928,7 @@ class DroneSession {
     subscribe('/pidrone/apriltag/detections', 'pidrone_pkg/TagDetection', message => this.updateDetection(message),
       { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/apriltag/map', 'pidrone_pkg/TagMap', message => fleetMap.updateTagMap(this.id, message));
+    subscribe('/pidrone/coordination/tags', 'pidrone_pkg/TagTable', message => fleetMap.updateTagTable(this.id, message));
     subscribe('/pidrone/localization/fused', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),
       { throttle_rate: 200, queue_length: 1 });
     subscribe('/pidrone/localization/generation', 'std_msgs/UInt32', message => {
@@ -918,6 +942,7 @@ class DroneSession {
         delete fleetMap.anchorStamps[this.id];
         delete fleetMap.anchorReports[this.id];
         delete fleetMap.tagReports[this.id];
+        delete fleetMap.tagTables[this.id];
         fleetMap.refreshAnchors();
       }
       this.fusionGeneration = message.data;

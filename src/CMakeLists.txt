@@ -58,6 +58,7 @@ add_message_files(
   TagMap.msg
   AnchorLayout.msg
   PeerState.msg
+  TagTable.msg
   Plan.msg
   PlanStatus.msg
   FlightReadiness.msg

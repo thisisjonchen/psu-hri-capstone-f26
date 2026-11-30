@@ -22,6 +22,9 @@ TOPICS = {
     'anchors': ('/pidrone/localization/anchors', 'pidrone_pkg/AnchorLayout'),
     'generation': ('/pidrone/localization/generation', 'std_msgs/UInt32'),
 }
+# A drone's tag table exists only while it runs a routine; without it the peer gets an empty one.
+TAGS_TOPIC = ('/pidrone/coordination/tags', 'pidrone_pkg/TagTable')
+EMPTY_TAGS = {'tag_ids': [], 'tag_x': [], 'tag_y': [], 'tag_observed': [], 'payload_attached': False}
 PEER_TOPIC = '/pidrone/coordination/peer'
 # Handshake messages pass to the other drone unchanged; the drones validate them.
 FORWARD = {
@@ -51,6 +54,8 @@ class Client:
         for key, (topic, kind) in TOPICS.items():
             await self.send({'op': 'subscribe', 'id': key, 'topic': topic, 'type': kind,
                              'queue_length': 1, 'throttle_rate': 100})
+        await self.send({'op': 'subscribe', 'id': 'tags', 'topic': TAGS_TOPIC[0], 'type': TAGS_TOPIC[1],
+                         'queue_length': 1})
         await self.send({'op': 'advertise', 'topic': PEER_TOPIC, 'type': 'pidrone_pkg/PeerState'})
         await self.send({'op': 'advertise', 'topic': CLOCK_TOPIC, 'type': 'std_msgs/Float64'})
         for topic, (peer_topic, kind) in FORWARD.items():
@@ -63,6 +68,7 @@ class Client:
 
     async def receive(self):
         keys = {value[0]: key for key, value in TOPICS.items()}
+        keys[TAGS_TOPIC[0]] = 'tags'
         try:
             async for packet in self.socket:
                 received = time.time()
@@ -179,7 +185,10 @@ def peer_messages(snapshots, now, received_now):
     messages = []
     for recipient in (0, 1):
         peer = states[1-recipient]
+        tags = snapshots[1-recipient].get('tags')
+        tags = tags[0] if tags and 0 <= received_now - tags[1] <= STATE_TIMEOUT else EMPTY_TAGS
         messages.append({'header': peer['header'], 'pose': peer['pose'], 'velocity': peer['velocity'],
+                         'tags': tags,
                          'drone_id': 'drone%d' % (2-recipient), 'recipient_id': 'drone%d' % (recipient+1),
                          'recipient_generation': states[recipient]['generation']})
     return messages

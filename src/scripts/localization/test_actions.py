@@ -59,6 +59,13 @@ class ActionsTest(unittest.TestCase):
         move.validate(leader, params)
         self.assertEqual([tuple(round(v, 6) for v in p) for p in room[-1]], [(2., 2), (2.762, 2)])
         self.assertEqual(move.duration(params), params[4])
+        slow = move.prepare(leader, [2.381, 2, .762, .025])  # 1 m at 0.025 m/s
+        self.assertAlmostEqual(slow[4], 40 + 3)
+        self.assertEqual(slow[:4], params[:4])
+        for speed in (0., -.05, .061, float('nan'), float('inf')):
+            with self.subTest(speed=speed):
+                with self.assertRaisesRegex(ValueError, 'speed'):
+                    move.prepare(leader, [2.381, 2, .762, speed])
         self.role = 'drone2'
         follower = NS(mode='FLYING', room_xy=lambda: (1.762, 2.), peer_xy=lambda: (1., 2.),
                       check_in_room=room.append)
@@ -75,6 +82,27 @@ class ActionsTest(unittest.TestCase):
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(ValueError, reason):
                     move.validate(drone, bad)
+
+    def test_altitude_plan_times_the_leader_change_and_each_drone_checks_its_own(self):
+        alt = self.actions['MoveToAltitude']()
+        leader = NS(mode='FLYING', target_height=.75)
+        params = alt.prepare(leader, [.4])
+        self.assertEqual(params[0], .4)
+        self.assertAlmostEqual(params[1], .35 / .10 + 3)
+        alt.validate(leader, params)
+        self.assertEqual(alt.duration(params), params[1])
+        alt.validate(NS(mode='FLYING', target_height=.80), params)  # 0.40 m in 3.5 s = 0.114 m/s
+        for drone, bad, reason in [
+                (NS(mode='FLYING', target_height=.85), params, 'needs'),  # 0.45 m in 3.5 s
+                (leader, [.2, 10], 'height'), (leader, [1.1, 10], 'height'),
+                (leader, [.4, 2.9], 'time'), (leader, [.4, 61], 'time'),
+                (leader, [float('nan'), 10], 'params'), (leader, [.4], 'params'),
+                (NS(mode='HOVER', target_height=.75), params, 'in flight')]:
+            with self.subTest(reason=reason, bad=bad):
+                with self.assertRaisesRegex(ValueError, reason):
+                    alt.validate(drone, bad)
+        with self.assertRaisesRegex(ValueError, 'takes'):
+            alt.prepare(leader, [.4, 1])
 
 
 if __name__ == '__main__':

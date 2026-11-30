@@ -92,6 +92,19 @@ class HandshakeTest(unittest.TestCase):
         self.assertAlmostEqual(self.now, start + 2)
         self.assertEqual(self.states(leader)[-3:], ['proposed', 'executing', 'done'])
 
+    def test_leader_waits_between_plans_until_found_or_fails_on_timeout(self):
+        leader = self.handshake('drone1')
+        self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
+                       (1, 'accepted' if now < start else 'done'))
+        start = self.now + 3
+        leader.wait(1, lead_s=3, hold_s=30)
+        found_at = self.now + 2
+        leader.wait_for(lambda: self.now >= found_at, 10, 'Payload')
+        self.assertAlmostEqual(self.now, found_at, delta=.06)
+        with self.assertRaisesRegex(RuntimeError, 'Payload not found within 5 s'):
+            leader.wait_for(lambda: False, 5, 'Payload')
+        self.assertEqual(self.states(leader)[-1], 'failed', 'the follower is told to land')
+
     def test_leader_cancels_on_late_acceptance_rejection_or_clock_offset(self):
         for reply in ('late', 'rejected', 'clock'):
             with self.subTest(reply=reply):

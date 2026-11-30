@@ -29,7 +29,16 @@ class PeerRelayTest(unittest.TestCase):
 
     def test_peer_state_preserves_oldest_measurement_and_converts_velocity(self):
         snapshots = [self.snapshot(), self.snapshot()]
+        table = {'tag_ids': [0], 'tag_x': [1.2], 'tag_y': [.8], 'tag_observed': [{'secs': 99, 'nsecs': 0}],
+                 'payload_attached': True}
+        snapshots[1]['tags'] = (table, 10)
         messages = self.module['peer_messages'](snapshots, 100.1, 10.1)
+        # Each drone receives the other's tag table; a drone without one sends an empty table.
+        self.assertEqual(messages[0]['tags'], table)
+        self.assertEqual(messages[1]['tags'], self.module['EMPTY_TAGS'])
+        snapshots[1]['tags'] = (table, 9.5)
+        self.assertEqual(self.module['peer_messages'](snapshots, 100.1, 10.1)[0]['tags'],
+                         self.module['EMPTY_TAGS'], 'a stopped routine stops sharing its table')
         for index, message in enumerate(messages):
             self.assertEqual(self.module['stamp'](message['header']), 99.95)
             self.assertEqual(message['header']['frame_id'], 'map')

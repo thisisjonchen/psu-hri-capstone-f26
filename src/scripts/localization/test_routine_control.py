@@ -32,7 +32,8 @@ class RoutineControlTest(unittest.TestCase):
         self.ros.Duration = lambda seconds: seconds
         self.ros.is_shutdown = lambda: False
         msgs = sys.modules['pidrone_pkg.msg']
-        msgs.Battery = msgs.PeerState = msgs.AnchorLayout = NS
+        msgs.Battery = msgs.PeerState = msgs.AnchorLayout = msgs.TagMap = NS
+        msgs.TagTable = lambda: NS(header=NS())
         sys.modules['geometry_msgs.msg'].Pose = lambda: Pose().pose.pose
         sys.modules['geometry_msgs.msg'].Twist = twist
         sys.modules['std_msgs.msg'].Bool = lambda value: NS(data=value)
@@ -79,6 +80,52 @@ class RoutineControlTest(unittest.TestCase):
                          [prefix + partial, 'Control link stale', prefix + error])
         self.assertEqual(saved_output.getvalue().splitlines(),
                          [prefix + error, prefix + partial, 'Control link stale', prefix + error])
+
+    def peer_state(self, drone_id='drone2', xy=(3, 2), tags=(), attached=False):
+        frame = self.drone.fused_pose.header.frame_id
+        return NS(drone_id=drone_id, header=NS(frame_id=frame),
+                  pose=NS(pose=NS(position=NS(x=xy[0], y=xy[1], z=.5))),
+                  tags=NS(tag_ids=[t[0] for t in tags], tag_x=[t[1] for t in tags],
+                          tag_y=[t[2] for t in tags], tag_observed=[Stamp(t[3]) for t in tags],
+                          payload_attached=attached))
+
+    def test_tag_table_keeps_newest_reading_and_leader_places_attached_payload(self):
+        drone, now = self.drone, self.ros.get_time()
+        frame = drone.fused_pose.header.frame_id
+        camera = lambda tag_id, x, observed: drone._tag_map_received(NS(
+            header=NS(frame_id=frame), tag_ids=[tag_id], positions=[NS(x=x, y=1, z=0)],
+            observed=[Stamp(observed)]))
+        camera(0, 9, now - 1)  # mapped before this run
+        with self.assertRaisesRegex(RuntimeError, 'not been located'):
+            drone.tag_xy(0)
+        camera(0, 1., now + 1)
+        drone._peer_received(self.peer_state(tags=[(0, 1.5, 1, now + 2), (1, 4, 5, now + 1)]))
+        self.assertEqual((drone.tag_xy(0), drone.tag_xy(1)), ((1.5, 1), (4, 5)))
+        camera(0, 1.2, now + 1.5)
+        self.assertEqual(drone.tag_xy(0), (1.5, 1), 'an older reading never replaces a newer one')
+        drone._peer_received(NS(**dict(vars(self.peer_state(tags=[(1, 0, 0, now + 9)])), header=NS(frame_id='other'))))
+        self.assertEqual(drone.tags[1][:2], (4, 5), 'another frame is ignored')
+        drone._peer_received(self.peer_state())
+
+        # Leader: attaching places the payload at the pair's midpoint; sightings cannot move it.
+        midpoint = ((drone.room_xy()[0] + 3) / 2, (drone.room_xy()[1] + 2) / 2)
+        drone.set_payload_attached()
+        self.assertEqual(drone.tag_xy(0), midpoint)
+        camera(0, 7, now + 50)
+        drone._peer_received(self.peer_state(tags=[(0, 8, 8, now + 60)]))
+        self.assertEqual(drone.tag_xy(0), midpoint)
+        drone._publish_tags(None)
+        table = self.fusion.messages['/pidrone/coordination/tags'][-1]
+        self.assertEqual((table.tag_ids, table.tag_x[0], table.payload_attached), ([0, 1], midpoint[0], True))
+        drone._mode_received(NS(mode='DISARMED'))
+        self.assertFalse(drone.payload_attached or drone.carrying, 'landing releases the payload')
+
+        # Follower: adopts the leader's flag and payload position, ignores its own payload sightings.
+        drone._peer_received(self.peer_state('drone1', tags=[(0, 2, 2, now + 70)], attached=True))
+        camera(0, 6, now + 80)
+        self.assertEqual((drone.payload_attached, drone.tag_xy(0)), (True, (2, 2)))
+        drone.set_tag(1, 2.5, 3)
+        self.assertEqual(drone.tag_xy(1), (2.5, 3))
 
     def test_hold_uses_local_position_and_heading(self):
         drone = self.drone
@@ -374,7 +421,7 @@ class RoutineControlTest(unittest.TestCase):
         drone = self.drone
         self.ros.ROSException = type('ROSException', (Exception,), {})
         self.ros.on_shutdown.assert_any_call(drone.heartbeat.shutdown)
-        callback = self.ros.Timer.call_args.args[1]
+        callback = self.ros.Timer.call_args_list[0].args[1]
         with mock.patch.object(drone.heartbeat_pub, 'publish') as publish:
             callback(None)
             publish.assert_called_once()
@@ -401,7 +448,7 @@ class RoutineControlTest(unittest.TestCase):
         drone.mode, drone.height, drone.ground_height, drone.voltage = 'DISARMED', .05, .05, 16.
         drone.battery_at = drone.mode_at = drone.height_at = self.fusion.now
         drone.mode_pub.publish = mock.Mock()
-        drone._peer_received(None)
+        drone._peer_received(self.peer_state())
         with self.assertRaisesRegex(RuntimeError, 'Both drones are connected'):
             drone.takeoff()
         drone.peer_at = self.fusion.now - 2  # peer disconnected
@@ -549,6 +596,56 @@ class RoutineControlTest(unittest.TestCase):
                 self.assertAlmostEqual(self.fusion.now, start + 8.5)
                 self.assertEqual(drone.xy_anchor, (1, 2))
                 self.assertTrue(check.called)
+
+    def test_timed_altitude_eases_target_holds_xy_and_must_settle_by_the_plan_end(self):
+        drone = self.drone
+        for h0, height, stuck, error in ((.75, .4, False, None), (.4, .75, False, None),
+                                         (.75, .4, True, 'not settled')):
+            with self.subTest(h0=h0, height=height, stuck=stuck):
+                drone.mode, drone.height, drone.target_height, drone.voltage = 'FLYING', h0, h0, 16.
+                drone.xy_anchor, drone.xy_frame = (1.02, 1.98), 'odom'  # existing hold point
+                drone.battery_at = drone.mode_at = drone.height_at = self.fusion.now
+                start = self.fusion.now
+                arrive, end = start + abs(height - h0) / .10, start + abs(height - h0) / .10 + 3
+                targets, twists = [], []
+
+                def tick(seconds):
+                    # Altitude loop stand-in: climb rate = 0.8/s * error, capped +0.3/-0.2 m/s.
+                    if not stuck:
+                        rate = max(-.2, min(.3, .8 * (drone.target_height - drone.height)))
+                        drone.height += rate * seconds
+                    self.fusion.now += seconds
+                    self.fusion.ros_now += seconds
+                    drone.battery_at = drone.mode_at = drone.height_at = self.fusion.now
+                    for pose, receive in ((drone.fused_pose, drone._fused_received),
+                                          (drone.local_pose, drone._local_received)):
+                        pose = copy.deepcopy(pose)
+                        pose.header.stamp = Stamp(self.fusion.ros_now)
+                        receive(pose)
+
+                commanded = [h0]
+                drone.pose_pub.publish = lambda msg: commanded.append(commanded[-1] + msg.position.z)
+                drone.twist_pub.publish = twists.append
+                self.ros.sleep = tick
+                check = mock.Mock()
+                if error:
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        drone.move_to_altitude_at(height, start, arrive, end, check)
+                    continue
+                drone.move_to_altitude_at(height, start, arrive, end, check)
+                self.assertAlmostEqual(commanded[-1], height)
+                steps = [b - a for a, b in zip(commanded, commanded[1:])]
+                self.assertTrue(all(step * (height - h0) >= -1e-12 for step in steps), 'target never reverses')
+                peak = math.pi / 2 * abs(height - h0) / (arrive - start)  # eased path peak speed
+                self.assertLessEqual(max(abs(step) for step in steps), peak * .1 + 1e-9)
+                self.assertLess(peak, .2, 'inside the controller descent limit')
+                self.assertLess(abs(drone.height - height), .05)
+                self.assertAlmostEqual(self.fusion.now, end)
+                self.assertEqual(drone.xy_anchor, (1.02, 1.98), 'keeps the existing hold point')
+                self.assertTrue(twists and check.called)
+        drone.mode = 'HOVER'
+        with self.assertRaisesRegex(RuntimeError, 'mode changed'):
+            drone.move_to_altitude_at(.4, self.fusion.now, self.fusion.now + 3, self.fusion.now + 6, mock.Mock())
 
     def test_prototype_moves_after_timed_takeoff_and_lands_on_completion_or_failure(self):
         module = ModuleType('drone_controller')
