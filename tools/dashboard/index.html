@@ -7,13 +7,13 @@
   <link rel="icon" type="image/png" sizes="64x64" href="images/partner-favicon.png">
   <link rel="stylesheet" href="css/bootstrap.css">
   <link rel="stylesheet" href="css/xterm.css">
-  <link rel="stylesheet" href="css/main.css?v=20261109-position-uniform-units">
+  <link rel="stylesheet" href="css/main.css?v=20261129-anchor-plane-height">
   <script src="js/quaternion.min.js" defer></script>
   <script src="js/eventemitter2.min.js" defer></script>
   <script src="js/roslib.js" defer></script>
   <script src="js/Chart.bundle.min.js" defer></script>
-  <script src="js/anchor-calibration.js?v=20261108-corner-labels" defer></script>
-  <script src="js/main.js?v=20261117-wasd-controls" defer></script>
+  <script src="js/anchor-calibration.js?v=20261129-anchor-plane-height" defer></script>
+  <script src="js/main.js?v=20261129-routine-path" defer></script>
   <script src="js/xterm.js" defer></script>
   <script src="js/xterm-addon-fit.js" defer></script>
   <script src="js/routines.js?v=20261109-terminal-reconnect" defer></script>
@@ -69,7 +69,7 @@
         </div></div></article>
       </div>
       <section class="control-map" aria-label="Shared map">
-        <div class="panel-header"><div class="section-title"><h3>Map</h3><details class="section-help"><summary aria-label="Map help">?</summary><div class="help-content" id="target-help"><p>Select a drone, then click or drag a destination. Focus the map and use arrow keys to adjust it; Send target confirms.</p><p>Scan for anchors and assign them to the room corners. Choose Measure to calculate positions or Adjust to enter X and Y manually, then click Save.</p></div></details></div><div class="map-actions">
+        <div class="panel-header"><div class="section-title"><h3>Map</h3><details class="section-help"><summary aria-label="Map help">?</summary><div class="help-content" id="target-help"><p>Select a drone, then click or drag a destination. Focus the map and use arrow keys to adjust it; Send target confirms.</p><p>Scan for anchors and assign them to the room corners. Choose Measure to calculate X and Y or Adjust to enter them manually. Enter the shared antenna height, then click Save.</p></div></details></div><div class="map-actions">
           <button class="btn btn-outline-secondary icon-button" id="room-fit" disabled aria-label="Fit room" title="Fit room"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg></button>
           <button class="btn btn-outline-secondary" id="room-zoom-in" aria-label="Zoom in on room" disabled>+</button>
           <button class="btn btn-outline-secondary" id="room-zoom-out" aria-label="Zoom out of room" disabled>−</button>
@@ -94,7 +94,7 @@
             <button class="btn btn-outline-secondary" id="calibration-cancel" type="button" disabled>Cancel</button>
           </div>
           <div class="calibration-preview" id="calibration-preview" hidden>
-            <p>Antennas must share the same height.</p>
+            <p id="calibration-plane-height-help">All antennas must share the same height. Use the floor as Z = 0.</p>
             <div class="calibration-editor">
             <svg class="calibration-position-map" id="calibration-position-map" viewBox="0 0 360 240" role="img" aria-label="Anchor position preview"></svg>
             <div class="calibration-coordinates">
@@ -103,6 +103,7 @@
               <span id="calibration-label-2"></span><input id="calibration-x-2" type="number" step="any" min="-1000" max="1000" aria-label="Top right X"><input id="calibration-y-2" type="number" step="any" min="-1000" max="1000" aria-label="Top right Y">
               <span id="calibration-label-0"></span><input id="calibration-x-0" type="number" step="any" min="-1000" max="1000" aria-label="Bottom left X"><input id="calibration-y-0" type="number" step="any" min="-1000" max="1000" aria-label="Bottom left Y">
               <span id="calibration-label-1"></span><input id="calibration-x-1" type="number" step="any" min="-1000" max="1000" aria-label="Bottom right X"><input id="calibration-y-1" type="number" step="any" min="-1000" max="1000" aria-label="Bottom right Y">
+              <label for="calibration-plane-height">Anchor plane height (m)</label><input id="calibration-plane-height" type="number" step="any" min="-1000" max="1000" aria-describedby="calibration-plane-height-help" required>
             </div>
             </div>
           </div>
@@ -124,7 +125,7 @@
           </div>
         </div>
         <div class="map-details">
-        <div class="map-legend" id="map-legend" hidden><span><i style="--marker-color:#0072b2"></i>Drone 1</span><span><i style="--marker-color:#d55e00"></i>Drone 2</span><span><i style="--marker-color:#198a71"></i>AprilTags</span></div>
+        <div class="map-legend" id="map-legend" hidden><span><i style="--marker-color:#0072b2"></i>Drone 1</span><span><i style="--marker-color:#d55e00"></i>Drone 2</span><span><i style="--marker-color:#198a71"></i>AprilTags</span><span id="routine-path-legend" hidden><i style="width:16px;height:0;border-top:2px dashed currentColor;border-radius:0"></i>Planned route</span></div>
         <div class="target-preview">
           <p class="map-note" id="target-selection" role="status" aria-live="polite" hidden></p>
           <div class="target-actions">

@@ -15,6 +15,7 @@ from serial import SerialException
 from sensor_msgs.msg import Imu, Range
 from std_msgs.msg import Header, Empty, Bool, String
 from pidrone_pkg.msg import Battery, Mode, RC, State, FlightReadiness, MspImu, IntegratedImu
+from pidrone_pkg.msg import ImuAttitudeTrace
 from flight.multiwii import MultiWii
 from flight.settings import load_coordination_settings, load_flight_settings
 from localization import monotonic
@@ -193,6 +194,8 @@ class FlightController(object):
                         integrated = self.integrated_imu_sample(reply)
                         if integrated is not None:
                             publish_integrated(integrated)
+                            if integrated.valid and 'attitude_trace' in reply:
+                                reply['attitude_trace_header'] = integrated.header
                     self.imu_pending = None
                     received.append((code, reply))
             elif code == MultiWii.ANALOG and self.battery_pending is not None:
@@ -407,6 +410,7 @@ def main():
     msp_imupub = rospy.Publisher('/pidrone/imu_msp', MspImu, queue_size=1, tcp_nodelay=False)
     batpub = rospy.Publisher('/pidrone/battery', Battery, queue_size=1, tcp_nodelay=False)
     integral_pub = rospy.Publisher('/pidrone/imu_integrated', IntegratedImu, queue_size=100, tcp_nodelay=True)
+    attitude_trace_pub = rospy.Publisher('/pidrone/imu_attitude_trace', ImuAttitudeTrace, queue_size=10)
     modepub = rospy.Publisher('/pidrone/mode', Mode, queue_size=1, tcp_nodelay=False)
     calibration_pub = rospy.Publisher('/pidrone/localization/calibration_locked', Bool, queue_size=1, latch=True)
     calibration_owner_pub = rospy.Publisher('/pidrone/localization/calibration_owner/status', String, queue_size=1, latch=True)
@@ -449,6 +453,9 @@ def main():
                 if not isinstance(reply, dict) or reply.get('cmd') != MultiWii.INTEGRATED_IMU:
                     rospy.logwarn_throttle(1, 'Missing integrated IMU reply; imu100001 firmware is required')
                     continue
+                if 'attitude_trace_header' in reply and attitude_trace_pub.get_num_connections() > 0:
+                    attitude_trace_pub.publish(ImuAttitudeTrace(
+                        header=reply['attitude_trace_header'], sequence=reply['sequence'], **reply['attitude_trace']))
                 # The decoder supplies attitude and raw counts in this order.
                 samples = reply.get('legacy')
                 if (not isinstance(samples, list) or len(samples) != 2

@@ -78,6 +78,8 @@ class FusionLocalizationNode(object):
         self.status_pub = rospy.Publisher('pidrone/localization/fusion_status', DiagnosticArray, queue_size=1)
         self.local_pub = rospy.Publisher('pidrone/localization/local_ready', Bool, queue_size=1)
         self.ready_pub = rospy.Publisher('pidrone/localization/ready', Bool, queue_size=1)
+        self.velocity_fault_pub = rospy.Publisher('pidrone/localization/horizontal_velocity_fault', Bool,
+                                                  queue_size=1, latch=True)
         self.generation_pub = rospy.Publisher('pidrone/localization/generation', UInt32, queue_size=1, latch=True)
         self.uwb_pub = rospy.Publisher('pidrone/ekf/uwb', PoseWithCovarianceStamped, queue_size=10,
                                        tcp_nodelay=True)
@@ -268,9 +270,10 @@ class FusionLocalizationNode(object):
                       else 'Waiting for EKF readiness' if not local_ready
                       else 'Anchor layout changed; restart localization on the floor' if self.layout_changed
                       else 'Four surveyed anchors required')
-            readiness = (local_ready, ready)
+            readiness = (local_ready, ready, velocity_conflict)
             # Send changes immediately and keep the dashboard's heartbeat fresh.
             if readiness != self.published_ready or ready_at - self.last_ready_at >= .1:
+                self.velocity_fault_pub.publish(Bool(data=velocity_conflict))
                 self.local_pub.publish(Bool(data=local_ready))
                 self.ready_pub.publish(Bool(data=ready))
                 self.published_ready, self.last_ready_at = readiness, ready_at

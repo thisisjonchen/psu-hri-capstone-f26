@@ -29,9 +29,8 @@ add_message_files(
   FlightReadiness.msg
   MspImu.msg
   IntegratedImu.msg
+  ImuAttitudeTrace.msg
   EkfVerticalTrace.msg
-  EkfVerticalPredictionTrace.msg
-  EkfVerticalNoiseTrace.msg
 )
 
 generate_messages(

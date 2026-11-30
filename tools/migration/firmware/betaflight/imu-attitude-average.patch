@@ -1,0 +1,732 @@
+diff --git a/src/main/common/filter.c b/src/main/common/filter.c
+index f2e8ed9..e09e5e1 100644
+--- a/src/main/common/filter.c
++++ b/src/main/common/filter.c
+@@ -249,7 +249,7 @@ void rpmNotchInit(rpmNotch_t *filter, float filterFreq, float dt, float Q, float
+ {
+     rpmNotchUpdate(filter, filterFreq, dt, Q, weight);
+     // zero initial samples
+-    for (int i = 0; i < 3; i++) {
++    for (int i = 0; i < RPM_NOTCH_MAX_CHANNELS; i++) {
+         filter->ic1[i] = 0.0f;
+         filter->ic2[i] = 0.0f;
+     }
+@@ -270,14 +270,14 @@ FAST_CODE void rpmNotchUpdate(rpmNotch_t *filter, float filterFreq, float dt, fl
+     filter->wq = q * weight;
+ }
+ 
+-FAST_CODE void rpmNotchApply(rpmNotch_t *filter, float input[3])
++FAST_CODE void rpmNotchApply(rpmNotch_t *filter, float input[], int channelCount)
+ {
+     const float a1 = filter->a1;
+     const float a2 = filter->a2;
+     const float f  = filter->f;
+     const float wq = filter->wq;
+ 
+-    for (int i = 0; i < 3; i++) {
++    for (int i = 0; i < channelCount; i++) {
+         const float v3 = input[i] - filter->ic2[i];
+         const float v1 = a1 * filter->ic1[i] + a2 * v3;
+         const float v2 = filter->ic2[i] + f * v1;
+diff --git a/src/main/common/filter.h b/src/main/common/filter.h
+index e2237ea..56f28b4 100644
+--- a/src/main/common/filter.h
++++ b/src/main/common/filter.h
+@@ -77,13 +77,15 @@ typedef struct svfNotchFilter_s {
+ 
+ // SVF filter in TPT form
+ // heavily optimized to work as a notch filter with a weight
++#define RPM_NOTCH_MAX_CHANNELS 6
++
+ typedef struct rpmNotch_s {
+     float f;
+     float a1;
+     float a2;
+     float wq;          // q * weight — fully precomputed notch+weight term
+-    float ic1[3];
+-    float ic2[3];
++    float ic1[RPM_NOTCH_MAX_CHANNELS];
++    float ic2[RPM_NOTCH_MAX_CHANNELS];
+ } rpmNotch_t;
+ 
+ typedef struct phaseComp_s {
+@@ -148,7 +150,7 @@ float svfNotchApply(svfNotchFilter_t *filter, float input);
+ 
+ void rpmNotchInit(rpmNotch_t *filter, float filterFreq, float dt, float Q, float weight);
+ void rpmNotchUpdate(rpmNotch_t *filter, float filterFreq, float dt, float Q, float weight);
+-void rpmNotchApply(rpmNotch_t *filter, float input[3]);
++void rpmNotchApply(rpmNotch_t *filter, float input[], int channelCount);
+ 
+ void phaseCompInit(phaseComp_t *filter, const float centerFreq, const float centerPhase, const uint32_t looptimeUs);
+ void phaseCompUpdate(phaseComp_t *filter, const float centerFreq, const float centerPhase, const uint32_t looptimeUs);
+diff --git a/src/main/flight/dyn_notch_filter.c b/src/main/flight/dyn_notch_filter.c
+index 9c019fd..158b509 100644
+--- a/src/main/flight/dyn_notch_filter.c
++++ b/src/main/flight/dyn_notch_filter.c
+@@ -125,7 +125,7 @@ typedef struct dynNotch_s {
+     float centerFreq[XYZ_AXIS_COUNT][DYN_NOTCH_COUNT_MAX];
+ 
+     float dt;
+-    svfNotchFilter_t notch[XYZ_AXIS_COUNT][DYN_NOTCH_COUNT_MAX];
++    svfNotchFilter_t notch[GYRO_FILTER_CHANNEL_COUNT][DYN_NOTCH_COUNT_MAX];
+ 
+ } dynNotch_t;
+ 
+@@ -199,6 +199,9 @@ void dynNotchInit(const dynNotchConfig_t *config, const float dt)
+             // any init value is fine, but evenly spreading centerFreqs across frequency range makes notches stick to peaks quicker
+             dynNotch.centerFreq[axis][p] = (p + 0.5f) * (dynNotch.maxHz - dynNotch.minHz) / (float)dynNotch.count + dynNotch.minHz;
+             svfNotchInit(&dynNotch.notch[axis][p], dynNotch.centerFreq[axis][p], dt, dynNotch.q);
++#ifdef USE_ACC
++            dynNotch.notch[GYRO_ATTITUDE_CHANNEL_OFFSET + axis][p] = dynNotch.notch[axis][p];
++#endif
+         }
+     }
+ }
+@@ -391,6 +394,10 @@ static FAST_CODE_NOINLINE void dynNotchProcess(void)
+                 // Only update notch filter coefficients if the corresponding peak got its center frequency updated in the previous step
+                 if (peaks[p].bin != 0 && peaks[p].value > sdftNoiseThreshold) {
+                     svfNotchUpdate(&dynNotch.notch[state.axis][p], dynNotch.centerFreq[state.axis][p], dynNotch.dt, dynNotch.q);
++#ifdef USE_ACC
++                    svfNotchUpdate(&dynNotch.notch[GYRO_ATTITUDE_CHANNEL_OFFSET + state.axis][p],
++                                  dynNotch.centerFreq[state.axis][p], dynNotch.dt, dynNotch.q);
++#endif
+                 }
+             }
+ 
+diff --git a/src/main/flight/imu.c b/src/main/flight/imu.c
+index 103f8f1..5018c0c 100644
+--- a/src/main/flight/imu.c
++++ b/src/main/flight/imu.c
+@@ -24,6 +24,7 @@
+ #include <stdint.h>
+ #include <stdlib.h>
+ #include <math.h>
++#include <string.h>
+ 
+ #include "platform.h"
+ 
+@@ -39,6 +40,7 @@
+ 
+ #include "flight/gps_rescue.h"
+ #include "flight/imu.h"
++#include "sensors/imu_integral.h"
+ #include "flight/mixer.h"
+ #include "flight/pid.h"
+ #include "fc/rc.h"
+@@ -230,6 +232,8 @@ bool imuIsHeadingValid(void)
+ }
+ 
+ #if defined(USE_ACC)
++static float palsAttitudeTrace[IMU_ATTITUDE_TRACE_COUNT];
++
+ static float invSqrt(float x)
+ {
+     return 1.0f / sqrtf(x);
+@@ -252,6 +256,9 @@ STATIC_UNIT_TESTED void imuMahonyAHRSupdate(float dt,
+     const float spin_rate = sqrtf(sq(gx) + sq(gy) + sq(gz));
+ 
+     float ex = 0, ey = 0, ez = 0;
++    float accelRollError = 0.0f;
++    float accelPitchError = 0.0f;
++    float accelYawError = 0.0f;
+ 
+     // Add error from magnetometer and Cog
+     // The earth-Up row (NWU_U) of rMat is earth-up expressed in the body frame,
+@@ -272,9 +279,12 @@ STATIC_UNIT_TESTED void imuMahonyAHRSupdate(float dt,
+ 
+         // Error is sum of cross product between estimated direction and measured direction of gravity.
+         // The earth-Up row (NWU_U) is the estimated gravity/up direction in the body frame.
+-        ex += (ay * rMat.m[NWU_U][Z] - az * rMat.m[NWU_U][Y]);
+-        ey += (az * rMat.m[NWU_U][X] - ax * rMat.m[NWU_U][Z]);
+-        ez += (ax * rMat.m[NWU_U][Y] - ay * rMat.m[NWU_U][X]);
++        accelRollError = ay * rMat.m[NWU_U][Z] - az * rMat.m[NWU_U][Y];
++        accelPitchError = az * rMat.m[NWU_U][X] - ax * rMat.m[NWU_U][Z];
++        accelYawError = ax * rMat.m[NWU_U][Y] - ay * rMat.m[NWU_U][X];
++        ex += accelRollError;
++        ey += accelPitchError;
++        ez += accelYawError;
+     }
+ 
+     // Compute and apply integral feedback if enabled
+@@ -293,9 +303,24 @@ STATIC_UNIT_TESTED void imuMahonyAHRSupdate(float dt,
+     }
+ 
+     // Apply proportional and integral feedback
+-    gx += dcmKpGain * ex + integralFBx;
+-    gy += dcmKpGain * ey + integralFBy;
+-    gz += dcmKpGain * ez + integralFBz;
++    const float rollFeedback = dcmKpGain * ex + integralFBx;
++    const float pitchFeedback = dcmKpGain * ey + integralFBy;
++    const float yawFeedback = dcmKpGain * ez + integralFBz;
++    if (dt > 0.0f) {
++        palsAttitudeTrace[IMU_TRACE_ATTITUDE_SECONDS] += dt;
++        palsAttitudeTrace[IMU_TRACE_GYRO_ROLL] += gx * dt;
++        palsAttitudeTrace[IMU_TRACE_GYRO_PITCH] += gy * dt;
++        palsAttitudeTrace[IMU_TRACE_GYRO_YAW] += gz * dt;
++        palsAttitudeTrace[IMU_TRACE_ACCEL_ROLL] += dcmKpGain * accelRollError * dt;
++        palsAttitudeTrace[IMU_TRACE_ACCEL_PITCH] += dcmKpGain * accelPitchError * dt;
++        palsAttitudeTrace[IMU_TRACE_ACCEL_YAW] += dcmKpGain * accelYawError * dt;
++        palsAttitudeTrace[IMU_TRACE_FEEDBACK_ROLL] += rollFeedback * dt;
++        palsAttitudeTrace[IMU_TRACE_FEEDBACK_PITCH] += pitchFeedback * dt;
++        palsAttitudeTrace[IMU_TRACE_FEEDBACK_YAW] += yawFeedback * dt;
++    }
++    gx += rollFeedback;
++    gy += pitchFeedback;
++    gz += yawFeedback;
+ 
+     // Integrate rate of change of quaternion
+     gx *= (0.5f * dt);
+@@ -760,9 +785,12 @@ static void imuCalculateEstimatedAttitude(timeUs_t currentTimeUs)
+ 
+     float gyroAverage[XYZ_AXIS_COUNT];
+     for (int axis = 0; axis < XYZ_AXIS_COUNT; ++axis) {
+-        gyroAverage[axis] = gyroGetFilteredDownsampled(axis);
++        gyroAverage[axis] = gyroGetAttitudeRate(axis);
+     }
+ 
++    // Cut the legacy and block-comparison integrals at the AHRS update timestamp.
++    gyroAccumulateAttitudeTrace(currentTimeUs, palsAttitudeTrace);
++
+     const bool useAcc = imuIsAccelerometerHealthy(); // all smoothed accADC values are within 10% of 1G
+     imuMahonyAHRSupdate(dt,
+                         DEGREES_TO_RADIANS(gyroAverage[X]), DEGREES_TO_RADIANS(gyroAverage[Y]), DEGREES_TO_RADIANS(gyroAverage[Z]),
+@@ -837,6 +865,16 @@ float getCosTiltAngle(void)
+     return rMat.m[NWU_U][Z];
+ }
+ 
++void imuReadAttitudeTrace(float trace[IMU_ATTITUDE_TRACE_COUNT])
++{
++#ifdef USE_ACC
++    memcpy(trace, palsAttitudeTrace, sizeof(palsAttitudeTrace));
++    memset(palsAttitudeTrace, 0, sizeof(palsAttitudeTrace));
++#else
++    memset(trace, 0, IMU_ATTITUDE_TRACE_COUNT * sizeof(float));
++#endif
++}
++
+ void getQuaternion(quaternion_t *quat)
+ {
+    quat->w = q.w;
+diff --git a/src/main/flight/rpm_filter.c b/src/main/flight/rpm_filter.c
+index d09a25d..d06c3dc 100644
+--- a/src/main/flight/rpm_filter.c
++++ b/src/main/flight/rpm_filter.c
+@@ -44,6 +44,8 @@
+ 
+ #define RPM_FILTER_DURATION_S    0.001f  // Maximum duration allowed to update all RPM notches once
+ 
++_Static_assert(GYRO_FILTER_CHANNEL_COUNT <= RPM_NOTCH_MAX_CHANNELS, "RPM notch channel state too small");
++
+ typedef struct rpmFilter_s {
+     // settings
+     int numHarmonics;
+@@ -142,7 +144,7 @@ static inline void rpmFilterUpdate(void)
+     }
+ }
+ 
+-static inline void rpmFilterApply(float input[3])
++static inline void rpmFilterApply(float input[])
+ {
+     // Iterate over all notches on axis and apply each one to value.
+     // Order of application doesn't matter because SVF are linear time-invariant filters.
+@@ -153,12 +155,12 @@ static inline void rpmFilterApply(float input[3])
+         }
+ 
+         for (int motor = 0; motor < getMotorCount(); motor++) {
+-            rpmNotchApply(&rpmFilter.notch[motor][i], input);
++            rpmNotchApply(&rpmFilter.notch[motor][i], input, GYRO_FILTER_CHANNEL_COUNT);
+         }
+     }
+ }
+ 
+-FAST_CODE void rpmFilterRun(float input[3])
++FAST_CODE void rpmFilterRun(float input[])
+ {
+     rpmFilterUpdate();
+     rpmFilterApply(input);
+diff --git a/src/main/flight/rpm_filter.h b/src/main/flight/rpm_filter.h
+index 6095752..05086f6 100644
+--- a/src/main/flight/rpm_filter.h
++++ b/src/main/flight/rpm_filter.h
+@@ -27,4 +27,4 @@
+ #include "pg/rpm_filter.h"
+ 
+ void rpmFilterInit(const rpmFilterConfig_t *config, const timeUs_t looptimeUs);
+-void rpmFilterRun(float input[3]);
++void rpmFilterRun(float input[]);
+diff --git a/src/main/msp/msp.c b/src/main/msp/msp.c
+index a5face7..7fed1eb 100644
+--- a/src/main/msp/msp.c
++++ b/src/main/msp/msp.c
+@@ -2399,14 +2399,14 @@ RAM_CODE static mspResult_e mspFcProcessOutCommandWithArg(mspDescriptor_t srcDes
+ {
+ 
+     switch (cmdMSP) {
+-    // Private PALS extension, version 1. Standard MSP replies remain unchanged.
++    // Private PALS extension. Standard MSP replies remain unchanged.
+     case 0x7F01: {
+         imuIntegral_t integral;
+         if (sbufBytesRemaining(src) != 8) return MSP_RESULT_ERROR;
+         const uint32_t request = sbufReadU32(src);
+         const uint32_t acknowledged = sbufReadU32(src);
+         imuIntegralReply(micros(), acknowledged, &integral);
+-        sbufWriteU8(dst, 1);
++        sbufWriteU8(dst, 5);
+         sbufWriteU8(dst, integral.valid ? 1 : 0);
+         sbufWriteU32(dst, request);
+         sbufWriteU32(dst, integral.sequence);
+@@ -2419,6 +2419,7 @@ RAM_CODE static mspResult_e mspFcProcessOutCommandWithArg(mspDescriptor_t srcDes
+         sbufWriteU16(dst, attitude.values.roll);
+         sbufWriteU16(dst, attitude.values.pitch);
+         sbufWriteU16(dst, DECIDEGREES_TO_DEGREES(attitude.values.yaw));
++        sbufWriteData(dst, integral.attitudeTrace, sizeof(integral.attitudeTrace));
+         break;
+     }
+ 
+diff --git a/src/main/sensors/gyro.c b/src/main/sensors/gyro.c
+index 3b09bc4..4665acb 100644
+--- a/src/main/sensors/gyro.c
++++ b/src/main/sensors/gyro.c
+@@ -425,6 +425,11 @@ static FAST_CODE bool gyroUpdateSensor(gyroSensor_t *gyroSensor)
+     return true;
+ }
+ 
++#ifdef USE_ACC
++static FAST_DATA_ZERO_INIT float gyroBlockSum[XYZ_AXIS_COUNT];
++static FAST_DATA_ZERO_INIT uint8_t gyroBlockFreshSamples;
++#endif
++
+ FAST_CODE void gyroUpdate(void)
+ {
+     // ensure that gyroADC don't contain a stale value
+@@ -460,6 +465,14 @@ FAST_CODE void gyroUpdate(void)
+         gyro.sampleSum[X] = gyro.lowpass2FilterApplyFn((filter_t *)&gyro.lowpass2Filter[X], gyro.gyroADC[X]);
+         gyro.sampleSum[Y] = gyro.lowpass2FilterApplyFn((filter_t *)&gyro.lowpass2Filter[Y], gyro.gyroADC[Y]);
+         gyro.sampleSum[Z] = gyro.lowpass2FilterApplyFn((filter_t *)&gyro.lowpass2Filter[Z], gyro.gyroADC[Z]);
++#ifdef USE_ACC
++        if (fresh && active > 0) {
++            for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++                gyroBlockSum[axis] += gyro.sampleSum[axis];
++            }
++            gyroBlockFreshSamples++;
++        }
++#endif
+     } else {
+         // using simple averaging for downsampling
+         gyro.sampleSum[X] += gyro.gyroADC[X];
+@@ -486,6 +499,67 @@ FAST_CODE void gyroUpdate(void)
+ #endif
+ }
+ 
++#ifdef USE_ACC
++static FAST_DATA_ZERO_INIT float attitudeGyroFiltered[XYZ_AXIS_COUNT];
++static FAST_DATA_ZERO_INIT float attitudeGyroRate[XYZ_AXIS_COUNT];
++static FAST_DATA_ZERO_INIT struct {
++    timeUs_t sampleTimeUs;
++    timeUs_t cursorUs;
++    uint32_t coveredUs;
++    float degreeUs;
++    uint32_t blockCoveredUs;
++    float selectedDegreeUs[XYZ_AXIS_COUNT];
++    float meanDegreeUs[XYZ_AXIS_COUNT];
++    float selectedRate[XYZ_AXIS_COUNT];
++    float meanRate[XYZ_AXIS_COUNT];
++    bool valid;
++    bool blockValid;
++} gyroTrace;
++
++// Integrate the previous filter output until the next sample or attitude cut.
++static inline void gyroAdvanceAttitudeTrace(timeUs_t now)
++{
++    if (gyroTrace.valid) {
++        // A stalled filter must not keep contributing a held rate.
++        if (now - gyroTrace.sampleTimeUs <= 5000) {
++            const uint32_t elapsedUs = now - gyroTrace.cursorUs;
++            gyroTrace.coveredUs += elapsedUs;
++            gyroTrace.degreeUs += gyroFilteredDownsampled[X] * elapsedUs;
++            if (gyroTrace.blockValid) {
++                gyroTrace.blockCoveredUs += elapsedUs;
++                for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++                    gyroTrace.selectedDegreeUs[axis] += gyroTrace.selectedRate[axis] * elapsedUs;
++                    gyroTrace.meanDegreeUs[axis] += gyroTrace.meanRate[axis] * elapsedUs;
++                }
++            }
++        } else {
++            gyroTrace.valid = false;
++        }
++    }
++    gyroTrace.cursorUs = now;
++}
++
++void gyroAccumulateAttitudeTrace(timeUs_t now, float *trace)
++{
++    gyroAdvanceAttitudeTrace(now);
++    const float degreeUsToRadians = DEGREES_TO_RADIANS(1e-6f);
++    trace[IMU_TRACE_LEGACY_FILTER_SECONDS] += gyroTrace.coveredUs * 1e-6f;
++    trace[IMU_TRACE_LEGACY_FILTER_ROLL] += gyroTrace.degreeUs * degreeUsToRadians;
++    trace[IMU_TRACE_BLOCK_SECONDS] += gyroTrace.blockCoveredUs * 1e-6f;
++    const int selected[] = { IMU_TRACE_SELECTED_ROLL, IMU_TRACE_SELECTED_PITCH, IMU_TRACE_SELECTED_YAW };
++    const int mean[] = { IMU_TRACE_MEAN_ROLL, IMU_TRACE_MEAN_PITCH, IMU_TRACE_MEAN_YAW };
++    for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++        trace[selected[axis]] += gyroTrace.selectedDegreeUs[axis] * degreeUsToRadians;
++        trace[mean[axis]] += gyroTrace.meanDegreeUs[axis] * degreeUsToRadians;
++        gyroTrace.selectedDegreeUs[axis] = 0.0f;
++        gyroTrace.meanDegreeUs[axis] = 0.0f;
++    }
++    gyroTrace.coveredUs = 0;
++    gyroTrace.degreeUs = 0.0f;
++    gyroTrace.blockCoveredUs = 0;
++}
++#endif
++
+ #define GYRO_FILTER_FUNCTION_NAME filterGyro
+ #define GYRO_FILTER_DEBUG_SET(mode, index, value) do { UNUSED(mode); UNUSED(index); UNUSED(value); } while (0)
+ #define GYRO_FILTER_AXIS_DEBUG_SET(axis, mode, index, value) do { UNUSED(axis); UNUSED(mode); UNUSED(index); UNUSED(value); } while (0)
+@@ -504,6 +578,19 @@ FAST_CODE void gyroUpdate(void)
+ 
+ FAST_CODE void gyroFiltering(timeUs_t currentTimeUs)
+ {
++#ifdef USE_ACC
++    gyroAdvanceAttitudeTrace(currentTimeUs);
++    const bool blockComplete = gyro.downsampleFilterEnabled && gyroBlockFreshSamples == activePidLoopDenom;
++    gyroTrace.blockValid = blockComplete;
++    if (blockComplete) {
++        for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++            gyroTrace.selectedRate[axis] = gyro.sampleSum[axis];
++            gyroTrace.meanRate[axis] = gyroBlockSum[axis] / gyroBlockFreshSamples;
++        }
++    }
++    memset(gyroBlockSum, 0, sizeof(gyroBlockSum));
++    gyroBlockFreshSamples = 0;
++#endif
+     if (gyro.gyroDebugMode == DEBUG_NONE) {
+         filterGyro();
+     } else {
+@@ -550,9 +637,17 @@ FAST_CODE void gyroFiltering(timeUs_t currentTimeUs)
+     }
+ #endif
+ 
++#ifdef USE_ACC
++    gyroTrace.sampleTimeUs = currentTimeUs;
++    gyroTrace.valid = !overflowDetected;
++#endif
+     if (!overflowDetected) {
+         for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
+             gyroFilteredDownsampled[axis] = pt1FilterApply(&gyro.imuGyroFilter[axis], gyro.gyroADCf[axis]);
++#ifdef USE_ACC
++            attitudeGyroRate[axis] = pt1FilterApply(&gyro.imuGyroFilter[GYRO_ATTITUDE_CHANNEL_OFFSET + axis],
++                                                  attitudeGyroFiltered[axis]);
++#endif
+         }
+     }
+ 
+@@ -566,6 +661,13 @@ float gyroGetFilteredDownsampled(int axis)
+     return gyroFilteredDownsampled[axis];
+ }
+ 
++#ifdef USE_ACC
++float gyroGetAttitudeRate(int axis)
++{
++    return attitudeGyroRate[axis];
++}
++#endif
++
+ #ifdef USE_CRSF_ACCGYRO_TELEMETRY
+ bool gyroHasDownsampledData(void)
+ {
+@@ -694,23 +796,23 @@ void dynLpfGyroUpdate(float throttle)
+         const float gyroDt = gyro.targetLooptime * 1e-6f;
+         switch (gyro.dynLpfFilter) {
+         case DYN_LPF_PT1:
+-            for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++            for (int axis = 0; axis < GYRO_FILTER_CHANNEL_COUNT; axis++) {
+                 pt1FilterUpdateCutoff(&gyro.lowpassFilter[axis].pt1FilterState, pt1FilterGain(cutoffFreq, gyroDt));
+             }
+             break;
+         case DYN_LPF_SVF:
+             cutoffFreq = MIN(cutoffFreq, 0.475f / gyroDt); // constrain to be below the nyquist
+-            for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++            for (int axis = 0; axis < GYRO_FILTER_CHANNEL_COUNT; axis++) {
+                 svfLowpassFilterUpdate(&gyro.lowpassFilter[axis].svfLowpassFilterState, cutoffFreq, gyroDt);
+             }
+             break;
+         case  DYN_LPF_PT2:
+-            for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++            for (int axis = 0; axis < GYRO_FILTER_CHANNEL_COUNT; axis++) {
+                 pt2FilterUpdateCutoff(&gyro.lowpassFilter[axis].pt2FilterState, pt2FilterGain(cutoffFreq, gyroDt));
+             }
+             break;
+         case DYN_LPF_PT3:
+-            for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++            for (int axis = 0; axis < GYRO_FILTER_CHANNEL_COUNT; axis++) {
+                 pt3FilterUpdateCutoff(&gyro.lowpassFilter[axis].pt3FilterState, pt3FilterGain(cutoffFreq, gyroDt));
+             }
+             break;
+diff --git a/src/main/sensors/gyro.h b/src/main/sensors/gyro.h
+index 98fa62c..edbe0d3 100644
+--- a/src/main/sensors/gyro.h
++++ b/src/main/sensors/gyro.h
+@@ -51,6 +51,14 @@
+ 
+ #define GYRO_IMU_DOWNSAMPLE_CUTOFF_HZ 200
+ 
++// Attitude estimation has its own filter history for each physical axis.
++#ifdef USE_ACC
++#define GYRO_ATTITUDE_CHANNEL_OFFSET XYZ_AXIS_COUNT
++#define GYRO_FILTER_CHANNEL_COUNT (GYRO_ATTITUDE_CHANNEL_OFFSET + XYZ_AXIS_COUNT)
++#else
++#define GYRO_FILTER_CHANNEL_COUNT XYZ_AXIS_COUNT
++#endif
++
+ #define GYRO_MASK(x) BIT(x)
+ 
+ typedef union gyroLowpassFilter_u {
+@@ -88,7 +96,7 @@ typedef struct gyro_s {
+ 
+     // lowpass gyro soft filter
+     filterApplyFnPtr lowpassFilterApplyFn;
+-    gyroLowpassFilter_t lowpassFilter[XYZ_AXIS_COUNT];
++    gyroLowpassFilter_t lowpassFilter[GYRO_FILTER_CHANNEL_COUNT];
+ 
+     // lowpass2 gyro soft filter
+     filterApplyFnPtr lowpass2FilterApplyFn;
+@@ -96,10 +104,10 @@ typedef struct gyro_s {
+ 
+     // notch filters
+     filterApplyFnPtr notchFilter1ApplyFn;
+-    svfNotchFilter_t notchFilter1[XYZ_AXIS_COUNT];
++    svfNotchFilter_t notchFilter1[GYRO_FILTER_CHANNEL_COUNT];
+ 
+     filterApplyFnPtr notchFilter2ApplyFn;
+-    svfNotchFilter_t notchFilter2[XYZ_AXIS_COUNT];
++    svfNotchFilter_t notchFilter2[GYRO_FILTER_CHANNEL_COUNT];
+ 
+     uint16_t accSampleRateHz;
+     uint8_t gyroEnabledBitmask;
+@@ -118,7 +126,7 @@ typedef struct gyro_s {
+ #ifdef USE_GYRO_OVERFLOW_CHECK
+     uint8_t overflowAxisMask;
+ #endif
+-    pt1Filter_t imuGyroFilter[XYZ_AXIS_COUNT];
++    pt1Filter_t imuGyroFilter[GYRO_FILTER_CHANNEL_COUNT];
+ } gyro_t;
+ 
+ extern gyro_t gyro;
+@@ -191,6 +199,10 @@ PG_DECLARE(gyroConfig_t, gyroConfig);
+ void gyroUpdate(void);
+ void gyroFiltering(timeUs_t currentTimeUs);
+ float gyroGetFilteredDownsampled(int axis);
++#ifdef USE_ACC
++float gyroGetAttitudeRate(int axis);
++void gyroAccumulateAttitudeTrace(timeUs_t now, float *trace);
++#endif
+ void gyroStartCalibration(bool isFirstArmingCalibration);
+ bool isFirstArmingGyroCalibrationRunning(void);
+ bool gyroIsCalibrationComplete(void);
+diff --git a/src/main/sensors/gyro_filter_impl.c b/src/main/sensors/gyro_filter_impl.c
+index 8bbf5f8..9181fcc 100644
+--- a/src/main/sensors/gyro_filter_impl.c
++++ b/src/main/sensors/gyro_filter_impl.c
+@@ -22,7 +22,7 @@
+ 
+ static FAST_CODE void GYRO_FILTER_FUNCTION_NAME(void)
+ {
+-    float gyroADCfVec[XYZ_AXIS_COUNT] = {0.0f, 0.0f, 0.0f};
++    float gyroADCfVec[GYRO_FILTER_CHANNEL_COUNT] = {0.0f};
+ 
+     for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
+         // DEBUG_GYRO_RAW records the raw value read from the sensor (not zero offset, not scaled)
+@@ -46,13 +46,19 @@ static FAST_CODE void GYRO_FILTER_FUNCTION_NAME(void)
+         // DEBUG_GYRO_SAMPLE(1) Record the post-downsample value for the selected debug axis
+         GYRO_FILTER_AXIS_DEBUG_SET(axis, DEBUG_GYRO_SAMPLE, 1, lrintf(gyroADCfVec[axis]));
+ 
+-#ifdef USE_RPM_FILTER
+     }
+-    
+-    rpmFilterRun(gyroADCfVec);
+ 
++#ifdef USE_ACC
++    // Use the regular filter input when a complete LPF2 block is unavailable.
+     for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++        gyroADCfVec[GYRO_ATTITUDE_CHANNEL_OFFSET + axis] = gyroTrace.blockValid ? gyroTrace.meanRate[axis] : gyroADCfVec[axis];
++    }
++#endif
++#ifdef USE_RPM_FILTER
++    rpmFilterRun(gyroADCfVec);
+ #endif
++
++    for (int axis = 0; axis < GYRO_FILTER_CHANNEL_COUNT; axis++) {
+         float gyroADCf = gyroADCfVec[axis];
+         // DEBUG_GYRO_SAMPLE(2) Record the post-RPM Filter value for the selected debug axis
+         GYRO_FILTER_AXIS_DEBUG_SET(axis, DEBUG_GYRO_SAMPLE, 2, lrintf(gyroADCf));
+@@ -73,7 +79,9 @@ static FAST_CODE void GYRO_FILTER_FUNCTION_NAME(void)
+                 GYRO_FILTER_DEBUG_SET(DEBUG_DYN_LPF, 0, lrintf(gyroADCf));
+             }
+ 
+-            dynNotchPush(axis, gyroADCf);
++            if (axis < XYZ_AXIS_COUNT) {
++                dynNotchPush(axis, gyroADCf);
++            }
+             gyroADCf = dynNotchFilter(axis, gyroADCf);
+ 
+             if (axis == gyro.gyroDebugAxis) {
+@@ -86,6 +94,12 @@ static FAST_CODE void GYRO_FILTER_FUNCTION_NAME(void)
+         // DEBUG_GYRO_FILTERED records the scaled, filtered, after all software filtering has been applied.
+         GYRO_FILTER_DEBUG_SET(DEBUG_GYRO_FILTERED, axis, lrintf(gyroADCf));
+ 
++#ifdef USE_ACC
++        if (axis >= GYRO_ATTITUDE_CHANNEL_OFFSET) {
++            attitudeGyroFiltered[axis - GYRO_ATTITUDE_CHANNEL_OFFSET] = gyroADCf;
++            continue;
++        }
++#endif
+         gyro.gyroADCf[axis] = gyroADCf;
+     }
+ 
+diff --git a/src/main/sensors/gyro_init.c b/src/main/sensors/gyro_init.c
+index 03468d3..ce585b0 100644
+--- a/src/main/sensors/gyro_init.c
++++ b/src/main/sensors/gyro_init.c
+@@ -108,7 +108,7 @@ static void gyroInitFilterNotch1(uint16_t notchHz, uint16_t notchCutoffHz)
+     if (notchHz != 0 && notchCutoffHz != 0) {
+         gyro.notchFilter1ApplyFn = (filterApplyFnPtr)svfNotchApply;
+         const float notchQ = filterGetNotchQ(notchHz, notchCutoffHz);
+-        for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++        for (int axis = 0; axis < GYRO_FILTER_CHANNEL_COUNT; axis++) {
+             svfNotchInit(&gyro.notchFilter1[axis], notchHz, gyro.targetLooptime * 1e-6f, notchQ);
+         }
+     }
+@@ -123,7 +123,7 @@ static void gyroInitFilterNotch2(uint16_t notchHz, uint16_t notchCutoffHz)
+     if (notchHz != 0 && notchCutoffHz != 0) {
+         gyro.notchFilter2ApplyFn = (filterApplyFnPtr)svfNotchApply;
+         const float notchQ = filterGetNotchQ(notchHz, notchCutoffHz);
+-        for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++        for (int axis = 0; axis < GYRO_FILTER_CHANNEL_COUNT; axis++) {
+             svfNotchInit(&gyro.notchFilter2[axis], notchHz, gyro.targetLooptime * 1e-6f, notchQ);
+         }
+     }
+@@ -133,11 +133,13 @@ static bool gyroInitLowpassFilterLpf(int slot, int type, uint16_t lpfHz, uint32_
+ {
+     filterApplyFnPtr *lowpassFilterApplyFn;
+     gyroLowpassFilter_t *lowpassFilter = NULL;
++    int channelCount = XYZ_AXIS_COUNT;
+ 
+     switch (slot) {
+     case FILTER_LPF1:
+         lowpassFilterApplyFn = &gyro.lowpassFilterApplyFn;
+         lowpassFilter = gyro.lowpassFilter;
++        channelCount = GYRO_FILTER_CHANNEL_COUNT;
+         break;
+ 
+     case FILTER_LPF2:
+@@ -164,7 +166,7 @@ static bool gyroInitLowpassFilterLpf(int slot, int type, uint16_t lpfHz, uint32_
+         switch (type) {
+         case FILTER_PT1:
+             *lowpassFilterApplyFn = (filterApplyFnPtr) pt1FilterApply;
+-            for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++            for (int axis = 0; axis < channelCount; axis++) {
+                 pt1FilterInit(&lowpassFilter[axis].pt1FilterState, pt1FilterGain(lpfHz, gyroDt));
+             }
+             ret = true;
+@@ -172,7 +174,7 @@ static bool gyroInitLowpassFilterLpf(int slot, int type, uint16_t lpfHz, uint32_
+         case FILTER_SVF:
+             if (lpfHz <= gyroFrequencyNyquist) {
+                 *lowpassFilterApplyFn = (filterApplyFnPtr) svfLowpassFilterApply;
+-                for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++                for (int axis = 0; axis < channelCount; axis++) {
+                     svfLowpassFilterInit(&lowpassFilter[axis].svfLowpassFilterState, lpfHz, gyroDt);
+                 }
+                 ret = true;
+@@ -180,14 +182,14 @@ static bool gyroInitLowpassFilterLpf(int slot, int type, uint16_t lpfHz, uint32_
+             break;
+         case FILTER_PT2:
+             *lowpassFilterApplyFn = (filterApplyFnPtr) pt2FilterApply;
+-            for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++            for (int axis = 0; axis < channelCount; axis++) {
+                 pt2FilterInit(&lowpassFilter[axis].pt2FilterState, pt2FilterGain(lpfHz, gyroDt));
+             }
+             ret = true;
+             break;
+         case FILTER_PT3:
+             *lowpassFilterApplyFn = (filterApplyFnPtr) pt3FilterApply;
+-            for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++            for (int axis = 0; axis < channelCount; axis++) {
+                 pt3FilterInit(&lowpassFilter[axis].pt3FilterState, pt3FilterGain(lpfHz, gyroDt));
+             }
+             ret = true;
+@@ -264,7 +266,7 @@ void gyroInitFilters(void)
+ #endif
+ 
+     const float k = pt1FilterGain(GYRO_IMU_DOWNSAMPLE_CUTOFF_HZ, gyro.targetLooptime * 1e-6f);
+-    for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
++    for (int axis = 0; axis < GYRO_FILTER_CHANNEL_COUNT; axis++) {
+         pt1FilterInit(&gyro.imuGyroFilter[axis], k);
+     }
+ }
+diff --git a/src/main/sensors/imu_integral.h b/src/main/sensors/imu_integral.h
+index f63b9d3..d93a96b 100644
+--- a/src/main/sensors/imu_integral.h
++++ b/src/main/sensors/imu_integral.h
+@@ -2,13 +2,40 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ 
++// The first nine floats retain the version 4 wire layout.
++enum {
++    IMU_TRACE_ATTITUDE_SECONDS,
++    IMU_TRACE_GYRO_ROLL,
++    IMU_TRACE_ACCEL_ROLL,
++    IMU_TRACE_FEEDBACK_ROLL,
++    IMU_TRACE_LEGACY_FILTER_SECONDS,
++    IMU_TRACE_LEGACY_FILTER_ROLL,
++    IMU_TRACE_BLOCK_SECONDS,
++    IMU_TRACE_SELECTED_ROLL,
++    IMU_TRACE_MEAN_ROLL,
++    IMU_TRACE_GYRO_PITCH,
++    IMU_TRACE_GYRO_YAW,
++    IMU_TRACE_ACCEL_PITCH,
++    IMU_TRACE_ACCEL_YAW,
++    IMU_TRACE_FEEDBACK_PITCH,
++    IMU_TRACE_FEEDBACK_YAW,
++    IMU_TRACE_SELECTED_PITCH,
++    IMU_TRACE_SELECTED_YAW,
++    IMU_TRACE_MEAN_PITCH,
++    IMU_TRACE_MEAN_YAW,
++    IMU_ATTITUDE_TRACE_COUNT
++};
++
+ typedef struct {
+     uint32_t sequence, endUs, durationUs;
+     float rotation[4]; // x, y, z, w; end body axes relative to interval start.
+     float velocity[3]; // Integrated specific force in the starting body axes, m/s.
++    float attitudeTrace[IMU_ATTITUDE_TRACE_COUNT]; // covered seconds and angular increments in radians
+     bool valid;
+ } imuIntegral_t;
+ 
++// Read and clear attitude increments accumulated since the previous IMU reply.
++void imuReadAttitudeTrace(float trace[IMU_ATTITUDE_TRACE_COUNT]);
+ void imuIntegralGyro(uint32_t now, const float rate[3], bool valid);
+ void imuIntegralAccel(uint32_t now, const float force[3], bool valid);
+ void imuIntegralRead(uint32_t now, imuIntegral_t *result);
+diff --git a/src/main/sensors/imu_integral_impl.h b/src/main/sensors/imu_integral_impl.h
+index a9ac078..5409993 100644
+--- a/src/main/sensors/imu_integral_impl.h
++++ b/src/main/sensors/imu_integral_impl.h
+@@ -81,6 +81,7 @@ void imuIntegralRead(uint32_t now, imuIntegral_t *result)
+     integralAdvance(now);
+     result->sequence = ++imuIntegral.sequence;
+     result->endUs = now;
++    imuReadAttitudeTrace(result->attitudeTrace);
+     result->durationUs = now - imuIntegral.start;
+     result->valid = imuIntegral.valid && result->durationUs > 0 && result->durationUs <= 200000;
+     float norm = 0.f;
+@@ -115,6 +116,9 @@ void imuIntegralReply(uint32_t now, uint32_t acknowledged, imuIntegral_t *result
+         for (int i=0;i<3;i++) result->velocity[i]=pendingIntegral.velocity[i]+sum[i];
+         integralProduct(q,result->rotation,result->rotation);
+         result->durationUs += pendingIntegral.durationUs;
++        for (int i = 0; i < IMU_ATTITUDE_TRACE_COUNT; i++) {
++            result->attitudeTrace[i] += pendingIntegral.attitudeTrace[i];
++        }
+         result->valid = result->valid && pendingIntegral.valid && acknowledged == acknowledgedIntegral
+             && result->durationUs <= 200000;
+     }

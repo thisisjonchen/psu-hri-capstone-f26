@@ -210,6 +210,25 @@ class RoutineControlTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Fused position is missing/stale'):
             drone.move_to(1, 2.2, 'map')
 
+    def test_room_hold_uses_the_commanded_target_through_a_pose_gap(self):
+        drone = self.drone
+        pose = copy.deepcopy(drone.fused_pose)
+        q = pose.pose.pose.orientation
+        q.x, q.y, q.z, q.w = quaternion()
+        pose.pose.pose.position.x = 1.05
+        drone._fused_received(pose)
+        drone.lock_xy(room_target=(1, 2, 'map'))
+        self.assertAlmostEqual(drone._xy_hold_command().linear.x, -.015)
+
+        drone._fused_received(None)
+        self.assertEqual(drone._xy_hold_command().linear.x, 0.)
+        pose.pose.pose.position.x = 1.2
+        drone._fused_received(pose)
+        self.assertAlmostEqual(drone._xy_hold_command().linear.x, -.06)
+        with self.assertRaisesRegex(RuntimeError, 'Hold target frame'):
+            drone.lock_xy(room_target=(1, 2, 'other'))
+        self.assertEqual(drone.xy_anchor, (1, 2))
+
     def test_hold_rejects_invalid_or_different_frame_pose(self):
         self.drone.lock_xy()
         for change in ('invalid', 'frame'):
@@ -528,6 +547,20 @@ class RoutineControlTest(unittest.TestCase):
                     self.assertLess(flying_seconds[0], timeout)
                 self.assertEqual(drone.mode, 'FLYING', 'the routine owns landing after timeout')
 
+    def test_takeoff_preflight_rejection_leaves_the_drone_disarmed(self):
+        drone = self.drone
+        drone.mode, drone.height, drone.ground_height = 'DISARMED', .05, .05
+        drone.wait_for_start = mock.Mock()
+
+        def reject():
+            drone.wait_for_start.assert_called_once_with(hold_xy=True)
+            raise RuntimeError('Continuous UWB unavailable')
+
+        with self.assertRaisesRegex(RuntimeError, 'Continuous UWB unavailable'):
+            drone.takeoff(hold_xy=True, before_arm=reject)
+        self.assertEqual(self.fusion.messages['/pidrone/desired/mode'], [])
+        self.assertEqual(self.fusion.messages['/pidrone/desired/takeoff_height'], [])
+
     def test_requested_takeoff_height_survives_mode_resets_without_canceling_ramp(self):
         for delivery in ('DISARMED', 'ARMED', 'FLYING'):
             with self.subTest(delivery=delivery):
@@ -617,6 +650,61 @@ class RoutineControlTest(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
         self.ros.init_node.assert_not_called()
         drone.assert_not_called()
+
+    def test_square_requires_continuous_uwb_and_stays_within_surveyed_layout(self):
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'square_routine.py')
+        targets = [(x, y, 'map') for x, y in ((.5, 2.5), (1.5, 2.5), (1.5, 1.5),
+                                             (.5, 1.5), (.5, 2.5), (1., 2.))]
+        sys.modules['geometry_msgs.msg'].PoseStamped = lambda: NS(header=NS(), pose=Pose().pose.pose)
+        sys.modules['nav_msgs.msg'].Path = lambda: NS(header=NS(), poses=[])
+        for continuous, home_x, error in ((True, 1., None), (False, 1., 'requires continuous UWB'),
+                                          (True, .45, 'inside the surveyed anchors')):
+            with self.subTest(continuous=continuous, home_x=home_x):
+                self.ros.Timer.reset_mock()
+                drone = mock.Mock(mode='DISARMED')
+                drone.room_position.return_value = (home_x, 2., 'map')
+
+                def takeoff(hold_xy, height, before_arm):
+                    self.assertTrue(hold_xy)
+                    self.assertEqual(height, .75)
+                    publish_path = self.ros.Timer.call_args.args[1]
+                    publish_path(None)
+                    before_arm()
+                    drone.mode = 'FLYING'
+                    publish_path(None)
+
+                drone.takeoff.side_effect = takeoff
+                positions = [NS(x=x, y=y, z=0.) for x, y in ((0, 0), (3, 0), (3, 4), (0, 4))]
+                reports = [NS(header=NS(frame_id='map', stamp=Stamp(self.fusion.ros_now)),
+                              anchor_ids=ids, positions=points)
+                           for ids, points in (('ABC', positions[:3]), ('BCD', positions[1:]))]
+                diagnostics = NS(status=[NS(name='fusion_localization', level=0,
+                                             values=[NS(key='uwb_airborne_aiding', value=str(continuous))])])
+                self.ros.wait_for_message = mock.Mock(side_effect=reports + [diagnostics])
+                with mock.patch.dict(sys.modules, {'flight.drone_controller': NS(Drone=lambda: drone)}), \
+                        mock.patch.object(sys, 'argv', [script, '--fly']):
+                    main = runpy.run_path(script)['main']
+                    if error:
+                        with self.assertRaisesRegex(RuntimeError, error):
+                            main()
+                        self.assertEqual(drone.mode, 'DISARMED')
+                        drone.move_to.assert_not_called()
+                        drone.finish.assert_not_called()
+                        self.assertEqual(self.fusion.messages['/pidrone/routine/path'], [])
+                        self.ros.Timer.return_value.shutdown.assert_called_once()
+                        continue
+                    main()
+                steps = [call for call in drone.mock_calls if call[0] in ('move_to', 'lock_xy', 'hover', 'finish')]
+                expected = []
+                for target, seconds in zip(targets, [1.] * 5 + [5.]):
+                    expected.extend([mock.call.move_to(*target, speed_limit=.15),
+                                     mock.call.lock_xy(room_target=target), mock.call.hover(seconds)])
+                self.assertEqual(steps, expected + [mock.call.finish(hold_xy=True)])
+                path, = self.fusion.messages['/pidrone/routine/path']
+                self.assertEqual(path.header.frame_id, 'map')
+                self.assertEqual([(p.pose.position.x, p.pose.position.y, p.header.frame_id)
+                                  for p in path.poses], [targets[-1]] + targets)
+                self.ros.Timer.return_value.shutdown.assert_called_once()
 
     def test_ready_uses_current_ground_height_and_rejects_legacy_publisher(self):
         self.drone.mode = 'DISARMED'

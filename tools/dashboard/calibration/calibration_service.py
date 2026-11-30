@@ -151,7 +151,7 @@ class AnchorCalibration:
         pans = {board['pan'] for board in boards if board['pan'] is not None}
         if sum(board['initiator'] for board in boards) != 1 or len(pans) > 1:
             raise ValueError('Select one initiator and three anchors on the same PAN')
-        return [dict(board, z=0.0) for board in boards]
+        return boards
 
     def run(self, request):
         try:
@@ -162,6 +162,8 @@ class AnchorCalibration:
                 return
             self.check_cancelled()
             ble = self.ble
+            layout = self.state['layout']
+            plane_height = layout['positions'][0]['z'] if layout else 0.0
             if action == 'scan':
                 if self.preview is not None:
                     raise ValueError('Cancel the current preview before scanning again')
@@ -183,7 +185,7 @@ class AnchorCalibration:
                 logging.info('Anchor calibration ranges [meters, quality], corner order '
                              '[bottom left, bottom right, top right, top left] %s: %s',
                              [board['id'] for board in boards], json.dumps(rows, sort_keys=True))
-                preview = solve_layout(boards, rows)
+                preview = solve_layout(boards, rows, plane_height=plane_height)
                 self.check_cancelled()
                 self.preview = preview
                 self.preview_at = monotonic()
@@ -192,12 +194,11 @@ class AnchorCalibration:
                 if self.dirty:
                     raise ValueError('Previous save incomplete. Measure and save again.')
                 boards = self.selected_boards(request.get('anchors', []))
-                layout = self.state['layout']
                 saved = {(p['ble'], p['id']): p for p in layout['positions']} if layout else {}
                 positions = []
                 for board in boards:
                     position = saved.get((board['ble'], board['id']), {})
-                    positions.append(dict(board, x=position.get('x'), y=position.get('y')))
+                    positions.append(dict(board, x=position.get('x'), y=position.get('y'), z=plane_height))
                 self.preview = {'positions': positions}
                 self.preview_at = monotonic()
                 self.update('preview', '', preview=self.preview, token=str(uuid.uuid4()))
@@ -206,8 +207,12 @@ class AnchorCalibration:
                         or request.get('token') != self.state['token']):
                     raise ValueError('Preview expired or changed. Select Measure or Adjust again.')
                 positions = self.preview['positions']
+                height = request.get('plane_height', positions[0]['z'])
+                if type(height) not in (int, float) or not -1000 <= height <= 1000:
+                    raise ValueError('Enter an anchor plane height between -1000 and 1000 m')
                 if 'positions' in request or any(p['x'] is None or p['y'] is None for p in positions):
                     positions = adjust_layout(positions, request.get('positions'))
+                positions = [dict(position, z=height) for position in positions]
                 self.update('saving', 'Saving…')
                 ble.call('save', self.check_cancelled, positions, self.mark_write)
                 self.check_cancelled()

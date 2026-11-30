@@ -84,7 +84,7 @@ def adjust_layout(positions, edits):
         if not isinstance(edit, dict) or edit.get('id') != original['id']:
             raise ValueError('Anchor selection changed; open a new preview')
         try:
-            position = dict(original, x=float(edit['x']), y=float(edit['y']), z=0.0)
+            position = dict(original, x=float(edit['x']), y=float(edit['y']))
         except (KeyError, TypeError, ValueError):
             raise ValueError('Enter numeric X/Y coordinates for every anchor')
         encode_position(position)
@@ -96,8 +96,9 @@ def adjust_layout(positions, edits):
     return adjusted
 
 
-def solve_layout(anchors, rows, min_quality=MIN_RANGE_QUALITY, max_rms=0.10, max_error=0.20):
-    """Fit six ranges in the shared Z=0 plane; A0 is origin, A1 sets +X."""
+def solve_layout(anchors, rows, min_quality=MIN_RANGE_QUALITY, max_rms=0.10, max_error=0.20,
+                 plane_height=0.0):
+    """Fit XY from six coplanar ranges and assign a shared Z to all anchors."""
     if len(anchors) != 4 or len(set(a['id'] for a in anchors)) != 4:
         raise ValueError('Select four distinct anchors')
     pairs, measured, horizontal = [], [], {}
@@ -168,6 +169,6 @@ def solve_layout(anchors, rows, min_quality=MIN_RANGE_QUALITY, max_rms=0.10, max
             measured[index], measured[index] + error[index])
         raise ValueError('Distances do not fit the selected layout. '
                          'Check the corner assignments and measure again.')
-    positions = [dict(a, x=float(xy[i, 0]), y=float(xy[i, 1]), z=0.0)
+    positions = [dict(a, x=float(xy[i, 0]), y=float(xy[i, 1]), z=plane_height)
                  for i, a in enumerate(anchors)]
     return {'positions': positions, 'rms': rms, 'max_error': worst}

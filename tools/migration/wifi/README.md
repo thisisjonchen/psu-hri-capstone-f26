@@ -47,10 +47,34 @@ systemctl reboot
 After reboot, check hostname-based SSH through the full boot, one IPv4 lease
 on `wlan0` with `ip -4 addr show dev wlan0`, and normal dashboard **Connect**.
 
+## Automatic hotspot reconnect
+
+After applying the startup patch, install the retry timer from this directory
+on the Pi host as root. It checks one second after the timer starts, then five
+seconds after each check. It asks the supplicant to retry when disconnected or
+scanning, using the profiles already saved in
+`/config/wpa_supplicant.conf`. To join a hotspot with a different SSID, add its
+profile to that file as described in the
+[DD24 network guide](https://docs.duckietown.com/daffy/opmanual-dd24/drone-handling/network-configuration.html).
+
+```sh
+set -e
+command -v iw
+command -v wpa_cli
+install -m 0755 pals-wifi-reconnect /usr/local/sbin/pals-wifi-reconnect
+install -m 0644 pals-wifi-reconnect.service pals-wifi-reconnect.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now pals-wifi-reconnect.timer
+```
+
+Check SSH after booting the Pi with the hotspot already on, then check that
+SSH returns after a hotspot interruption. Disable the retry with
+`systemctl disable --now pals-wifi-reconnect.timer`.
+
 ## Roll back
 
 From the Pi host as root, restore the saved files and recreate the stock
-container before rebooting.
+container before rebooting. Disable the retry timer first if installed.
 
 ```sh
 set -e

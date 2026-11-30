@@ -124,13 +124,14 @@ If PID reports altitude unavailable, compare state and raw range ages on
 correction result on `/pidrone/ekf/status`.
 
 The EKF publishes height with 100 ms smoothing and climb rate with 50 ms smoothing.
-`/pidrone/ekf/vertical_prediction_trace` logs both smoothing settings and the IMU,
-bias, and range contributions.
+`/pidrone/ekf/vertical_trace` logs the delayed range correction, both smoothing
+settings, and the IMU, bias, and range contributions to the current projection.
 While disarmed at confirmed floor rest, the EKF uses averaged accelerometer
 gravity to constrain roll and pitch. `/pidrone/ekf/status` counts accepted updates.
-`/pidrone/ekf/vertical_noise_trace` labels the active and shadow vertical
-acceleration noise settings. For A/B tests, switch the active projection to 0.60
-while disarmed using
+Pass `--vertical-noise-trace` to the recorder to use
+`/pidrone/ekf/vertical_noise_trace`, which adds the shadow projection to the
+same message schema. For A/B tests, switch the active projection to 0.60 while
+disarmed using
 
 ```sh
 rostopic pub -1 /pidrone/desired/vertical_projection_accel_noise_stddev std_msgs/Float64 'data: 0.60'
@@ -224,6 +225,9 @@ NOTE: IF CAMERA IS CALIBRATED, DO NOT TOUCH THE FOCUS RING.
 Start each drone facing the top of the map (+Y) before starting its flight controller.
 Set fusion freshness and anchor limits in `params/fusion.yaml` and
 UWB reader settings in `params/uwb.yaml`.
+
+In **Calibrate anchors**, enter the shared antenna height above the floor in meters
+after choosing **Measure** or **Adjust**, then click **Save**.
 
 When calibrating:
 - 4D12: Tag 6

@@ -51,7 +51,7 @@ class FusionNodeTest(unittest.TestCase):
         ros_doubles.NodeTest.setUp(self)
         self.ros.get_time = lambda: self.ros_now
         self.ros.loginfo = self.ros.logwarn = mock.Mock()
-        self.ros.loginfo_throttle = mock.Mock()
+        self.ros.loginfo_throttle = self.ros.logdebug_throttle = mock.Mock()
         self.ros.init_node = mock.Mock()
         self.ros.set_param = self.params.__setitem__
         tf = ModuleType('tf')
@@ -442,6 +442,7 @@ class FusionNodeTest(unittest.TestCase):
 
     def test_range_velocity_conflict_pauses_xy_but_keeps_altitude_and_recovers(self):
         controller = self.controller()
+        fault_topic = 'pidrone/localization/horizontal_velocity_fault'
         self.node.mode_callback(NS(mode='FLYING'))
         layout = self.report_anchors()
         ids = layout.anchor_ids[::-1]
@@ -463,6 +464,11 @@ class FusionNodeTest(unittest.TestCase):
 
         for i in range(24):
             self.assertTrue(sample(.12, bad_link=i == 12))
+        self.assertFalse(self.messages[fault_topic][-1].data)
+        controller.current_state_callback(self.messages['pidrone/state'][-1])
+        controller.local_ready_callback(self.messages['pidrone/localization/local_ready'][-1])
+        previous_command = controller.step()[:2]
+        self.assertNotEqual(previous_command, [1500., 1500.])
         for _ in range(20):
             self.assertTrue(sample(-.55, count=3))
         for _ in range(22):
@@ -475,17 +481,40 @@ class FusionNodeTest(unittest.TestCase):
         self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)
         self.assertIn('UWB', self.messages['pidrone/localization/fusion_status'][-1].status[0].message)
         controller.current_state_callback(self.messages['pidrone/state'][-1])
-        controller.local_ready_callback(self.messages['pidrone/localization/local_ready'][-1])
+        fault = self.messages[fault_topic][-1]
+        self.assertTrue(fault.data)
+        controller.horizontal_velocity_fault_callback(fault)
         self.assertIsNone(controller.altitude_state_issue(self.ros_now))
         self.assertEqual(controller.current_position.z, .5)
         self.assertFalse(controller.calc_error())
         self.assertEqual((controller.pid_error.x, controller.pid_error.y), (0., 0.))
-        controller.step()
+        self.assertEqual(controller.step()[:2], previous_command)
+        controller.local_ready_callback(self.messages['pidrone/localization/local_ready'][-1])
+        for i in range(3):
+            self.assertFalse(sample(.12, count=3))
+            controller.current_state_callback(self.messages['pidrone/state'][-1])
+            command = controller.step()[:2]
+            if i == 0:
+                self.assertTrue(all(min(a, 1500.) < b < max(a, 1500.)
+                                    for a, b in zip(previous_command, command)))
+        self.assertEqual(command, [1500., 1500.])
         self.assertEqual(controller.velocity.integral, [.12, -.08])
         for _ in range(22):
             ready = sample(.12)
         self.assertTrue(ready)
         self.assertGreater(len(self.messages['pidrone/localization/odometry']), odom_count)
+        fault = self.messages[fault_topic][-1]
+        self.assertFalse(fault.data)
+        controller.horizontal_velocity_fault_callback(fault)
+        controller.current_state_callback(self.messages['pidrone/state'][-1])
+        self.assertEqual(controller.step()[:2], [1500., 1500.])
+        controller.local_ready_callback(self.messages['pidrone/localization/local_ready'][-1])
+        self.assertEqual(controller.step()[:2], [1500., 1500.])
+        for _ in range(3):
+            sample(.12)
+            controller.current_state_callback(self.messages['pidrone/state'][-1])
+            command = controller.step()[:2]
+        self.assertNotEqual(command, [1500., 1500.])
 
     def test_velocity_check_compensates_height_and_tag_rotation_at_radio_stamp(self):
         from localization.uwb_velocity import UwbVelocityCheck

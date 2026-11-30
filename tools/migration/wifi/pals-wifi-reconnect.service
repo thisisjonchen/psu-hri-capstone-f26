@@ -1,0 +1,8 @@
+[Unit]
+Description=Retry Wi-Fi client association on wlan0
+After=wpa_supplicant.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pals-wifi-reconnect
+TimeoutStartSec=10s

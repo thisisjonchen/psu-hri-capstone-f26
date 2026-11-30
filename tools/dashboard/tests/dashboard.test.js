@@ -342,9 +342,9 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
     for (const name of ['tagOverlay', 'tagOutline']) elements.set(id + '-' + name, element());
   }
   for (const id of ['fullscreen-toggle', 'separation-guard', 'commandFeedback', 'fleetGrid', 'fleet-xyChart', 'drone1-connectionStatus', 'drone2-connectionStatus', 'drone1-connectionToggle', 'drone2-connectionToggle',
-    'room-status', 'room-fit', 'room-zoom-in', 'room-zoom-out', 'map-frame', 'map-placeholder', 'map-legend',
+    'room-status', 'room-fit', 'room-zoom-in', 'room-zoom-out', 'map-frame', 'map-placeholder', 'map-legend', 'routine-path-legend',
     'target-selection', 'target-clear', 'target-send', 'target-stop', 'target-command-status', 'target-status', 'map-stream-status']) elements.set(id, element());
-  for (const name of ['scan', 'measure', 'edit', 'apply', 'cancel', 'status', 'preview', 'position-map', 'selection', 'toggle', 'panel', 'form', 'success']) elements.set('calibration-' + name, element());
+  for (const name of ['scan', 'measure', 'edit', 'apply', 'cancel', 'status', 'preview', 'position-map', 'plane-height', 'selection', 'toggle', 'panel', 'form', 'success']) elements.set('calibration-' + name, element());
   elements.get('calibration-panel').hidden = true;
   elements.get('calibration-success').hidden = true;
   for (let i = 0; i < 4; i++) {
@@ -1381,6 +1381,46 @@ test('shared map clears only the disconnected drone and accepts a fresh pose on 
   assert.equal(map.markerPosition('drone1').x, 0.25);
 });
 
+test('the routine route stays on the active drone map and clears on disarm or expiry', () => {
+  const app = dashboard(), drone = app.connect('drone2');
+  const route = app.fleetMap.chart.data.datasets.find(dataset => dataset.routineDrone === drone.id);
+  const legend = app.elements.get('routine-path-legend');
+  const points = [[1, 2], [.6, 2.4], [1.4, 2.4], [1.4, 1.6], [.6, 1.6], [.6, 2.4], [1, 2]];
+  const send = (seconds, frame_id = 'map') => app.receive(drone, '/pidrone/routine/path', {
+    header: { stamp: { secs: seconds, nsecs: 0 }, frame_id },
+    poses: points.map(([x, y]) => ({ pose: { position: { x, y } } }))
+  });
+  const mode = value => app.receive(drone, '/pidrone/mode', { mode: value });
+  mode('DISARMED');
+  send(100);
+  assert.equal(route.data.length, 0);
+  mode('FLYING');
+  assert.deepEqual(Array.from(route.data, point => [point.x, point.y]), points);
+  assert.equal(legend.hidden, false);
+  send(101, 'other-room');
+  assert.equal(route.data.length, 0);
+  send(102);
+  mode('DISARMED');
+  assert.equal(route.data.length, 0);
+  assert.equal(legend.hidden, true);
+
+  mode('FLYING');
+  send(103);
+  app.advanceTime(1500);
+  app.receive(drone, '/pidrone/localization/anchors', anchorsAt(101));
+  send(103); // The same plan is periodically announced by the onboard routine.
+  app.advanceTime(1500);
+  app.receive(drone, '/pidrone/localization/anchors', anchorsAt(102));
+  assert.equal(route.data.length, points.length);
+  app.advanceTime(1100);
+  app.receive(drone, '/pidrone/localization/anchors', anchorsAt(103));
+  assert.equal(route.data.length, 0);
+  send(104);
+  drone.disconnect();
+  assert.equal(route.data.length, 0);
+  assert.equal(legend.hidden, true);
+});
+
 const tags = (tag_ids, zones, camera_online = true) => ({ tag_ids, zones, camera_online });
 
 test('room bounds stay stable through movement, faults and resize with equal metric scale', () => {
@@ -1644,6 +1684,10 @@ test('scan, assignment, measurement and saving work independently of drones', as
   Object.assign(state, { stage: 'preview', token: 'reviewed-token',
     preview: { positions: boards.map((p, i) => ({ ...p, x: i, y: i, z: 0 })), rms: .01 } });
   status();
+  const planeHeight = app.elements.get('calibration-plane-height');
+  assert.equal(planeHeight.value, '0');
+  planeHeight.value = '1.625';
+  planeHeight.listeners.input();
   app.elements.get('calibration-anchor-0').value = boards[1].ble;
   await app.anchorCalibration.request('apply');
   assert.equal(app.calibrationRequests.length, 2);
@@ -1651,7 +1695,7 @@ test('scan, assignment, measurement and saving work independently of drones', as
   const drone = app.connect('drone2');
   app.receive(drone, '/pidrone/mode', { mode: 'ARMED' });
   await app.anchorCalibration.request('apply');
-  assert.deepEqual(app.calibrationRequests.at(-1), { action: 'apply', token: 'reviewed-token',
+  assert.deepEqual(app.calibrationRequests.at(-1), { action: 'apply', token: 'reviewed-token', plane_height: 1.625,
     positions: boards.map((p, i) => ({ id: p.id, x: i, y: i })) });
   assert.equal(app.elements.get('calibration-panel').hidden, false);
   assert.equal(app.elements.get('calibration-success').hidden, true);
@@ -1662,7 +1706,8 @@ test('scan, assignment, measurement and saving work independently of drones', as
   app.anchorCalibration.request('apply');
   assert.equal(app.calibrationRequests.length, 3);
   Object.assign(state, { stage: 'complete', preview: null, token: null,
-    layout: { revision: 'reviewed-token', frame: 'map', verified: true, positions: state.preview.positions } });
+    layout: { revision: 'reviewed-token', frame: 'map', verified: true,
+      positions: state.preview.positions.map(p => ({ ...p, z: 1.625 })) } });
   status();
   assert.equal(app.elements.get('calibration-success').hidden, false);
   assert.equal(app.elements.get('calibration-panel').hidden, false);
@@ -1703,7 +1748,7 @@ test('manual anchor edits preview live without changing saved positions or being
   const app = dashboard({ discover: false });
   const boards = ['980C', '9781', 'CA83', '4D12'].map((id, i) =>
     ({ id, ble: 'uuid-' + i, active: true, initiator: i === 3, pan: null }));
-  const positions = boards.map((board, i) => ({ ...board, x: [0, 2, 4, 2][i], y: [0, 0, 6, 6][i], z: 0 }));
+  const positions = boards.map((board, i) => ({ ...board, x: [0, 2, 4, 2][i], y: [0, 0, 6, 6][i], z: 1.625 }));
   const state = { stage: 'idle', message: 'Ready', boards, busy: false,
     layout: { revision: 'saved', frame: 'map', verified: false, positions } };
   app.anchorCalibration.update(state);
@@ -1711,6 +1756,18 @@ test('manual anchor edits preview live without changing saved positions or being
   assert.deepEqual(app.calibrationRequests.at(-1), { action: 'edit', anchors: boards.map(b => ({ ble: b.ble })) });
   const preview = { ...state, stage: 'preview', token: 'edit-token', preview: { positions } };
   app.anchorCalibration.update(preview);
+  const planeHeight = app.elements.get('calibration-plane-height');
+  const save = app.elements.get('calibration-apply');
+  assert.equal(planeHeight.value, '1.625');
+  assert.equal(save.disabled, false);
+  for (const value of ['', '1001']) {
+    planeHeight.value = value;
+    planeHeight.listeners.input();
+    assert.equal(save.disabled, true);
+  }
+  planeHeight.value = '1.8';
+  planeHeight.listeners.input();
+  assert.equal(save.disabled, false);
   const svg = app.elements.get('calibration-position-map');
   const points = () => svg.children.filter(node => node.tagName === 'circle');
   const point = id => points().find(node => node['data-anchor'] === id);
@@ -1725,6 +1782,7 @@ test('manual anchor edits preview live without changing saved positions or being
   assert.equal(positions[3].x, 2, 'editing the preview does not mutate saved or server positions');
   app.anchorCalibration.update(preview);
   assert.equal(topLeft.value, '0');
+  assert.equal(planeHeight.value, '1.8');
   assert.equal(point('4D12').cx, point('980C').cx, 'polling keeps the edited preview');
   const topRight = app.elements.get('calibration-x-2');
   topRight.value = '';
@@ -1744,12 +1802,12 @@ test('manual anchor edits preview live without changing saved positions or being
   app.anchorCalibration.update(preview);
   assert.equal(points().length, 4);
   await app.anchorCalibration.request('apply');
-  assert.deepEqual(app.calibrationRequests.at(-1), { action: 'apply', token: 'edit-token',
+  assert.deepEqual(app.calibrationRequests.at(-1), { action: 'apply', token: 'edit-token', plane_height: 1.8,
     positions: boards.map((p, i) => ({ id: p.id, x: [0, 2, 2, 0][i], y: [0, 0, 6, 6][i] })) });
   assert.equal(app.calibrationRequests.length, 2);
   app.anchorCalibration.update({ ...state, stage: 'complete', preview: null, token: null,
     layout: { ...state.layout, revision: 'edit-token', verified: true,
-      positions: positions.map((p, i) => ({ ...p, x: [0, 2, 2, 0][i] })) } });
+      positions: positions.map((p, i) => ({ ...p, x: [0, 2, 2, 0][i], z: 1.8 })) } });
   assert.equal(points().length, 0);
   assert.equal(app.elements.get('calibration-preview').hidden, true);
   assert.equal(app.fleetMap.calibratedRoom.anchors.find(p => p.name === '4D12').x, 0);
@@ -1783,7 +1841,7 @@ test('adjust opens a blank coordinate editor before the first measurement', asyn
     }
   });
   await app.anchorCalibration.request('apply');
-  assert.deepEqual(app.calibrationRequests.at(-1), { action: 'apply', token: 'manual', positions });
+  assert.deepEqual(app.calibrationRequests.at(-1), { action: 'apply', token: 'manual', plane_height: 0, positions });
 });
 
 test('late status and request timeouts cannot unlock calibration or trigger duplicate requests', async () => {

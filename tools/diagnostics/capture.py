@@ -41,8 +41,9 @@ TOPICS = {
 }
 
 
+VERTICAL_TRACE_TOPIC = '/pidrone/ekf/vertical_trace'
 ROS_TOPICS = (
-    '/pidrone/imu_msp', '/pidrone/imu_integrated', '/pidrone/range',
+    '/pidrone/imu', '/pidrone/imu_msp', '/pidrone/imu_integrated', '/pidrone/range',
     '/pidrone/battery',
     '/pidrone/fly_commands', '/pidrone/mode',
     '/pidrone/heartbeat/pid_controller',
@@ -50,16 +51,14 @@ ROS_TOPICS = (
     '/raspicam_node/image/compressed',
     '/raspicam_node/camera_info',
     '/pidrone/state', '/pidrone/ekf/odometry', '/pidrone/localization/odometry',
-    '/pidrone/ekf/vertical_trace',
-    '/pidrone/ekf/vertical_prediction_trace',
-    '/pidrone/ekf/vertical_noise_trace',
+    VERTICAL_TRACE_TOPIC,
     '/pidrone/ekf/status', '/pidrone/localization/fusion_status',
+    '/pidrone/localization/horizontal_velocity_fault',
     '/pidrone/localization/uwb', '/pidrone/ekf/uwb_ranges',
+    '/pidrone/routine/path',
     '/rosout_agg',
 )
-# Subscribing to the noise trace triggers a second EKF projection on every output.
-TELEMETRY_TOPICS = tuple(topic for topic in ROS_TOPICS if not topic.startswith('/raspicam_node/')
-                         and topic != '/pidrone/ekf/vertical_noise_trace')
+TELEMETRY_TOPICS = tuple(topic for topic in ROS_TOPICS if not topic.startswith('/raspicam_node/'))
 
 
 class CaptureWriter(object):
@@ -92,7 +91,7 @@ class CaptureWriter(object):
         self.write(dict(kind='end', reason=reason, messages=self.sequence, counts=self.counts))
 
 
-def stream_ros(seconds, images=True):
+def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False):
     import rospy
     from roslib.message import get_message_class
     try:
@@ -103,6 +102,12 @@ def stream_ros(seconds, images=True):
     # Reserve stdout for the recording.
     output, sys.stdout = sys.stdout, sys.stderr
     topics = ROS_TOPICS if images else TELEMETRY_TOPICS
+    if vertical_noise_trace:
+        # This stream includes the active trace and triggers a second EKF projection.
+        topics = tuple('/pidrone/ekf/vertical_noise_trace' if topic == VERTICAL_TRACE_TOPIC else topic
+                       for topic in topics)
+    if imu_trace:
+        topics += ('/pidrone/imu_attitude_trace',)
     rospy.init_node('ekf_capture' if images else 'telemetry_capture', anonymous=True,
                    argv=[sys.argv[0], '__log:=/dev/null'], disable_rosout=True, log_level=rospy.WARN)
     metadata = dict(started_ns=rospy.Time.now().to_nsec(),
@@ -168,7 +173,7 @@ def stream_ros(seconds, images=True):
             subscriber.unregister()
     return 1 if state['failed'] else 0
 
-def record_ekf(drone, seconds, out_dir, images=True):
+def record_ekf(drone, seconds, out_dir, images=True, imu_trace=False, vertical_noise_trace=False):
     """Stream telemetry to the laptop; buffer full camera captures on the Pi."""
     if not 0 < seconds <= 3600:
         raise ValueError('seconds must be in (0, 3600]')
@@ -176,12 +181,19 @@ def record_ekf(drone, seconds, out_dir, images=True):
     with open(__file__, 'rb') as script:
         worker = script.read()
     remote_path = '/tmp/pals-ekf-%s.jsonl' % uuid.uuid4().hex if images else None
+    worker_args = '--ros-worker %d' % seconds
+    if not images:
+        worker_args += ' --telemetry'
+    if imu_trace:
+        worker_args += ' --imu-trace'
+    if vertical_noise_trace:
+        worker_args += ' --vertical-noise-trace'
     if images:
-        command = ("umask 077; docker exec -i pidrone_pkg bash -ic 'exec python -u - --ros-worker %d' > %s; "
-                   "pals_status=$?; cat %s || exit $?; exit \"$pals_status\"") % (seconds, remote_path, remote_path)
+        command = ("umask 077; docker exec -i pidrone_pkg bash -ic 'exec python -u - %s' > %s; "
+                   "pals_status=$?; cat %s || exit $?; exit \"$pals_status\"") % (worker_args, remote_path, remote_path)
         print('Recording images on %s for %d seconds; download follows. Use with props removed.' % (drone, seconds))
     else:
-        command = "docker exec -i pidrone_pkg bash -ic 'exec python -u - --ros-worker %d --telemetry'" % seconds
+        command = "docker exec -i pidrone_pkg bash -ic 'exec python -u - %s'" % worker_args
         print('Recording telemetry from %s for %d seconds directly to the laptop; no images.' % (drone, seconds))
     with (out_dir / 'events.jsonl').open('wb') as output, (out_dir / 'capture.stderr').open('wb') as errors:
         errors.write(('Remote recording: %s:%s\n' % (drone, remote_path) if images
@@ -550,13 +562,17 @@ def main():
         capture.add_argument('--drone', required=True, choices=('drone1', 'drone2'))
         capture.add_argument('--seconds', type=int, default=30)
         capture.add_argument('--out', type=Path, help='output folder (default: recordings/capture_%s_<time>)' % name)
+        capture.add_argument('--imu-trace', action='store_true', help='also record high-rate flight controller attitude diagnostics')
+        capture.add_argument('--vertical-noise-trace', action='store_true',
+                             help='record the vertical trace with a second noise projection')
     args = parser.parse_args()
     if args.command == 'record':
         record(args.drone, args.seconds, args.out or recordings / ('capture_' + time.strftime('%Y%m%d_%H%M%S')))
     elif args.command in ('ekf', 'telemetry'):
         record_ekf(args.drone, args.seconds,
                    args.out or recordings / ('capture_' + args.command + '_' + time.strftime('%Y%m%d_%H%M%S')),
-                   images=args.command == 'ekf')
+                   images=args.command == 'ekf', imu_trace=args.imu_trace,
+                   vertical_noise_trace=args.vertical_noise_trace)
     else:
         analyze(args.folder)
 
@@ -567,5 +583,7 @@ if __name__ == '__main__':
         duration = float(sys.argv[2])
         if not 0 < duration <= 3600:
             sys.exit('seconds must be in (0, 3600]')
-        sys.exit(stream_ros(duration, images='--telemetry' not in sys.argv[3:]))
+        sys.exit(stream_ros(duration, images='--telemetry' not in sys.argv[3:],
+                            imu_trace='--imu-trace' in sys.argv[3:],
+                            vertical_noise_trace='--vertical-noise-trace' in sys.argv[3:]))
     main()

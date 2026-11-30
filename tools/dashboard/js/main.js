@@ -23,6 +23,7 @@ class FleetMap {
     this.anchorReports = {};
     this.anchorStamps = {};
     this.tagReports = {};
+    this.routinePaths = {};
     this.layoutUsable = false;
     const datasets = Object.keys(drones).flatMap(id => [0, 1, 2].map(segment => ({
       droneId: id, segment, label: 'Drone ' + id.slice(-1) + ' · Fused position',
@@ -38,6 +39,10 @@ class FleetMap {
       label: 'Drone ' + id.slice(-1) + ' · Target', data: [], showLine: false,
       pointStyle: 'circle', pointRadius: 7, pointHoverRadius: 8,
       pointBackgroundColor: '#fff', pointBorderColor: droneColor(id), pointBorderWidth: 2 }));
+    Object.keys(drones).forEach(id => datasets.push({ key: 'routine-path', routineDrone: id,
+      label: 'Drone ' + id.slice(-1) + ' · Planned route', data: [], borderColor: droneColor(id),
+      pointBackgroundColor: '#fff', pointBorderColor: droneColor(id), pointRadius: 3,
+      borderDash: [6, 4], borderWidth: 2, fill: false, lineTension: 0 }));
     this.chart = new Chart(document.getElementById('fleet-xyChart').getContext('2d'), {
       type: 'line', data: { datasets }, plugins: [{
         afterLayout: chart => this.equalizeScale(chart),
@@ -228,6 +233,22 @@ class FleetMap {
     const report = this.anchorReports[id];
     return report && !report.error && report.anchors.length && Date.now() - report.receivedAt <= 1500 &&
       this.matchesRoom(this.room, report);
+  }
+
+  updateRoutinePath(id, message) {
+    const header = message.header, poses = message.poses;
+    const stamp = header && header.stamp;
+    const time = stamp && stamp.secs + stamp.nsecs / 1e9;
+    const frame = roomFrame(header && header.frame_id);
+    if (!frame || !Number.isFinite(time) || time <= 0 || !Array.isArray(poses) || poses.length < 2) return;
+    const previous = this.routinePaths[id];
+    if (previous && time < previous.stamp) return;
+    const points = poses.map(p => p && p.pose && p.pose.position);
+    if (!points.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))) return;
+    this.routinePaths[id] = { frame, stamp: time, receivedAt: Date.now(),
+      room: previous && time === previous.stamp ? previous.room : null,
+      points: points.map(p => ({ x: p.x, y: p.y })) };
+    this.requestRender();
   }
 
   setZoom(zoom) {
@@ -466,11 +487,13 @@ class FleetMap {
     Object.keys(drones).forEach(id => {
       const marker = this.markerPosition(id);
       const dataset = chart.data.datasets.find(d => d.targetDrone === id);
-      [[marker, 'Drone ' + id.slice(-1)], [dataset.data[0], 'D' + id.slice(-1) + ' target']].forEach(([point, label]) => {
+      const route = chart.data.datasets.find(d => d.routineDrone === id);
+      [[marker, 'Drone ' + id.slice(-1), -12], [dataset.data[0], 'D' + id.slice(-1) + ' target', -12],
+        [route.data[0], 'D' + id.slice(-1) + ' Home', 18]].forEach(([point, label, offset]) => {
         if (!point) return;
         const p = this.targetPixel(point);
         const x = Math.max(area.left + 4, Math.min(p.x + 12, area.right - ctx.measureText(label).width - 4));
-        const y = Math.max(area.top + 14, p.y - 12);
+        const y = Math.max(area.top + 14, Math.min(p.y + offset, area.bottom - 4));
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeText(label, x, y);
         ctx.fillStyle = droneColor(id); ctx.fillText(label, x, y);
       });
@@ -540,6 +563,14 @@ class FleetMap {
         dataset.pointRadius = dataset.targetDrone === selected ? 10 : 7;
         dataset.pointBorderColor = dragging && (!dragging.inPlot || !this.targetInsideRoom(dragging.x, dragging.y))
           ? '#b84339' : droneColor(dataset.targetDrone);
+      } else if (dataset.key === 'routine-path') {
+        const drone = drones[dataset.routineDrone], path = this.routinePaths[drone.id];
+        const active = ['ARMED', 'FLYING'].includes(drone.field('flightMode').textContent);
+        const age = path && Date.now() - path.receivedAt;
+        const showPath = path && this.room && this.layoutUsable && path.frame === this.room.frame &&
+          drone.connected && active && age >= 0 && age <= 2500;
+        if (showPath && !path.room) path.room = this.room;
+        dataset.data = showPath && path.room === this.room ? path.points : [];
       } else {
         const drone = drones[dataset.droneId];
         const aligned = this.room && drone.connected && roomFrame(drone.fusedFrame) === this.room.frame;
@@ -551,6 +582,8 @@ class FleetMap {
         else if (live) dataset.data = points;
       }
     });
+    document.getElementById('routine-path-legend').hidden =
+      !this.chart.data.datasets.some(dataset => dataset.key === 'routine-path' && dataset.data.length);
     document.getElementById('target-status').textContent = this.targetFeedback;
     const omitted = this.room ? Object.values(drones)
       .filter(drone => drone.fusedMarker.length && roomFrame(drone.fusedFrame) !== this.room.frame)
@@ -576,6 +609,7 @@ class FleetMap {
     delete this.anchorReports[id];
     delete this.anchorStamps[id];
     delete this.tagReports[id];
+    delete this.routinePaths[id];
     this.refreshAnchors();
   }
 }
@@ -946,6 +980,7 @@ class DroneSession {
       if (status.level !== 0) this.clearFusion();
     });
     subscribe('/pidrone/localization/anchors', 'pidrone_pkg/AnchorLayout', message => fleetMap.updateAnchors(this.id, message));
+    subscribe('/pidrone/routine/path', 'nav_msgs/Path', message => fleetMap.updateRoutinePath(this.id, message));
     subscribe('/pidrone/battery', 'pidrone_pkg/Battery', message => {
       if (!Number.isFinite(message.vbat)) return;
       const battery = this.field('battery');
@@ -957,13 +992,17 @@ class DroneSession {
       battery.classList.toggle('alert-success', message.vbat > 14);
     }, { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/mode', 'pidrone_pkg/Mode', message => {
-      if (this.field('flightMode').textContent !== message.mode) {
+      const mode = this.field('flightMode');
+      const changed = mode.textContent !== message.mode;
+      if (changed) {
         this.preflightReceivedAt = null;
         this.preflightReady = false;
-        this.field('flightMode').title = 'Preflight unavailable';
+        mode.title = 'Preflight unavailable';
+        if (message.mode === 'DISARMED') delete fleetMap.routinePaths[this.id];
       }
-      this.field('flightMode').textContent = message.mode;
+      mode.textContent = message.mode;
       this.modeReceivedAt = Date.now();
+      if (changed) fleetMap.requestRender();
       publishCoordinationSelection();
     });
     subscribe('/pidrone/coordination/status', 'std_msgs/String', message => {

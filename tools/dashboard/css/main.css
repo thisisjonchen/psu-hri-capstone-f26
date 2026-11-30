@@ -133,6 +133,7 @@ h2 { font-size: var(--type-heading); font-weight: 700; letter-spacing: -.02em; m
 .calibration-position-map circle { fill: #0072b2; stroke: var(--surface); stroke-width: 2; }
 .calibration-position-map .preview-label { fill: var(--ink); font-weight: 600; }
 .calibration-coordinates { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); align-items: center; gap: var(--space-2); }
+.calibration-coordinates label { grid-column: span 2; margin: 0; }
 .camera-viewport { display: grid; align-items: center; justify-items: start; min-width: 0; min-height: 0; }
 .camera-content { display: grid; gap: 6px; width: 100%; min-width: 0; }
 .camera-content > .panel-header { margin: 0; }

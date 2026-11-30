@@ -4,6 +4,7 @@ import errno
 import io
 import os
 import runpy
+import struct
 import select
 import sys
 import unittest
@@ -30,7 +31,25 @@ class MspPacketTest(unittest.TestCase):
         analog = bytes.fromhex('244d3e096e78000000002a00000035')
         short_analog = bytes.fromhex('244d3e016e7817')
         unsupported = bytes.fromhex('244d3e006464')
-        incoming = io.BytesIO(imu + short_analog + unsupported + analog + ack)
+        def with_attitude_tail(version, fields):
+            body = bytes([version]) + imu[11:-2] + struct.pack('<%df' % len(fields), *fields)
+            msp2 = struct.pack('<BHH', 0, MultiWii.INTEGRATED_IMU, len(body)) + body
+            msp2 += bytes([MultiWii.crc8(msp2)])
+            checksum = len(msp2) ^ 255
+            for byte in msp2:
+                checksum ^= byte
+            return b'$M>' + bytes([len(msp2), 255]) + msp2 + bytes([checksum])
+
+        trace = (.015625, .125, -.03125, -.0625, .01171875, -.0625, .0078125, -.03125, .03125,
+                 .25, -.25, .5, -.5, .75, -.75, 1., -1., 1.5, -1.5)
+        incoming = io.BytesIO(imu + with_attitude_tail(2, trace[:4]) +
+                              with_attitude_tail(3, trace[:6]) + with_attitude_tail(4, trace[:9]) +
+                              with_attitude_tail(4, trace) +
+                              with_attitude_tail(5, trace) +
+                              with_attitude_tail(5, trace[:9] + (float('nan'),) + trace[10:]) +
+                              with_attitude_tail(5, trace[:6] + (.015625,) + trace[7:]) +
+                              with_attitude_tail(5, trace[:6] + (0.,)*3 + trace[9:15] + (0.,)*4) +
+                              short_analog + unsupported + analog + ack)
         writes = []
         serial = NS(write=writes.append, read=incoming.read,
                     inWaiting=lambda: len(incoming.getvalue()) - incoming.tell())
@@ -44,6 +63,23 @@ class MspPacketTest(unittest.TestCase):
         self.assertAlmostEqual(sample['velocity'][2], .098)
         attitude, raw = sample['legacy']
         self.assertEqual((attitude['heading'], raw['az']), (359, 2048))
+        self.assertNotIn('attitude_trace', sample)
+        for version in (2, 3, 4):
+            with self.subTest(version=version):
+                self.assertEqual(next(replies), (MultiWii.INTEGRATED_IMU, sample))
+        self.assertEqual(next(replies), (MultiWii.INTEGRATED_IMU, None))
+        attitude = dict(attitude_interval_s=.015625, block_interval_s=.0078125,
+                        gyro_delta_rad=(.125, .25, -.25), accel_feedback_delta_rad=(-.03125, .5, -.5),
+                        total_feedback_delta_rad=(-.0625, .75, -.75), selected_delta_rad=(-.03125, 1., -1.),
+                        mean_delta_rad=(.03125, 1.5, -1.5))
+        self.assertEqual(next(replies), (MultiWii.INTEGRATED_IMU, dict(sample, attitude_trace=attitude)))
+        for invalid_trace_field in ('pitch gyro', 'block duration'):
+            with self.subTest(invalid_trace_field=invalid_trace_field):
+                self.assertEqual(next(replies), (MultiWii.INTEGRATED_IMU, sample))
+        self.assertEqual(next(replies), (MultiWii.INTEGRATED_IMU,
+                                        dict(sample, attitude_trace=dict(
+                                            attitude, block_interval_s=0., selected_delta_rad=(0.,)*3,
+                                            mean_delta_rad=(0.,)*3))))
         self.assertEqual(next(replies), (MultiWii.ANALOG, None))
         self.assertEqual(next(replies), (100, None))
         code, battery = next(replies)
@@ -84,6 +120,7 @@ class FlightControllerLoopTest(unittest.TestCase):
         self.commands = []
         self.missing_reply = None
         self.incomplete_legacy = False
+        self.attitude_trace = None
         self.sequence, self.previous_us = 0, None
         self.requests = {}
         self.board = MultiWii.__new__(MultiWii)
@@ -117,9 +154,12 @@ class FlightControllerLoopTest(unittest.TestCase):
                 samples = [self.board.attitude, self.board.rawIMU]
                 if self.incomplete_legacy and self.sequence == 1:
                     samples.pop()
-                return dict(cmd=code, request=self.requests[code], valid=True, sequence=self.sequence, end_us=end, duration_us=duration,
-                            rotation=(0.,0.,0.,1.), velocity=(0.,0.,9.8*duration*1e-6),
-                            timestamp=self.env.ros_now, legacy=samples)
+                reply = dict(cmd=code, request=self.requests[code], valid=True, sequence=self.sequence,
+                             end_us=end, duration_us=duration, rotation=(0.,0.,0.,1.),
+                             velocity=(0.,0.,9.8*duration*1e-6), timestamp=self.env.ros_now, legacy=samples)
+                if self.attitude_trace is not None:
+                    reply['attitude_trace'] = self.attitude_trace
+                return reply
             return {MultiWii.SET_RAW_RC: 'Set Raw RC',
                     MultiWii.ATTITUDE: self.board.attitude,
                     MultiWii.RAW_IMU: self.board.rawIMU,
@@ -140,6 +180,7 @@ class FlightControllerLoopTest(unittest.TestCase):
         sys.modules['geometry_msgs.msg'].Quaternion = NS
         sys.modules['pidrone_pkg.msg'].Battery = NS
         sys.modules['pidrone_pkg.msg'].MspImu = sys.modules['pidrone_pkg.msg'].IntegratedImu = NS
+        sys.modules['pidrone_pkg.msg'].ImuAttitudeTrace = NS
         sys.modules['sensor_msgs.msg'].Imu = lambda: NS(
             orientation=NS(x=0., y=0., z=0., w=1.),
             angular_velocity=fusion_helpers.vector(), linear_acceleration=fusion_helpers.vector())
@@ -306,6 +347,11 @@ class FlightControllerLoopTest(unittest.TestCase):
             polling.select = wait
             raise select.error(errno.EINTR, 'Interrupted system call')
         polling.select = interrupted_once
+        self.attitude_trace = dict(attitude_interval_s=.010, block_interval_s=.008,
+                                   gyro_delta_rad=(.002, -.003, .004),
+                                   accel_feedback_delta_rad=(-.0005, .0002, 0.),
+                                   total_feedback_delta_rad=(-.00075, .0002, .0001),
+                                   selected_delta_rad=(-.001, .002, -.003), mean_delta_rad=(.002, .003, .004))
         output = self.run_loop()
         self.assertNotIn('internal error', output)
         transactions = [(kind, code) for kind, code, _ in self.events]
@@ -313,6 +359,12 @@ class FlightControllerLoopTest(unittest.TestCase):
             if transaction == ('read', MultiWii.INTEGRATED_IMU):
                 self.assertEqual(transactions[i + 1], ('publish', MultiWii.INTEGRATED_IMU))
         imu = self.env.messages['/pidrone/imu']
+        integrated = self.env.messages['/pidrone/imu_integrated']
+        attitude_trace = self.env.messages['/pidrone/imu_attitude_trace']
+        valid_samples = [(m.sequence, m.header.stamp.to_sec()) for m in integrated if m.valid]
+        self.assertEqual([(m.sequence, m.header.stamp.to_sec()) for m in attitude_trace],
+                         valid_samples)
+        self.assertEqual({k: getattr(attitude_trace[-1], k) for k in self.attitude_trace}, self.attitude_trace)
         self.assertGreater(len(self.env.messages['/pidrone/imu_msp']), len(imu))
         self.assertGreater(len(imu), 50)
         batches = {}

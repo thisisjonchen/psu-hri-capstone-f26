@@ -718,11 +718,8 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
     candidates.reserve(count);
     for (int i=0;i<count;++i) {
         const auto& point=camera.centers[indices[i]];
-        // The lower edge can contain the airframe and its shadow during liftoff.
-        if (point.y>=.90*camera.height) continue;
         candidates.emplace_back(corner_strength(m.image,int(point.x),int(point.y)),point);
     }
-    if (candidates.size()<8) return false;
     std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){
         return a.first>b.first;
     });
@@ -769,18 +766,8 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
         noises.push_back(j*j.t()*pixel_rate_variance);
     }
     const cv::Vec2d center(median(residual_x),median(residual_y));
-    // Preserve the flow difference between floor patches at different depths.
-    std::vector<double> rows;
-    rows.reserve(used);
-    for (int i=0;i<used;++i) rows.push_back(selected_current[indices[i]].y);
-    const double middle_row=median(rows);
-    struct Band {
-        int matches=0;
-        cv::Mat information=cv::Mat::zeros(2,2,CV_64F);
-        cv::Mat jacobian=cv::Mat::zeros(2,15,CV_64F);
-        cv::Mat innovation=cv::Mat::zeros(2,1,CV_64F);
-    };
-    Band bands[2];
+    cv::Mat h=cv::Mat::zeros(2,15,CV_64F),information=cv::Mat::zeros(2,2,CV_64F),innovation=cv::Mat::zeros(2,1,CV_64F);
+    int kept=0;
     for (int i=0;i<used;++i) {
         const auto& covariance=noises[i]; const cv::Vec2d delta=residuals[i]-center;
         const double determinant=cv::determinant(covariance);
@@ -788,41 +775,17 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
         const auto inverse=covariance.inv();
         const double score=delta.dot(inverse*delta);
         if (!std::isfinite(score) || score>9.21) continue;
-        Band& band=bands[rows[i]>middle_row ? 1 : 0];
-        ++band.matches;
+        ++kept;
         const cv::Mat weight(inverse);
-        band.information+=weight;
-        band.jacobian+=weight*cv::Mat(2,15,CV_64F,jacobians.data()+30*i);
-        band.innovation+=weight*cv::Mat(residuals[i]);
+        h+=weight*cv::Mat(2,15,CV_64F,jacobians.data()+30*i); information+=weight;
+        innovation+=weight*cv::Mat(residuals[i]);
     }
-    if (bands[0].matches+bands[1].matches<8) return false;
-    const bool use_both=bands[0].matches>=4 && bands[1].matches>=4;
-    if (!use_both) {
-        bands[0].information+=bands[1].information;
-        bands[0].jacobian+=bands[1].jacobian;
-        bands[0].innovation+=bands[1].innovation;
-    }
-    const int size=use_both ? 4 : 2;
-    cv::Mat h(size,15,CV_64F), innovation(size,1,CV_64F);
-    cv::Mat noise=cv::Mat::zeros(size,size,CV_64F);
-    for (int row=0;row<size;row+=2) {
-        const Band& band=bands[row/2];
-        const cv::Mat covariance=band.information.inv();
-        const cv::Mat jacobian=covariance*band.jacobian;
-        const cv::Mat residual=covariance*band.innovation;
-        covariance.copyTo(noise(cv::Rect(row,row,2,2)));
-        jacobian.copyTo(h.rowRange(row,row+2));
-        residual.copyTo(innovation.rowRange(row,row+2));
-    }
-    const cv::Mat gyro_projection=h.colRange(12,15);
-    noise+=gyro_projection*gyro_projection.t()*(.015*.015/duration);
-    if (use_both) {
-        // Both bands see the same climb. Allow correlated error along its image projection.
-        constexpr double climb_model_stddev_m_s=.20;
-        const cv::Mat climb=h.col(5);
-        noise+=climb*climb.t()*(climb_model_stddev_m_s*climb_model_stddev_m_s);
-    }
-    return filter_.correct(innovation,h,noise,use_both ? 13.28 : 9.21);
+    if (kept<8) return false;
+    // Weight each match by its normalized-image uncertainty.
+    cv::Mat n=information.inv(); h=n*h; innovation=n*innovation;
+    const cv::Mat gyro_projection=h(cv::Rect(12,0,3,2));
+    n+=gyro_projection*gyro_projection.t()*(.015*.015/duration);
+    return filter_.correct(innovation,h,n,9.21);
 }
 Snapshot LiveEKF::snapshot() const {
     Snapshot s; s.initialized=origin_ns_!=0; s.origin_ns=origin_ns_; s.filter=filter_; s.delay=profile_.delay;

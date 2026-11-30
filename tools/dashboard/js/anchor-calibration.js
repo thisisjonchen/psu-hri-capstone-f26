@@ -33,6 +33,8 @@ class AnchorCalibration {
     ['scan', 'measure', 'edit', 'apply', 'cancel'].forEach(action => {
       document.getElementById('calibration-' + action).addEventListener('click', () => this.request(action));
     });
+    this.planeHeightInput = document.getElementById('calibration-plane-height');
+    this.planeHeightInput.addEventListener('input', () => this.refresh());
     for (let i = 0; i < 4; i++) {
       document.getElementById('calibration-anchor-' + i).addEventListener('input', () => {
         this.remembered = this.corners();
@@ -161,7 +163,12 @@ class AnchorCalibration {
 
   matchesPreview() {
     return !!(this.state && this.state.preview && this.state.preview.positions.length === 4 && this.state.preview.positions.every((p, i) =>
-      document.getElementById('calibration-anchor-' + i).value === p.ble && p.z === 0));
+      document.getElementById('calibration-anchor-' + i).value === p.ble));
+  }
+
+  planeHeight() {
+    const value = this.planeHeightInput.value;
+    return value.trim() ? Number(value) : NaN;
   }
 
   editedPositions() {
@@ -234,6 +241,7 @@ class AnchorCalibration {
       if (this.state.stage !== 'preview' || !this.state.token || !this.matchesPreview()) return;
       request.token = this.state.token;
       request.positions = this.editedPositions();
+      request.plane_height = this.planeHeight();
       if (!request.positions) return;
       this.saveToken = request.token;
     }
@@ -266,6 +274,7 @@ class AnchorCalibration {
     const fresh = this.fresh(), busy = this.busy(), state = this.state;
     if (state && state.preview && state.token !== this.editorToken) {
       this.editorToken = state.token;
+      this.planeHeightInput.value = String(state.preview.positions[0].z);
       const corners = ['Bottom left', 'Bottom right', 'Top right', 'Top left'];
       state.preview.positions.forEach((p, i) => {
         document.getElementById('calibration-label-' + i).textContent = corners[i];
@@ -281,7 +290,11 @@ class AnchorCalibration {
     const selectionIssue = this.selectionIssue();
     document.getElementById('calibration-measure').disabled = !fresh || busy || !!selectionIssue;
     document.getElementById('calibration-edit').disabled = !fresh || busy || !!selectionIssue || state.dirty || !!state.preview;
-    document.getElementById('calibration-apply').disabled = !fresh || busy || state.stage !== 'preview' || !state.token || !this.matchesPreview() || !this.editedPositions();
+    this.planeHeightInput.disabled = !fresh || busy;
+    const height = this.planeHeight();
+    const validHeight = Number.isFinite(height) && Math.abs(height) <= 1000;
+    document.getElementById('calibration-apply').disabled = !fresh || busy || state.stage !== 'preview' || !state.token ||
+      !this.matchesPreview() || !this.editedPositions() || !validHeight;
     document.getElementById('calibration-cancel').disabled = !fresh || !!this.pendingAction || !(busy || state.preview || state.dirty);
     for (let i = 0; i < 4; i++) {
       document.getElementById('calibration-anchor-' + i).disabled = !fresh || busy;
