@@ -48,16 +48,19 @@ synchronized start, `prototype-2.py`, `payload_carry.py`, `takeoff(continue_abov
 5. Land (`land`): **built, not flown.** The synchronized `pair.land()` where the search ended; no
    placement move yet.
 
-**Next: merge the restructured `main` (`17bb23f`).** Files moved to `src/flight`,
-`src/localization`, `src/perception`, `src/routines`, `tests/` and `tools/dashboard`;
-`Drone` constants moved to `flight.yaml`/`position.yaml`; `main` re-enables UWB EKF
-corrections after startup and lets the EKF start without UWB (verify room alignment
-before room moves). Decide first:
-1. Remove `DistanceGuard` and the dashboard synchronized start again, or keep the guard
-   as the separation safety (its 0.85–1.15 m limits assume 1.0 m spacing)?
-2. Home for `coordination.py`/`actions.py` (proposed `src/flight/`, not `src/routines/`).
-3. Move this branch's new `Drone` constants into the yaml settings?
-4. Commit the uncommitted work before merging.
+**Merged `main` (`17bb23f`, reorganized layout).** Files now live in `src/flight/` (`drone_controller.py`,
+`coordination.py`, `actions.py`, architecture `README.md`), `src/routines/` (paired routines and their
+README), `src/localization/state_checks.py`, `tests/` and `tools/dashboard/peer_relay.py`. Older paths in
+the sections below predate the move. Decisions:
+- The separation guard, the dashboard paired/solo selection (arming gate) and the synchronized start
+  stay removed; `main`'s `payload_carry.py` and `prototype-2.py` (which needed them) are dropped.
+- D = `nominal_separation_m` 0.762 in `params/coordination.yaml` (with the two-hook payload notes);
+  `payload_geometry.yaml` is gone.
+- `Drone` reads `main`'s settings (`flight.yaml`, `position.yaml`); its timed plans use the PID's
+  altitude rates from `flight.yaml` (`takeoff_rate` is now 0.15 m/s, landing 0.15/0.10). `main`'s
+  `move()`, anchor-outline check and position correction are used.
+- `main` re-enables UWB EKF corrections after startup and lets the EKF start without UWB: verify room
+  alignment before room moves.
 
 Still unbuilt: the separation check (unless the guard is kept).
 

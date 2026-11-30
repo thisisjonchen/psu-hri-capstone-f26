@@ -1,0 +1,320 @@
+"""Paired transport step 2 (center on payload) against a simulated pair, without ROS."""
+import math
+import os
+import runpy
+import sys
+import unittest
+from types import ModuleType
+from unittest import mock
+
+SCRIPT = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'paired_transport.py')
+PAYLOAD = 0
+DROP_OFF = 1
+D = 0.762
+
+
+class World(object):
+    """Two drones on room X/Y and a payload a camera re-observes after every move."""
+
+    def __init__(self, leader, follower, payload_x, readings=None, arrive_error=0.0):
+        self.now = 100.0
+        self.leader, self.follower = list(leader), list(follower)
+        self.payload_x = payload_x
+        self.readings = readings  # payload X seen after each move; None entry = not seen
+        self.arrive_error = arrive_error
+        self.moves = []
+        self.tags = {PAYLOAD: (payload_x, 3.0, self.now - 20)}  # located during step 1, long ago
+
+    def move_to(self, x, y, d, speed, lead_s, hold_s):
+        if not 0 < speed <= 0.06:
+            raise ValueError('speed')
+        self.moves.append((x, y, d, speed))
+        order = 1 if self.leader[0] < self.follower[0] else -1  # the lower X takes x - d/2
+        for drone, side in ((self.leader, -order), (self.follower, order)):
+            drone[:] = [x + side * d / 2 + self.arrive_error, y]
+        self.now += 30
+        seen = self.readings.pop(0) if self.readings else self.payload_x
+        if seen is not None:
+            self.tags[PAYLOAD] = (seen, 3.0, self.now - 0.1)
+
+
+def flight_modules(actions, coordination, controller):
+    """Stub the flight package modules the routine imports."""
+    package = ModuleType('flight')
+    package.actions, package.coordination, package.drone_controller = actions, coordination, controller
+    return {'flight': package, 'flight.actions': actions, 'flight.coordination': coordination,
+            'flight.drone_controller': controller}
+
+
+def load(name, now=lambda: 100.0):
+    rospy = ModuleType('rospy')
+    rospy.get_time = now
+    rospy.loginfo = mock.Mock()
+    actions = ModuleType('actions')
+    actions.nominal_separation = lambda: D
+    coordination = ModuleType('coordination')
+    coordination.LEADER, coordination.identity = 'drone1', lambda: 'drone1'
+    coordination.Leader = coordination.Follower = object
+    controller = ModuleType('drone_controller')
+    controller.Drone = type('Drone', (), {'PAYLOAD_TAG_ID': PAYLOAD, 'DROP_OFF_TAG_ID': DROP_OFF})
+    with mock.patch.dict(sys.modules, dict(flight_modules(actions, coordination, controller), rospy=rospy)):
+        return runpy.run_path(SCRIPT)[name], rospy.loginfo
+
+
+class PickUpPayloadTest(unittest.TestCase):
+    def setUp(self):
+        self.step = load('pick_up_payload')[0]
+        self.calls = []
+        self.tags = {PAYLOAD: (2.0, 3.0)}
+        self.pair = mock.Mock()
+        self.drone = mock.Mock(tag_xy=lambda tag_id: self.tags[tag_id])
+        self.drone.set_payload_attached.side_effect = lambda: self.calls.append(('attached',))
+
+        def block(name):
+            def run(*params, **timing):
+                self.calls.append((name,) + params)
+                self.assertGreaterEqual(timing['hold_s'], timing['lead_s'], 'hold covers the next lead')
+                self.tags[PAYLOAD] = (2.3, 3.4)  # a newer, different reading arrives meanwhile
+            return run
+        self.pair.move_to_altitude.side_effect = block('altitude')
+        self.pair.move_to.side_effect = block('move')
+
+    def test_lowers_sweeps_past_the_locked_payload_climbs_in_place_then_marks_attached(self):
+        self.step(self.pair, self.drone)
+        self.assertEqual(self.calls, [('altitude', .4), ('move', 2.0, 3.25, D, .05),
+                                      ('altitude', .75), ('attached',)])
+
+    def test_sweep_target_is_ahead_in_y_and_heights_are_inside_the_paired_limits(self):
+        self.step(self.pair, self.drone)
+        sweep = self.calls[1]
+        self.assertGreaterEqual(sweep[2] - 3.0, .25, 'at least 0.25 m past the payload')
+        for call in (self.calls[0], self.calls[2]):
+            self.assertTrue(.25 <= call[1] <= 1.0)
+        self.assertLess(self.calls[0][1], self.calls[2][1], 'sweep is lower than the carry height')
+
+    def test_failed_block_never_marks_the_payload_attached(self):
+        for failing in ('move_to_altitude', 'move_to'):
+            with self.subTest(failing=failing):
+                self.calls[:] = []
+                self.tags[PAYLOAD] = (2.0, 3.0)
+                getattr(self.pair, failing).side_effect = RuntimeError('Peer plan status is stale')
+                with self.assertRaisesRegex(RuntimeError, 'stale'):
+                    self.step(self.pair, self.drone)
+                self.assertNotIn(('attached',), self.calls)
+
+    def test_unlocated_payload_fails_before_any_motion(self):
+        self.tags.clear()
+        self.drone.tag_xy = mock.Mock(side_effect=RuntimeError('Tag 0 has not been located in this run'))
+        with self.assertRaisesRegex(RuntimeError, 'not been located'):
+            self.step(self.pair, self.drone)
+        self.assertEqual(self.calls, [])
+
+
+class SearchForDropOffTest(unittest.TestCase):
+    """Pair at carry height; a camera sees the drop-off once it is within VIEW_M ahead."""
+    VIEW_M = 0.6
+
+    def setUp(self):
+        self.step = load('search_for_drop_off')[0]
+        self.leader, self.follower = [1.62, 3.25], [2.38, 3.27]
+        self.tags, self.moves = {}, []
+        self.drone = mock.Mock(tags=self.tags, room_xy=lambda: tuple(self.leader),
+                               peer_xy=lambda: tuple(self.follower),
+                               tag_xy=lambda tag_id: self.tags[tag_id][:2])
+        self.pair = mock.Mock()
+        self.pair.move_to.side_effect = self.move
+
+    def move(self, x, y, d, speed, lead_s, hold_s):
+        self.assertGreaterEqual(hold_s, lead_s)
+        self.moves.append((x, y, d, speed))
+        self.leader[:] = [x - d / 2 + 0.03, y - 0.02]  # arrives a few cm off, inside the tolerance
+        self.follower[:] = [x + d / 2 + 0.03, y + 0.01]
+        self.see()
+
+    def see(self):
+        if self.drop_off[1] - (self.leader[1] + self.follower[1]) / 2 <= self.VIEW_M:
+            self.tags[DROP_OFF] = self.drop_off + (0.0,)
+
+    def test_already_seen_drop_off_needs_no_hop(self):
+        self.drop_off = (2.0, 3.5)
+        self.see()
+        self.step(self.pair, self.drone)
+        self.assertEqual(self.moves, [])
+
+    def test_hops_forward_keeping_formation_until_seen_then_stops(self):
+        self.drop_off = (2.4, 4.55)  # 1.29 m ahead: in view (0.6 m) after 3 hops, not after 2
+        self.step(self.pair, self.drone)
+        self.assertEqual(len(self.moves), 3, 'no extra hop after the tag is seen')
+        ys = [3.26] + [m[1] for m in self.moves]
+        for before, (x, y, d, speed) in zip(ys, self.moves):
+            self.assertAlmostEqual(y - before, .25, delta=.03, msg='each hop is forward by about 0.25 m')
+            self.assertAlmostEqual(x, 2.0, delta=.1, msg='stays on the formation X, not the drop-off X')
+            self.assertEqual((d, speed), (D, .05))
+
+    def test_hops_are_measured_from_where_the_pair_is_not_accumulated(self):
+        self.drop_off = (2.0, 9.0)
+        targets = []
+
+        def drifting(x, y, d, speed, lead_s, hold_s):
+            targets.append(y)
+            self.leader[1] = self.follower[1] = y - .05  # arrives 5 cm short each time
+            if len(targets) == 3:
+                raise ValueError('(1.62, 4.00) is outside the anchor outline')
+        self.pair.move_to.side_effect = drifting
+        with self.assertRaisesRegex(ValueError, 'outside'):
+            self.step(self.pair, self.drone)
+        self.assertAlmostEqual(targets[1] - targets[0], .20)  # from the 5 cm-short position
+
+    def test_unseen_drop_off_ends_at_the_anchor_outline_and_both_land(self):
+        self.drop_off = (2.0, 9.0)
+        original = self.move
+
+        def until_wall(*args, **kwargs):
+            if args[1] > 4.5:
+                raise ValueError('(1.62, 4.76) is outside the anchor outline')
+            original(*args, **kwargs)
+        self.pair.move_to.side_effect = until_wall
+        with self.assertRaisesRegex(ValueError, 'outside'):
+            self.step(self.pair, self.drone)
+        self.assertNotIn(DROP_OFF, self.tags)
+
+
+class CenterOnPayloadTest(unittest.TestCase):
+    def run_step(self, world):
+        step, log = load('center_on_payload', lambda: world.now)
+        drone = mock.Mock(tags=world.tags, room_xy=lambda: tuple(world.leader),
+                          peer_xy=lambda: tuple(world.follower))
+        step(world, drone)
+        return log
+
+    def midpoint(self, world):
+        return ((world.leader[0] + world.follower[0]) / 2, (world.leader[1] + world.follower[1]) / 2)
+
+    def test_already_centered_within_10_cm_does_not_move(self):
+        for payload_x in (2.09, 1.91):
+            with self.subTest(payload_x=payload_x):
+                world = World((1.619, 2.0), (2.381, 2.0), payload_x)
+                self.run_step(world)
+                self.assertEqual(world.moves, [])
+
+    def test_just_over_10_cm_moves_once_onto_the_payload_keeping_y_and_spacing(self):
+        world = World((1.619, 2.0), (2.381, 2.04), 2.11)
+        self.run_step(world)
+        self.assertEqual(len(world.moves), 1)
+        x, y, d, speed = world.moves[0]
+        self.assertAlmostEqual(x, 2.11)
+        self.assertAlmostEqual(y, 2.02, msg='keeps the pair midpoint Y, not one drone or the payload Y')
+        self.assertEqual((d, speed), (D, 0.05))
+        self.assertAlmostEqual(abs(world.follower[0] - world.leader[0]), D)
+
+    def test_large_offset_either_side_ends_centered(self):
+        for payload_x in (0.6, 3.4):
+            with self.subTest(payload_x=payload_x):
+                world = World((1.619, 2.0), (2.381, 2.0), payload_x)
+                self.run_step(world)
+                self.assertLessEqual(abs(self.midpoint(world)[0] - payload_x), 0.10)
+
+    def test_follower_on_the_left_still_centers(self):
+        world = World((2.381, 2.0), (1.619, 2.0), 1.0)
+        self.run_step(world)
+        self.assertAlmostEqual(self.midpoint(world)[0], 1.0)
+        self.assertGreater(world.leader[0], world.follower[0], 'drones never cross')
+
+    def test_repeats_while_tracked_reading_is_still_off(self):
+        # First estimate (from far away) was 30 cm wrong; the closer view corrects it.
+        world = World((1.619, 2.0), (2.381, 2.0), 3.0, readings=[3.3, 3.31])
+        self.run_step(world)
+        self.assertEqual([round(m[0], 2) for m in world.moves], [3.0, 3.3])
+        self.assertLessEqual(abs(self.midpoint(world)[0] - 3.31), 0.10)
+
+    def test_arrival_error_inside_the_move_tolerance_does_not_cause_extra_moves(self):
+        world = World((1.619, 2.0), (2.381, 2.0), 3.0, arrive_error=0.06)
+        self.run_step(world)
+        self.assertEqual(len(world.moves), 1)
+
+    def test_untracked_payload_after_the_move_ends_the_step_on_the_last_reading(self):
+        world = World((1.619, 2.0), (2.381, 2.0), 3.0, readings=[None], arrive_error=0.2)
+        log = self.run_step(world)
+        self.assertEqual(len(world.moves), 1, 'a stale reading never triggers another move')
+        self.assertIn('not tracked', log.call_args[0][0])
+
+    def test_reading_just_older_than_1_s_counts_as_untracked(self):
+        world = World((1.619, 2.0), (2.381, 2.0), 3.0, arrive_error=0.2)
+        original = world.move_to
+
+        def move_then_wait(*args, **kwargs):
+            original(*args, **kwargs)
+            world.now += 0.95  # reading was 0.1 s old at arrival -> 1.05 s
+        world.move_to = move_then_wait
+        self.run_step(world)
+        self.assertEqual(len(world.moves), 1)
+
+    def test_move_refused_by_the_block_propagates_so_both_land(self):
+        world = World((1.619, 2.0), (2.381, 2.0), 3.0)
+        world.move_to = mock.Mock(side_effect=ValueError('(3.38, 2.00) is outside the anchor outline'))
+        with self.assertRaisesRegex(ValueError, 'outside'):
+            self.run_step(world)
+
+    def test_center_speed_is_accepted_by_move_to(self):
+        world = World((1.619, 2.0), (2.381, 2.0), 3.0)
+        self.run_step(world)  # World.move_to enforces the block's 0-0.06 m/s range
+        self.assertTrue(world.moves)
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+class WholeRoutineTest(unittest.TestCase):
+    def run_main(self, role, fail_at=None):
+        calls = []
+        rospy = ModuleType('rospy')
+        rospy.init_node = rospy.loginfo = lambda *args, **kwargs: None
+        coordination = ModuleType('coordination')
+        coordination.LEADER, coordination.identity = 'drone1', lambda: role
+        pair = mock.Mock()
+        coordination.Leader = lambda drone: pair
+        coordination.Follower = lambda drone: mock.Mock(run=lambda: calls.append('follower run'))
+        controller = ModuleType('drone_controller')
+        drone = mock.Mock()
+        drone.finish.side_effect = lambda **kwargs: calls.append('drone finish')
+        controller.Drone = mock.Mock(return_value=drone, PAYLOAD_TAG_ID=PAYLOAD, DROP_OFF_TAG_ID=DROP_OFF)
+        modules = flight_modules(ModuleType('flight.actions'), coordination, controller)
+        for patch in (mock.patch.dict(sys.modules, dict(modules, rospy=rospy)),
+                      mock.patch.object(sys, 'argv', [SCRIPT, '--fly'])):
+            patch.start()
+            self.addCleanup(patch.stop)
+        module = runpy.run_path(SCRIPT)
+        steps = ['lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off']
+        main = module['main']
+        def fake(name):
+            def step(*args, **kwargs):
+                calls.append(name)
+                if name == fail_at:
+                    raise RuntimeError('step failed')
+            return step
+        for name in steps:
+            main.__globals__[name] = fake(name)
+        pair.land.side_effect = lambda **timing: calls.append(('land', timing))
+        pair.finish.side_effect = lambda: calls.append('pair finish')
+        if fail_at:
+            with self.assertRaisesRegex(RuntimeError, 'step failed'):
+                main()
+        else:
+            main()
+        return calls
+
+    def test_leader_runs_the_five_steps_in_order_then_finishes(self):
+        self.assertEqual(self.run_main('drone1'), [
+            'lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off',
+            ('land', {'lead_s': 3.0, 'hold_s': 5.0}), 'pair finish', 'drone finish'])
+
+    def test_follower_only_runs_the_plans(self):
+        self.assertEqual(self.run_main('drone2'), ['follower run', 'drone finish'])
+
+    def test_any_failed_step_skips_the_rest_and_still_lands(self):
+        for step in ('center_on_payload', 'pick_up_payload', 'search_for_drop_off'):
+            with self.subTest(step=step):
+                calls = self.run_main('drone1', fail_at=step)
+                self.assertEqual(calls[-2:], [step, 'drone finish'])
+                self.assertNotIn('pair finish', calls, 'the follower is not told the routine ended normally')
