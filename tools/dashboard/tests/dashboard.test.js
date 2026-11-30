@@ -53,7 +53,7 @@ test('branch picker shows both revisions and switches both to a shared branch', 
   assert.equal(app.requests.length, 1, 'cancel must not update or restart anything');
   assert.deepEqual(app.restarts, []);
   assert.match(prompt, /Switch Drone 1 and Drone 2 to new/);
-  assert.match(prompt, /props off.*disarmed.*floor.*facing map \+Y/);
+  assert.match(prompt, /disarmed.*floor.*facing map \+Y/);
   confirmed = true;
   const change = app.picker.switchSelected();
   assert.equal(app.picker.apply.disabled, true);
@@ -308,6 +308,7 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
   const storage = new Map();
   const timers = new Map();
   const maintenanceTimers = new Map();
+  const timeoutDeadlines = new Map();
   let nextTimer = 0;
   let now = 1000;
   const elements = new Map();
@@ -337,13 +338,13 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
     const root = element();
     root.querySelector = selector => fields.get(selector.match(/data-field="([^"]+)"/)[1]);
     elements.set(id, root);
-    elements.set(id + '-camera', element());
-    elements.set(id + '-detection', element());
-    for (const name of ['tagOverlay', 'tagOutline']) elements.set(id + '-' + name, element());
+    for (const name of ['camera', 'cameraStatus', 'detection', 'tagOverlay', 'tagOutline']) {
+      elements.set(id + '-' + name, element());
+    }
   }
-  for (const id of ['fullscreen-toggle', 'separation-guard', 'commandFeedback', 'fleetGrid', 'fleet-xyChart', 'drone1-connectionStatus', 'drone2-connectionStatus', 'drone1-connectionToggle', 'drone2-connectionToggle',
+  for (const id of ['fullscreen-toggle', 'fullscreen-status', 'camera-previews', 'drone1-controlStatus', 'drone2-controlStatus', 'fleetGrid', 'fleet-xyChart', 'drone1-connectionStatus', 'drone2-connectionStatus', 'drone1-connectionToggle', 'drone2-connectionToggle',
     'room-status', 'room-fit', 'room-zoom-in', 'room-zoom-out', 'map-frame', 'map-placeholder', 'map-legend', 'routine-path-legend',
-    'target-selection', 'target-clear', 'target-send', 'target-stop', 'target-command-status', 'target-status', 'map-stream-status']) elements.set(id, element());
+    'target-selection', 'target-clear', 'target-send', 'target-stop', 'target-status', 'map-stream-status']) elements.set(id, element());
   for (const name of ['scan', 'measure', 'edit', 'apply', 'cancel', 'status', 'preview', 'position-map', 'plane-height', 'selection', 'toggle', 'panel', 'form', 'success']) elements.set('calibration-' + name, element());
   elements.get('calibration-panel').hidden = true;
   elements.get('calibration-success').hidden = true;
@@ -404,6 +405,7 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
   Chart.helpers = { getRelativePosition: event => ({ x: event.clientX, y: event.clientY }) };
   const context = vm.createContext({
     requestAnimationFrame(callback) { callback(); },
+    ResizeObserver: class { observe() {} },
     AbortSignal,
     localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) },
     fetch(url, options = {}) {
@@ -428,8 +430,14 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
     Date: class extends Date { static now() { return now; } },
     setInterval(callback, delay) { const id = ++nextTimer; (delay === 1000 ? timers : maintenanceTimers).set(id, callback); return id; },
     clearInterval(id) { timers.delete(id); },
-    setTimeout(callback, delay) { callback.delay = delay; retries.push(callback); },
-    clearTimeout() {},
+    setTimeout(callback, delay) {
+      const trigger = () => { timeoutDeadlines.delete(trigger); callback(); };
+      trigger.delay = delay;
+      timeoutDeadlines.set(trigger, now + delay);
+      retries.push(trigger);
+      return trigger;
+    },
+    clearTimeout(trigger) { timeoutDeadlines.delete(trigger); },
     CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } }
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/anchor-calibration.js'), 'utf8'), context);
@@ -447,7 +455,13 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
     listeners[name]({ key: value, target, repeat, preventDefault() { prevented = true; } });
     return prevented;
   };
-  return { ...api, calibrationRequests, events, retries, connect, receive, key, elements, timers, maintenanceTimers, listeners, element, advanceTime(ms) { now += ms; } };
+  return { ...api, calibrationRequests, events, retries, connect, receive, key, elements, timers, maintenanceTimers, listeners, element,
+    Date: context.Date,
+    advanceTime(ms) { now += ms; },
+    advanceTimeouts(ms) {
+      now += ms;
+      for (const [trigger, deadline] of timeoutDeadlines) if (deadline <= now) trigger();
+    } };
 }
 const stamp = secs => ({ header: { stamp: { secs, nsecs: 0 } } });
 const rangeAt = (secs, range) => ({ ...stamp(secs), range, min_range: 0.05, max_range: 1.2 });
@@ -467,118 +481,20 @@ function readyRoom(app, drone, seconds = 1) {
   app.maintenanceTimers.forEach(callback => callback());
 }
 
-test('automatic pairing requires fresh room positions and stays latched after arming', () => {
-  const app = dashboard();
-  const toggle = app.elements.get('separation-guard');
-  toggle.checked = true;
-  toggle.listeners.change();
-  const a = app.connect('drone1');
-  assert.equal(a.publishers.coordination.messages.length, 0, 'wait for a fresh flight mode');
-  app.receive(a, '/pidrone/mode', { mode: 'DISARMED' });
-  assert.equal(last(a, 'coordination').data, false);
-  const b = app.connect('drone2');
-  assert.equal(b.publishers.coordination.messages.length, 0, 'wait for the new drone’s flight mode');
-  app.receive(b, '/pidrone/mode', { mode: 'DISARMED' });
-  assert.equal(last(b, 'coordination').data, false, 'connected without UWB uses local flight');
-  readyRoom(app, a);
-  assert.equal(last(a, 'coordination').data, false, 'both room positions are required');
-  readyRoom(app, b);
-  assert.equal(last(a, 'coordination').data, true);
-  assert.equal(last(b, 'coordination').data, true);
-  app.receive(b, '/pidrone/localization/ready', { data: false });
-  app.maintenanceTimers.forEach(callback => callback());
-  assert.equal(last(a, 'coordination').data, false, 'unavailable UWB disables the guard before arming');
-  app.advanceTime(600);
-  readyRoom(app, a, 1.1);
-  readyRoom(app, b, 1.1);
-  assert.equal(last(a, 'coordination').data, true);
-  app.advanceTime(501);
-  app.receive(a, '/pidrone/localization/ready', { data: true });
-  app.receive(b, '/pidrone/localization/ready', { data: true });
-  app.maintenanceTimers.forEach(callback => callback());
-  assert.equal(last(a, 'coordination').data, false, 'fresh readiness cannot renew an old position');
-  readyRoom(app, a, 1.601);
-  readyRoom(app, b, 1.601);
-  app.receive(a, '/pidrone/mode', { mode: 'ARMED' });
-  app.receive(b, '/pidrone/localization/ready', { data: false });
-  app.maintenanceTimers.forEach(callback => callback());
-  assert.equal(last(a, 'coordination').data, true, 'UWB loss cannot disable protection after arming');
-  b.disconnect();
-  assert.equal(last(a, 'coordination').data, true);
-  app.receive(a, '/pidrone/mode', { mode: 'DISARMED' });
-  assert.equal(last(a, 'coordination').data, false);
-  const count = a.publishers.coordination.messages.length;
-  app.advanceTime(2000);
-  app.maintenanceTimers.forEach(callback => callback());
-  assert.equal(a.publishers.coordination.messages.length, count);
-});
-
-test('separation toggle defaults off, applies to both drones, and locks outside fresh disarmed mode', () => {
-  const app = dashboard();
-  const toggle = app.elements.get('separation-guard');
-  assert.equal(toggle.checked, false);
-  const a = app.connect('drone1'), b = app.connect('drone2');
-  app.maintenanceTimers.forEach(callback => callback());
-  assert.equal(toggle.disabled, true, 'unknown flight modes lock the switch');
-  assert.equal(a.publishers.guardEnabled.messages.length, 0);
-  for (const drone of [a, b]) app.receive(drone, '/pidrone/mode', { mode: 'DISARMED' });
-  for (const drone of [a, b]) readyRoom(app, drone);
-  assert.equal(toggle.disabled, false);
-  for (const drone of [a, b]) {
-    assert.equal(last(drone, 'guardEnabled').data, false);
-    assert.equal(last(drone, 'coordination').data, false, 'fresh UWB must not enable a disabled guard');
-  }
-  toggle.checked = true;
-  toggle.listeners.change();
-  for (const drone of [a, b]) {
-    assert.equal(last(drone, 'guardEnabled').data, true);
-    assert.equal(last(drone, 'coordination').data, true);
-  }
-  toggle.checked = false;
-  toggle.listeners.change();
-  for (const drone of [a, b]) assert.equal(last(drone, 'guardEnabled').data, false);
-  app.receive(a, '/pidrone/mode', { mode: 'ARMED' });
-  assert.equal(toggle.disabled, true);
-  toggle.checked = true;
-  toggle.listeners.change();
-  assert.equal(toggle.checked, false);
-  assert.equal(last(a, 'guardEnabled').data, false);
-  assert.equal(last(a, 'coordination').data, false);
-  app.receive(a, '/pidrone/mode', { mode: 'FLYING' });
-  b.disconnect();
-  assert.equal(toggle.disabled, true);
-  assert.equal(last(a, 'coordination').data, false);
-  app.receive(a, '/pidrone/mode', { mode: 'DISARMED' });
-  assert.equal(toggle.disabled, false);
-  app.advanceTime(1501);
-  toggle.checked = true;
-  toggle.listeners.change();
-  assert.equal(toggle.disabled, true, 'recheck mode freshness when toggled');
-  assert.equal(toggle.checked, false);
-  a.disconnect();
-  app.connect('drone1');
-  app.receive(a, '/pidrone/mode', { mode: 'DISARMED' });
-  assert.equal(last(a, 'guardEnabled').data, false, 'reconnect retains the disabled choice');
-  assert.equal(a.publishers.mode.messages.length, 0, 'guard changes never issue flight commands');
-});
-
 test('flight-state tooltip shows preflight refusal and expires grants after arrival', () => {
   const app = dashboard();
-  const toggle = app.elements.get('separation-guard');
-  toggle.checked = true;
-  toggle.listeners.change();
   const a = app.connect('drone1'), b = app.connect('drone2');
   for (const drone of [a, b]) app.receive(drone, '/pidrone/mode', { mode: 'DISARMED' });
   for (const drone of [a, b]) readyRoom(app, drone);
-  const report = { ...stamp(1), mode: 'DISARMED', paired: true, ready: false, reason: 'uncertainty_too_large' };
+  const report = { ...stamp(1), mode: 'DISARMED', ready: false, reason: 'local_estimate_unavailable' };
   app.receive(a, '/pidrone/coordination/preflight', report);
-  assert.match(a.field('flightMode').title, /blocked · uncertainty too large/);
+  assert.match(a.field('flightMode').title, /blocked · local estimate unavailable/);
   const grant = { ...report, ready: true, reason: 'ready' };
   app.receive(a, '/pidrone/coordination/preflight', grant);
   assert.equal(a.field('flightMode').title, 'Preflight unavailable', 'a repeated stamp cannot grant');
   Object.assign(grant, stamp(2));
   app.receive(a, '/pidrone/coordination/preflight', grant);
-  assert.match(a.field('flightMode').title, /ready · paired/);
+  assert.equal(a.field('flightMode').title, 'Preflight ready');
   app.advanceTime(400);
   app.receive(a, '/pidrone/coordination/preflight', grant);
   app.advanceTime(101);
@@ -589,44 +505,9 @@ test('flight-state tooltip shows preflight refusal and expires grants after arri
   // Freshness follows arrival, so a drone clock far from this computer's still grants.
   for (const drone of [a, b]) readyRoom(app, drone, 1e9);
   app.receive(a, '/pidrone/coordination/preflight', { ...grant, ...stamp(1e9) });
-  assert.match(a.field('flightMode').title, /ready · paired/);
+  assert.equal(a.field('flightMode').title, 'Preflight ready');
   a.disconnect();
   assert.equal(a.field('flightMode').title, 'Preflight unavailable');
-});
-
-test('separation icons show each onboard status and expire on silence or disconnect', () => {
-  const app = dashboard();
-  const a = app.connect('drone1'), b = app.connect('drone2');
-  const status = drone => {
-    const icon = drone.field('coordination');
-    assert.equal(icon.getAttribute('aria-label'), icon.title);
-    return icon.title;
-  };
-  assert.equal(status(a), 'Separation guard: Unavailable');
-  assert.equal(a.field('coordination').hidden, false);
-  app.receive(a, '/pidrone/coordination/status', { data: 'clear' });
-  app.receive(b, '/pidrone/coordination/status', { data: 'disabled' });
-  assert.equal(status(a), 'Separation guard: Active · clear');
-  assert.equal(a.field('coordination').dataset.state, 'active');
-  assert.equal(status(b), 'Separation guard: Disabled on drone');
-  assert.equal(b.field('coordination').dataset.state, 'disabled');
-  app.receive(a, '/pidrone/coordination/status', { data: 'uncertainty_too_large' });
-  assert.equal(status(a), 'Separation guard: uncertainty too large');
-  assert.equal(a.field('coordination').dataset.state, 'warning');
-  app.advanceTime(501);
-  app.maintenanceTimers.forEach(callback => callback());
-  for (const drone of [a, b]) {
-    assert.equal(status(drone), 'Separation guard: Unavailable');
-    assert.equal(drone.field('coordination').dataset.state, 'unavailable');
-  }
-  app.receive(a, '/pidrone/coordination/status', { data: 'clear' });
-  app.receive(b, '/pidrone/coordination/status', { data: 'solo' });
-  a.disconnect();
-  assert.equal(status(a), 'Separation guard: Unavailable');
-  assert.equal(a.field('coordination').hidden, true);
-  assert.equal(status(b), 'Separation guard: Solo flight');
-  assert.equal(b.field('coordination').dataset.state, 'standby');
-  assert.equal(b.field('coordination').hidden, false);
 });
 
 test('room targets require live fused localization and explicit send, stay isolated, and stop on conflict', () => {
@@ -714,6 +595,40 @@ test('two connections keep telemetry, clocks, and cameras isolated', () => {
   assert.equal(app.timers.size, 2);
 });
 
+test('camera streams can stop and resume while telemetry and tag data continue', () => {
+  const app = dashboard();
+  const toggle = app.elements.get('camera-previews');
+  assert.equal(toggle.checked, true);
+  const a = app.connect('drone1');
+  assert.match(a.field('camera').src, /drone1.local:8080/);
+  a.field('tagOverlay').setAttribute('visibility', 'visible');
+
+  toggle.checked = false;
+  toggle.listeners.change();
+  const b = app.connect('drone2');
+  for (const drone of [a, b]) {
+    assert.equal(drone.field('camera').src, 'nocamera.svg');
+    assert.equal(drone.field('cameraStatus').textContent, 'Preview off');
+    assert.equal(drone.connected, true);
+    app.receive(drone, '/pidrone/battery', { vbat: 16.5 });
+    assert.equal(drone.field('battery').textContent, '16.5 V');
+  }
+  assert.equal(a.field('tagOverlay').visibility, 'hidden');
+  app.receive(a, '/pidrone/apriltag/detections', tags([0], ['PAYLOAD']));
+  assert.equal(a.field('detection').textContent, 'PAYLOAD · Tag 0');
+
+  const bridges = [a.ros, b.ros];
+  toggle.checked = true;
+  toggle.listeners.change();
+  for (const [index, drone] of [a, b].entries()) {
+    assert.equal(drone.ros, bridges[index]);
+    assert.match(drone.field('camera').src, new RegExp(drone.id + '\\.local:8080'));
+  }
+  b.disconnect();
+  assert.equal(b.field('camera').src, 'nocamera.svg');
+  assert.equal(b.field('cameraStatus').textContent, 'Camera unavailable');
+});
+
 test('shared commands reach both bridges and individual commands only their target', () => {
   const app = dashboard();
   const a = app.connect('drone1'), b = app.connect('drone2');
@@ -723,6 +638,8 @@ test('shared commands reach both bridges and individual commands only their targ
   app.dispatch('takeoff', 'drone2');
   assert.equal(last(a, 'mode').mode, 'ARMED');
   assert.equal(last(b, 'mode').mode, 'FLYING');
+  assert.equal(app.elements.get('drone1-controlStatus').textContent, 'Arm command sent');
+  assert.equal(app.elements.get('drone2-controlStatus').textContent, 'Takeoff command sent');
   app.dispatch('forward', 'both');
   for (const drone of [a, b]) {
     assert.equal(last(drone, 'twist').linear.y, 0.1);
@@ -731,9 +648,6 @@ test('shared commands reach both bridges and individual commands only their targ
 
 test('synchronized start waits for both routines and fresh preflight grants', () => {
   const app = dashboard();
-  const toggle = app.elements.get('separation-guard');
-  toggle.checked = true;
-  toggle.listeners.change();
   const a = app.connect('drone1'), b = app.connect('drone2');
   const publishers = [a, b].map(drone => drone.publishers.routineStart);
   const starts = () => publishers.map(topic => topic.messages.length);
@@ -753,20 +667,21 @@ test('synchronized start waits for both routines and fresh preflight grants', ()
   for (const drone of [a, b]) readyRoom(app, drone, 1.6);
   app.confirmSyncStart();
   assert.deepEqual(starts(), [0, 0], 'routine readiness alone cannot release either drone');
-  const report = { ...stamp(1.6), mode: 'DISARMED', paired: true, ready: true, reason: 'ready' };
+  const report = { ...stamp(1.6), mode: 'DISARMED', ready: true, reason: 'ready' };
   app.receive(a, '/pidrone/coordination/preflight', {
-    ...report, ...stamp(1), ready: false, reason: 'flight_setup_unavailable'
+    ...report, ...stamp(1), ready: false, reason: 'local_estimate_unavailable'
   });
   app.receive(b, '/pidrone/coordination/preflight', report);
   assert.deepEqual(starts(), [0, 0], 'one blocked drone must hold both routines');
-  assert.match(app.elements.get('commandFeedback').textContent, /drone1: Preflight blocked.*flight setup unavailable/);
+  assert.equal(app.elements.get('drone1-controlStatus').textContent, 'Preflight blocked · local estimate unavailable');
+  assert.equal(app.elements.get('drone2-controlStatus').textContent, 'Preflight ready · waiting to start');
   app.receive(a, '/pidrone/coordination/preflight', { ...report, ...stamp(1) });
   assert.deepEqual(starts(), [0, 0], 'a repeated source timestamp cannot grant a start');
-  app.receive(a, '/pidrone/coordination/preflight', { ...report, paired: false });
-  assert.deepEqual(starts(), [0, 0], 'a grant for a different flight setup cannot release the run');
   app.receive(a, '/pidrone/coordination/preflight', { ...report, ...stamp(1.7) });
   assert.deepEqual(starts(), [1, 1]);
-  for (const drone of [a, b]) assert.equal(last(drone, 'coordination').data, true);
+  for (const drone of [a, b]) {
+    assert.equal(app.elements.get(drone.id + '-controlStatus').textContent, 'Synchronized start sent');
+  }
   app.receive(a, '/pidrone/routine/ready', {});
   app.receive(b, '/pidrone/routine/ready', {});
   assert.deepEqual(starts(), [1, 1]);  // Released once per Execute.
@@ -794,9 +709,14 @@ test('an offline partner blocks shared flight commands without queued or partial
   app.dispatch('forward', 'both');
   assert.equal(a.publishers.mode.messages.length, 0);
   assert.equal(a.publishers.pose.messages.length, 0);
-  assert.match(app.elements.get('commandFeedback').textContent, /drone2 first/);
+  const onlineBadge = app.elements.get('drone1-controlStatus');
+  const offlineBadge = app.elements.get('drone2-controlStatus');
+  assert.equal(onlineBadge.textContent, 'Forward held · connect all targets');
+  assert.equal(offlineBadge.textContent, 'Forward skipped · offline');
   app.dispatch('disarm', 'both');
   assert.equal(last(a, 'mode').mode, 'DISARMED');
+  assert.equal(onlineBadge.textContent, 'Disarm command sent');
+  assert.equal(offlineBadge.textContent, 'Disarm skipped · offline');
   assert.equal(app.drones.drone2.publish('mode', { mode: 'FLYING' }), false);
 });
 
@@ -1013,22 +933,13 @@ test('startup retries retain their deadline and cannot restart after timeout or 
 test('terminal lifecycle handles startup failure, detachment and restart reconnection', async () => {
   const app = dashboard();
   const output = [];
-  const badgeTimers = new Map();
-  let badgeNow = 0;
-  function advanceBadges(ms) {
-    badgeNow += ms;
-    for (const [callback, deadline] of badgeTimers) {
-      if (deadline <= badgeNow) { badgeTimers.delete(callback); callback(); }
-    }
-  }
   let statusPolls = 0;
   const context = vm.createContext({
     document: { addEventListener() {} }, drones: app.drones,
     AbortController, TextDecoder,
-    setTimeout(callback, delay) { badgeTimers.set(callback, badgeNow + delay); return callback; },
-    clearTimeout(callback) { badgeTimers.delete(callback); },
+    setTimeout, clearTimeout,
     fetch() { statusPolls++; throw new Error('unexpected status poll'); },
-    Date: class extends Date { static now() { return 1000; } },
+    Date: app.Date,
     location: { hostname: 'localhost', port: '8000' },
     WebSocket: class {
       static OPEN = 1; readyState = 1;
@@ -1039,9 +950,8 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/routines.js'), 'utf8'), context);
   const Terminal = vm.runInContext('RoutineTerminal', context);
   const pane = Object.create(Terminal.prototype);
-  const result = { textContent: '', hidden: true, dataset: {} };
-  Object.assign(pane, { root: { querySelector() { return result; } },
-    id: 'drone1', socket: null, enabled: true, changed() {},
+  const result = app.elements.get('drone1-controlStatus');
+  Object.assign(pane, { id: 'drone1', socket: null, enabled: true, changed() {},
     term: { reset() {}, write(message) { output.push(message); }, cols: 80, rows: 24 }, fit: { fit() {} } });
   app.connectDrone('drone1');
   pane.report('Failed: Warm reboot incomplete: Incomplete MSP reply.', 'error');
@@ -1052,16 +962,16 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   assert.equal(result.title, result.textContent, 'the badge exposes the full message on hover');
   assert.equal(result.hidden, false);
   assert.equal(result.dataset.state, 'error');
-  advanceBadges(4000);
+  app.advanceTimeouts(4000);
   pane.report('Restarting nodes…', 'progress');
   assert.equal(result.textContent, 'Restarting nodes…');
   assert.equal(result.title, 'Restarting nodes…');
   assert.equal(result.dataset.state, 'progress');
-  advanceBadges(4000);
+  app.advanceTimeouts(4000);
   assert.equal(result.hidden, false, 'the previous message timer must not hide a new message');
-  advanceBadges(3999);
+  app.advanceTimeouts(3999);
   assert.equal(result.hidden, false);
-  advanceBadges(1);
+  app.advanceTimeouts(1);
   assert.equal(result.hidden, true, 'the badge disappears eight seconds after the latest message');
   assert.equal(output.length, 1, 'only drone output reaches the terminal');
   pane.report('Nodes restarted', 'success');
@@ -1093,7 +1003,7 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   app.connectDrone('drone1');
   pane.socket.onmessage({ data: 'drone1: SSH authentication failed' });
   pane.socket.onclose();
-  assert.equal(result.textContent, 'drone1: SSH authentication failed');
+  assert.equal(result.textContent, 'SSH authentication failed');
   assert.equal(result.dataset.state, 'error', 'closing must preserve the specific connection error');
   assert.equal(output.length, 1, 'connection errors are shown only in the badge');
   assert.equal(app.drones.drone1.ros, null);
@@ -1164,7 +1074,7 @@ test('terminal lifecycle handles startup failure, detachment and restart reconne
   await new Promise(setImmediate);
   assert.match(result.textContent, /Waiting for valid UWB fixes.*anchor geometry/);
   assert.equal(pane.restarting, true);
-  advanceBadges(9000);
+  app.advanceTimeouts(9000);
   assert.equal(result.hidden, false, 'restart progress stays visible until completion');
   oldTerminal.onclose();
   oldRos.open();
@@ -1217,7 +1127,6 @@ test('restart recovers stale routine state but blocks concurrent dashboard actio
   assert.deepEqual(restarts, []);
   assert.match(prompt, /^Restart drone1 and drone2\?/);
   assert.match(prompt, /powered for a few minutes/);
-  assert.match(prompt, /props off/);
   assert.match(prompt, /disarmed.*floor.*facing map \+Y/);
   confirmed = true;
   runner.busy = true;
@@ -1247,6 +1156,39 @@ test('restart recovers stale routine state but blocks concurrent dashboard actio
   assert.deepEqual(requests.map(([path, body, timeout]) => [path, body.action, timeout]),
     [['/api/nodes', 'restart', 240000]], 'SSH restart works without connecting the dashboard');
   assert.equal(terminal.enabled, false);
+});
+
+test('the out-and-back routine requires both dashboard targets', async () => {
+  const starts = [], dispatched = [];
+  const context = vm.createContext({ document: { addEventListener() {} },
+    Option: class { constructor(text, value) { this.text = text; this.value = value; } },
+    awaitSyncStart(ids) { starts.push(Array.from(ids)); }, confirmSyncStart() {} });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/routines.js'), 'utf8'), context);
+  const runner = Object.create(vm.runInContext('RoutineRunner', context).prototype);
+  const script = 'out_and_back.py';
+  const terminals = ['drone1', 'drone2'].map(id => ({ id, enabled: id === 'drone1',
+    ready: true, scripts: ['square.py', script], pairedScripts: [script] }));
+  const select = { value: '', options: [], replaceChildren(...options) { this.options = options; } };
+  Object.assign(runner, { terminals, select, args: { value: '--fly' }, button: {}, restartButton: {},
+    run() { throw new Error('A solo run should not be dispatched'); } });
+  runner.render();
+  assert.deepEqual(select.options.map(option => option.value), ['', 'square.py']);
+  select.value = script;
+  await runner.execute();
+  terminals[1].enabled = true;
+  runner.render();
+  assert.deepEqual(select.options.map(option => option.value), ['', 'square.py', script]);
+  assert.deepEqual(select.options.slice(1).map(option => option.text), ['Square', 'Out and back']);
+  assert.equal(runner.button.disabled, false);
+  terminals.forEach(terminal => {
+    terminal.execute = (script, args) => dispatched.push([terminal.id, script, args]);
+  });
+  runner.run = (label, targets, action) => Promise.allSettled(targets.map(action));
+  await runner.execute();
+  assert.deepEqual(starts, [['drone1', 'drone2']]);
+  assert.deepEqual(dispatched.map(([id, name]) => [id, name]), [['drone1', script], ['drone2', script]]);
+  assert.match(dispatched[0][2], /^--fly --run-id [a-z0-9-]+$/);
+  assert.equal(dispatched[0][2], dispatched[1][2]);
 });
 
 test('a stalled restart response releases the runner without retrying the command', async () => {
@@ -1319,7 +1261,7 @@ test('vertical speed follows timestamped height with smoothing and ignores repea
   const noise = [-0.001, 0.002, -0.002, 0.001, -0.001, 0.002, -0.001];
   noise.forEach((offset, i) => app.receive(a, '/pidrone/range', rangeAt(100 + i * 0.05, 0.2 + i * 0.05 * 0.2 + offset)));
   assert.ok(Math.abs(parseFloat(a.field('verticalSpeed').textContent) - 0.2) < 0.02);
-  assert.match(a.field('verticalSpeed').textContent, /m\/s ↑$/);
+  assert.match(a.field('verticalSpeed').textContent, /^\d+\.\d{2} m\/s ↑$/);
   const value = a.field('verticalSpeed').textContent;
   app.receive(a, '/pidrone/range', rangeAt(100.3, 1.1));
   app.receive(a, '/pidrone/range', rangeAt(100.1, 1.1));
@@ -1352,7 +1294,7 @@ test('vertical speed clears on stale, invalid, or interrupted range data and rec
   app.connect('drone1');
   send(a, 104, 0.2);
   assert.equal(a.field('verticalSpeed').textContent, '—');
-  send(a, 104.2, 0.2);
+  send(a, 104.2, 0.1999);
   assert.equal(a.field('verticalSpeed').textContent, '0.00 m/s');
   app.receive(a, '/pidrone/range', rangeAt(0, 0.3));
   assert.equal(a.field('verticalSpeed').textContent, '—');
@@ -1419,6 +1361,23 @@ test('the routine route stays on the active drone map and clears on disarm or ex
   drone.disconnect();
   assert.equal(route.data.length, 0);
   assert.equal(legend.hidden, true);
+});
+
+test('parallel out-and-back routes show the dip at the end of each lane', () => {
+  const app = dashboard();
+  for (const [id, x] of [['drone1', 1], ['drone2', 2]]) {
+    const drone = app.connect(id);
+    app.receive(drone, '/pidrone/mode', { mode: 'FLYING' });
+    const waypoints = [[2, .06], [2, .75], [3, .75], [3, .3], [3, .75], [2, .75], [2, .06]];
+    app.receive(drone, '/pidrone/routine/path', {
+      header: { stamp: { secs: 100, nsecs: 0 }, frame_id: 'map' },
+      poses: waypoints.map(([y, z]) => ({ pose: { position: { x, y, z } } }))
+    });
+    const dataset = app.fleetMap.chart.data.datasets.find(series => series.routineDrone === id);
+    assert.deepEqual(Array.from(dataset.data, point => [point.x, point.y]), waypoints.map(([y]) => [x, y]));
+    const dip = app.fleetMap.routinePaths[id].dip;
+    assert.deepEqual([dip.x, dip.y, dip.z], [x, 3, .3]);
+  }
 });
 
 const tags = (tag_ids, zones, camera_online = true) => ({ tag_ids, zones, camera_online });
@@ -1744,17 +1703,17 @@ test('room setup works without drones and reuses saved corners without a scan', 
   assert.equal(app.elements.get('target-send').disabled, true);
 });
 
-test('manual anchor edits preview live without changing saved positions or being overwritten by polling', async () => {
+test('manual preview loads saved XY by corner and keeps edits during polling', async () => {
   const app = dashboard({ discover: false });
   const boards = ['980C', '9781', 'CA83', '4D12'].map((id, i) =>
     ({ id, ble: 'uuid-' + i, active: true, initiator: i === 3, pan: null }));
-  const positions = boards.map((board, i) => ({ ...board, x: [0, 2, 4, 2][i], y: [0, 0, 6, 6][i], z: 1.625 }));
+  const positions = boards.map((board, i) => ({ ...board, x: [0, 3, 4, 2][i], y: [0, 6, 6, 0][i], z: 1.625 }));
   const state = { stage: 'idle', message: 'Ready', boards, busy: false,
     layout: { revision: 'saved', frame: 'map', verified: false, positions } };
   app.anchorCalibration.update(state);
   await app.anchorCalibration.request('edit');
   assert.deepEqual(app.calibrationRequests.at(-1), { action: 'edit', anchors: boards.map(b => ({ ble: b.ble })) });
-  const preview = { ...state, stage: 'preview', token: 'edit-token', preview: { positions } };
+  const preview = { ...state, stage: 'preview', token: 'edit-token', preview: { positions, manual: true } };
   app.anchorCalibration.update(preview);
   const planeHeight = app.elements.get('calibration-plane-height');
   const save = app.elements.get('calibration-apply');
@@ -1772,13 +1731,18 @@ test('manual anchor edits preview live without changing saved positions or being
   const points = () => svg.children.filter(node => node.tagName === 'circle');
   const point = id => points().find(node => node['data-anchor'] === id);
   assert.equal(points().length, 4);
-  const savedTopLeft = app.fleetMap.calibratedRoom.anchors.find(p => p.name === '4D12').x;
+  const savedAnchorX = app.fleetMap.calibratedRoom.anchors.find(p => p.name === '4D12').x;
   const previousX = point('4D12').cx;
   const topLeft = app.elements.get('calibration-x-3');
+  assert.equal(topLeft.value, '3.000');
+  assert.equal(app.elements.get('calibration-y-3').value, '6.000');
+  assert.equal(app.elements.get('calibration-x-1').value, '2.000');
+  assert.equal(app.elements.get('calibration-y-1').value, '0.000');
+  assert.ok(point('4D12').cy < point('9781').cy, 'top-left marker is above the bottom-right marker');
   topLeft.value = '0';
   topLeft.listeners.input();
   assert.ok(point('4D12').cx < previousX, 'preview moves left with the edited X coordinate');
-  assert.equal(app.fleetMap.calibratedRoom.anchors.find(p => p.name === '4D12').x, savedTopLeft);
+  assert.equal(app.fleetMap.calibratedRoom.anchors.find(p => p.name === '4D12').x, savedAnchorX);
   assert.equal(positions[3].x, 2, 'editing the preview does not mutate saved or server positions');
   app.anchorCalibration.update(preview);
   assert.equal(topLeft.value, '0');
@@ -1803,36 +1767,44 @@ test('manual anchor edits preview live without changing saved positions or being
   assert.equal(points().length, 4);
   await app.anchorCalibration.request('apply');
   assert.deepEqual(app.calibrationRequests.at(-1), { action: 'apply', token: 'edit-token', plane_height: 1.8,
+    anchors: boards.map(b => ({ ble: b.ble })),
     positions: boards.map((p, i) => ({ id: p.id, x: [0, 2, 2, 0][i], y: [0, 0, 6, 6][i] })) });
   assert.equal(app.calibrationRequests.length, 2);
   app.anchorCalibration.update({ ...state, stage: 'complete', preview: null, token: null,
     layout: { ...state.layout, revision: 'edit-token', verified: true,
-      positions: positions.map((p, i) => ({ ...p, x: [0, 2, 2, 0][i], z: 1.8 })) } });
+      positions: positions.map((p, i) => ({ ...p, x: [0, 2, 2, 0][i], y: [0, 0, 6, 6][i], z: 1.8 })) } });
   assert.equal(points().length, 0);
   assert.equal(app.elements.get('calibration-preview').hidden, true);
   assert.equal(app.fleetMap.calibratedRoom.anchors.find(p => p.name === '4D12').x, 0);
 });
 
-test('adjust opens a blank coordinate editor before the first measurement', async () => {
+test('adjust follows corner selections before the first measurement and after reassignment', async () => {
   const app = dashboard({ discover: false });
   const boards = ['4D12', '980C', '9781', 'CA83'].map((id, i) =>
     ({ id, ble: 'uuid-' + i, active: true, initiator: i === 0 }));
   const state = { stage: 'idle', message: '', boards, busy: false, layout: null };
   app.anchorCalibration.update(state);
   assert.equal(app.elements.get('calibration-edit').disabled, true);
-  boards.forEach((board, i) => {
+  const choose = (board, i) => {
     const select = app.elements.get('calibration-anchor-' + i);
     select.value = board.ble;
     select.listeners.input();
-  });
+  };
+  const selected = [boards[2], boards[0], boards[3], boards[1]];
+  const anchors = () => selected.map(b => ({ ble: b.ble }));
+  const label = i => app.elements.get('calibration-label-' + i).textContent;
+  const save = app.elements.get('calibration-apply');
+  selected.forEach(choose);
   await app.anchorCalibration.request('edit');
-  assert.deepEqual(app.calibrationRequests, [{ action: 'edit', anchors: boards.map(b => ({ ble: b.ble })) }]);
-  app.anchorCalibration.update({ ...state, stage: 'preview', token: 'manual',
-    preview: { positions: boards.map(b => ({ ...b, x: null, y: null, z: 0 })) } });
+  assert.deepEqual(app.calibrationRequests, [{ action: 'edit', anchors: anchors() }]);
+  const preview = { ...state, stage: 'preview', token: 'manual',
+    preview: { positions: selected.map(b => ({ ...b, x: null, y: null, z: 0 })), manual: true } };
+  app.anchorCalibration.update(preview);
   assert.equal(app.elements.get('calibration-preview').hidden, false);
-  assert.equal(app.elements.get('calibration-apply').disabled, true);
-  const positions = boards.map((board, i) => ({ id: board.id, x: [0, 4, 4, 0][i], y: [0, 0, 3, 3][i] }));
-  positions.forEach((position, i) => {
+  assert.equal(save.disabled, true);
+  assert.equal(label(0), 'Tag 4 (9781)');
+  const coordinates = selected.map((_, i) => ({ x: [0, 4, 4, 0][i], y: [0, 0, 3, 3][i] }));
+  coordinates.forEach((position, i) => {
     for (const axis of ['x', 'y']) {
       const field = app.elements.get('calibration-' + axis + '-' + i);
       assert.equal(field.value, '');
@@ -1840,8 +1812,22 @@ test('adjust opens a blank coordinate editor before the first measurement', asyn
       field.listeners.input();
     }
   });
+  assert.equal(save.disabled, false);
+  [selected[0], selected[1]] = [selected[1], selected[0]];
+  choose(selected[0], 0);
+  assert.equal(save.disabled, true, 'an anchor cannot occupy two corners');
+  choose(selected[1], 1);
+  app.anchorCalibration.update(preview);
+  assert.equal(save.disabled, false);
+  assert.equal(label(0), 'Tag 6 (4D12)');
+  assert.equal(label(1), 'Tag 4 (9781)');
+  const markers = app.elements.get('calibration-position-map').children.filter(node => node.tagName === 'circle');
+  assert.deepEqual(markers.map(node => node['data-anchor']), selected.map(b => b.id));
   await app.anchorCalibration.request('apply');
-  assert.deepEqual(app.calibrationRequests.at(-1), { action: 'apply', token: 'manual', plane_height: 0, positions });
+  const positions = selected.map((board, i) => ({ id: board.id, ...coordinates[i] }));
+  assert.deepEqual(app.calibrationRequests.slice(1), [
+    { action: 'apply', token: 'manual', anchors: anchors(), plane_height: 0, positions }
+  ]);
 });
 
 test('late status and request timeouts cannot unlock calibration or trigger duplicate requests', async () => {
@@ -2017,14 +2003,14 @@ test('routine execution synchronizes start for one or two drones', async () => {
   for (const ids of [[], ['drone1'], ['drone2'], ['drone1', 'drone2']]) {
     released = null;
     const runner = Object.create(Runner.prototype);
-    Object.assign(runner, { select: { value: 'prototype-1-forward.py' },
+    Object.assign(runner, { select: { value: 'prototype_1.py' },
       args: { value: '--fly --distance .3' },
       terminals: ['drone1', 'drone2'].map(id => ({ id, enabled: ids.includes(id), ready: true,
         execute(script, args) { sends.push({ id, script, args }); } })),
       async run(label, targets, action) { return Promise.allSettled(targets.map(action)); } });
     await runner.execute();
     assert.deepEqual(released ? Array.from(released) : [], ids);
-    assert.deepEqual(sends, ids.map(id => ({ id, script: 'prototype-1-forward.py', args: '--fly --distance .3' })));
+    assert.deepEqual(sends, ids.map(id => ({ id, script: 'prototype_1.py', args: '--fly --distance .3' })));
     sends = [];
     released = null;
     if (ids.length) runner.terminals.find(terminal => terminal.id === ids[0]).ready = false;

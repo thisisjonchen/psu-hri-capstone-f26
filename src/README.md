@@ -24,15 +24,9 @@ Assuming that the base environment is already set up on the DD24 by following th
 Add flight routines to `routines/` to make them available in the dashboard.
 Tune XY hold, routine movement, and routine settling in `params/position.yaml`.
 Find altitude and velocity tuning, shared flight limits, and RC presets in `params/flight.yaml`.
-Set paired spacing limits and coordination timeouts in `params/coordination.yaml`.
+Set Out and Back starting lane spacing and coordination timeouts in `params/coordination.yaml`.
 After updating to this layout, run `catkin_make` on each drone and use the
 dashboard from the same revision before restarting the nodes.
-
-**Separation guard** defaults off onboard and in the dashboard, bypassing spacing
-corrections and peer checks for both drones. Confirm
-**Disabled on drone** in each status panel before flight. Local estimate checks and
-disarm/watchdog behavior remain active. Re-enable it under **Controls** while the
-connected drones are disarmed. The dashboard resets the switch off when reopened.
 
 For the complete firmware, driver and code rollout, see the
 [drone update guide](../tools/migration/DRONE_UPDATE.md).
@@ -44,7 +38,7 @@ firmware and ROS package together; the older `usb2ms001` build does not supply
 integrated IMU telemetry.
 
 To install the firmware and save the 250 Hz serial setting together,
-run from the laptop with the drone disarmed and props removed:
+run from the laptop with the drone disarmed:
 
 ```sh
 python3 tools/pals.py migrate --drone drone1
@@ -103,7 +97,7 @@ cmake --build .venv/ekf-native
 Add `.venv/ekf-native` to `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS)
 before running Python.
 
-Record from the laptop with props removed:
+Record from the laptop with the drone disarmed:
 
 ```sh
 python3 tools/diagnostics/capture.py ekf --drone drone2 --seconds 40
@@ -159,8 +153,8 @@ changes. Save or stash local changes in their terminals, or use **Clear local ch
 to discard uncommitted changes and untracked files on both drones after confirmation.
 Clearing keeps commits and ignored files. Switching fetches origin,
 updates each tracking branch without discarding commits, and leaves nodes running.
-Rebuild if native code changed, then use **Restart** with props removed, stationary
-on the floor facing +Y. **Refresh** shows each drone's current branch and revision.
+Rebuild if native code changed, then use **Restart** with each drone disarmed and
+stationary on the floor facing +Y. **Refresh** shows each drone's current branch and revision.
    
    
 ## Cloning the Repo

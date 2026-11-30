@@ -11,7 +11,6 @@ import uuid
 
 from calibration.anchor_calibration import solve_layout, adjust_layout
 from calibration.pans_ble import PansBLE
-from time import monotonic
 
 
 class CalibrationJournal:
@@ -64,7 +63,6 @@ class AnchorCalibration:
         self.busy = False
         self.dirty = bool(saved.get('incomplete_save', False))
         self.preview = None
-        self.preview_at = None
         layout = saved.get('layout') if not self.dirty else None
         if layout:
             layout['verified'] = False
@@ -77,22 +75,15 @@ class AnchorCalibration:
         self.ble = PansBLE(progress=self.ble_progress)
         self.stopping = threading.Event()
         self.worker = None
-        self.timer = threading.Thread(target=self.maintain, daemon=True)
-        self.timer.start()
 
     def persist(self):
         self.journal.save({'incomplete_save': self.dirty,
                            'boards': self.boards, 'layout': self.state['layout'],
                            'recovery_boards': self.boards if self.dirty else []})
 
-    def maintain(self):
-        while not self.stopping.wait(0.25):
-            self.tick()
-
     def close(self):
         self.stopping.set()
         self.cancel.set()
-        self.timer.join()
         if self.worker is not None:
             self.worker.join()
         self.ble.close()
@@ -129,7 +120,6 @@ class AnchorCalibration:
 
     def clear_preview(self):
         self.preview = None
-        self.preview_at = None
         self.state.update(preview=None, token=None)
 
     def mark_write(self):
@@ -179,7 +169,6 @@ class AnchorCalibration:
             elif action == 'measure':
                 boards = self.selected_boards(request.get('anchors', []))
                 self.preview = None
-                self.preview_at = None
                 self.update('measuring', 'Measuring…', preview=None, token=None)
                 rows = ble.call('measure', self.check_cancelled, boards)
                 logging.info('Anchor calibration ranges [meters, quality], corner order '
@@ -188,31 +177,31 @@ class AnchorCalibration:
                 preview = solve_layout(boards, rows, plane_height=plane_height)
                 self.check_cancelled()
                 self.preview = preview
-                self.preview_at = monotonic()
                 self.update('preview', '', preview=preview, token=str(uuid.uuid4()))
             elif action == 'edit':
                 if self.dirty:
                     raise ValueError('Previous save incomplete. Measure and save again.')
                 boards = self.selected_boards(request.get('anchors', []))
-                saved = {(p['ble'], p['id']): p for p in layout['positions']} if layout else {}
-                positions = []
-                for board in boards:
-                    position = saved.get((board['ble'], board['id']), {})
-                    positions.append(dict(board, x=position.get('x'), y=position.get('y'), z=plane_height))
-                self.preview = {'positions': positions}
-                self.preview_at = monotonic()
+                saved = layout['positions'] if layout else [{}] * len(boards)
+                positions = [dict(board, x=corner.get('x'), y=corner.get('y'), z=plane_height)
+                             for board, corner in zip(boards, saved)]
+                self.preview = {'positions': positions, 'manual': True}
                 self.update('preview', '', preview=self.preview, token=str(uuid.uuid4()))
             elif action == 'apply':
-                if (self.preview is None or self.preview_at is None or monotonic() - self.preview_at > 120
-                        or request.get('token') != self.state['token']):
-                    raise ValueError('Preview expired or changed. Select Measure or Adjust again.')
+                if self.preview is None or request.get('token') != self.state['token']:
+                    raise ValueError('Preview is missing or has changed. Select Measure or Adjust again.')
                 positions = self.preview['positions']
                 height = request.get('plane_height', positions[0]['z'])
                 if type(height) not in (int, float) or not -1000 <= height <= 1000:
                     raise ValueError('Enter an anchor plane height between -1000 and 1000 m')
-                if 'positions' in request or any(p['x'] is None or p['y'] is None for p in positions):
-                    positions = adjust_layout(positions, request.get('positions'))
+                if 'anchors' in request:
+                    if not self.preview.get('manual'):
+                        raise ValueError('Anchor selection changed; open a new preview')
+                    positions = self.selected_boards(request['anchors'])
                 positions = [dict(position, z=height) for position in positions]
+                if ('anchors' in request or 'positions' in request
+                        or any(p['x'] is None or p['y'] is None for p in positions)):
+                    positions = adjust_layout(positions, request.get('positions'))
                 self.update('saving', 'Saving…')
                 ble.call('save', self.check_cancelled, positions, self.mark_write)
                 self.check_cancelled()
@@ -221,13 +210,11 @@ class AnchorCalibration:
                 layout = {'revision': self.state['token'], 'frame': 'map', 'verified': True,
                           'positions': copy.deepcopy(positions)}
                 self.preview = None
-                self.preview_at = None
                 self.update('complete', 'Layout saved.',
                             token=None, preview=None, layout=layout)
         except Exception as error:
             logging.warning('Anchor calibration: %s', error)
             self.preview = None
-            self.preview_at = None
             # Unknown or partial coordinate writes require a successful retry.
             message = ('Cancelled. Layout unverified.'
                        if self.cancel.is_set() and self.dirty else str(error))
@@ -239,11 +226,6 @@ class AnchorCalibration:
                     self.persist()
                 except OSError as error:
                     self.update('error', 'Cannot save calibration recovery state: %s' % error)
-
-    def tick(self):
-        with self.lock:
-            if self.preview_at is not None and monotonic() - self.preview_at > 120 and not self.busy:
-                self.request({'action': 'cancel'})
 
     def status(self):
         with self.lock:

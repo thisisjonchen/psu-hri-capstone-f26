@@ -334,11 +334,11 @@ class Drone(object):
         self.unlock_xy()
 
     def takeoff(self, hold_xy=False, continue_after=None, height=None, continue_above=None,
-                before_arm=None):
+                before_arm=None, check=None):
         """Take off; optionally continue after a timed climb, or once the measured
         height reaches continue_above, instead of settling. The climb toward
         height carries on either way. Run before_arm after the start signal
-        while still disarmed."""
+        while still disarmed. Run check before mode changes and during climb."""
         height = self.takeoff_height if height is None else height
         if math.isnan(height) or math.isinf(height) or height <= 0:
             raise ValueError('Takeoff height must be finite and positive')
@@ -356,6 +356,8 @@ class Drone(object):
             before_arm()
             if self.mode != 'DISARMED':
                 raise RuntimeError('Flight mode changed during preflight')
+        if check is not None:
+            check()
         self._check_sensors()
         self._check_battery()
         if abs(self.height - self.ground_height) > 0.02:
@@ -369,6 +371,8 @@ class Drone(object):
         self._set_mode('ARMED')
         self.target_height = height
         rospy.sleep(1.0)
+        if check is not None:
+            check()
         self._check_sensors()
         self._check_battery()
         self.twist_pub.publish(self._xy_hold_command())
@@ -379,6 +383,8 @@ class Drone(object):
         deadline = started + timeout
         settled_since = None
         while time.time() < deadline:
+            if check is not None:
+                check()
             self._check_flight('takeoff')
             if hold_xy:
                 self.twist_pub.publish(self._xy_hold_command())

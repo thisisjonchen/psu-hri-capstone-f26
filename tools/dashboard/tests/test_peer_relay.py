@@ -1,0 +1,142 @@
+"""Hardware-free checks of peer localization for paired preflight."""
+import asyncio
+import copy
+import math
+from pathlib import Path
+import runpy
+import unittest
+from unittest import mock
+
+
+class PeerRelayTest(unittest.TestCase):
+    def setUp(self):
+        path = Path(__file__).resolve().parents[1] / 'peer_relay.py'
+        self.module = runpy.run_path(str(path))
+
+    def snapshot(self):
+        header = {'stamp': {'secs': 100, 'nsecs': 0}, 'frame_id': 'map'}
+        covariance = [0.] * 36
+        covariance[0] = covariance[7] = .0004
+        messages = {
+            'pose': {'header': header, 'pose': {'covariance': covariance, 'pose': {
+                'position': dict(x=1, y=2, z=.5),
+                'orientation': dict(x=0, y=0, z=math.sqrt(.5), w=math.sqrt(.5))}}},
+            'odom': {'header': {'stamp': {'secs': 99, 'nsecs': 950000000}, 'frame_id': 'odom'},
+                     'child_frame_id': 'pidrone_body', 'twist': {'twist': {'linear': dict(x=.1, y=0)}}},
+            'anchors': {'header': header, 'anchor_ids': ['1', '2', '3', '4'],
+                        'positions': [dict(x=x, y=y, z=2) for x, y in ((0, 0), (3, 0), (3, 6), (0, 6))]},
+            'ready': {'data': True}, 'mode': {'mode': 'DISARMED'}, 'generation': {'data': 0}}
+        return {key: (message, 10) for key, message in messages.items()}
+
+    def test_peer_state_preserves_oldest_measurement_and_converts_velocity(self):
+        snapshots = [self.snapshot(), self.snapshot()]
+        messages = self.module['peer_messages'](snapshots, 100.1, 10.1)
+        for index, message in enumerate(messages):
+            self.assertEqual(self.module['stamp'](message['header']), 99.95)
+            self.assertEqual(message['header']['frame_id'], 'map')
+            self.assertAlmostEqual(message['velocity']['x'], 0)
+            self.assertAlmostEqual(message['velocity']['y'], .1)
+            self.assertEqual(message['recipient_id'], 'drone%d' % (index+1))
+            self.assertEqual(message['drone_id'], 'drone%d' % (2-index))
+        # Receiving an old measurement again must not make it fresh.
+        snapshots = [{k: (v[0], 11) for k, v in s.items()} for s in snapshots]
+        with self.assertRaisesRegex(ValueError, 'timestamp'):
+            self.module['peer_messages'](snapshots, 101, 11)
+
+    def test_preview_subscriptions_clear_cached_data_on_takeoff(self):
+        client = self.module['Client'](None)
+        client.send = mock.AsyncMock()
+
+        async def change_mode():
+            await client.set_preview(True)
+            client.latest = self.snapshot()
+            await client.set_preview(False)
+            self.assertEqual(set(client.latest), {'mode'})
+            await client.set_preview(True)
+            self.assertEqual(set(client.latest), {'mode'})
+
+        asyncio.run(change_mode())
+        packets = [call.args[0] for call in client.send.await_args_list]
+        keys = set(self.module['PREVIEW_KEYS'])
+        self.assertEqual({p['id'] for p in packets if p['op'] == 'subscribe'}, keys)
+        self.assertEqual({p['id'] for p in packets if p['op'] == 'unsubscribe'}, keys)
+        self.assertEqual(len(packets), 3 * len(keys))
+
+    def test_pair_requires_matching_maps_and_both_fresh_inputs(self):
+        first, second = self.snapshot(), self.snapshot()
+        first['generation'] = (first['generation'][0], 1)
+        self.module['peer_messages']([first, second], 100.1, 10.1)
+        missing = dict(first)
+        del missing['generation']
+        with self.assertRaisesRegex(ValueError, 'generation'):
+            self.module['peer_messages']([missing, second], 100.1, 10.1)
+        second['anchors'][0]['positions'][0]['x'] += .1
+        with self.assertRaisesRegex(ValueError, 'anchor map'):
+            self.module['peer_messages']([first, second], 100.1, 10.1)
+        second = self.snapshot()
+        del second['pose']
+        with self.assertRaisesRegex(ValueError, 'missing/stale'):
+            self.module['peer_messages']([first, second], 100.1, 10.1)
+        with self.assertRaisesRegex(ValueError, 'missing/stale'):
+            self.module['peer_messages']([first, self.snapshot()], 100.1, 10.76)
+
+    def test_partial_reports_preserve_peer_telemetry_but_do_not_extend_layout_expiry(self):
+        client = self.module['Client'](None)
+        client.latest = self.snapshot()
+        expected = self.module['peer_messages']([client.snapshot(), self.snapshot()], 100.1, 10.1)
+        for count, elapsed, secs, nsecs in ((3, .1, 100, 0), (3, .1, 99, 990000000),
+                                           (3, .1, 100, 100000000), (2, .2, 100, 200000000),
+                                           (0, .3, 100, 300000000)):
+            partial = copy.deepcopy(self.snapshot()['anchors'][0])
+            partial['anchor_ids'] = partial['anchor_ids'][:count]
+            partial['positions'] = partial['positions'][:count]
+            partial['header']['stamp'] = dict(secs=secs, nsecs=nsecs)
+            with mock.patch.object(self.module['time'], 'time', return_value=100 + elapsed), \
+                    mock.patch.object(self.module['time'], 'monotonic', return_value=10 + elapsed):
+                client.update('anchors', partial)
+            self.assertEqual(self.module['peer_messages'](
+                [client.snapshot(), self.snapshot()], 100 + elapsed, 10 + elapsed), expected)
+
+        # Other telemetry keeps arriving; neither clock may be refreshed by partial anchors.
+        snapshot = copy.deepcopy(client.snapshot())
+        for key, (message, _) in list(snapshot.items()):
+            if key != 'anchors':
+                message = copy.deepcopy(message)
+                if 'header' in message:
+                    message['header']['stamp'] = dict(secs=100, nsecs=300000000)
+                snapshot[key] = (message, 10.3)
+        with self.assertRaisesRegex(ValueError, 'missing/stale anchors'):
+            self.module['read_state']('drone1', snapshot, 100.49, 10.51, .5)
+        with self.assertRaisesRegex(ValueError, 'timestamp'):
+            self.module['read_state']('drone1', snapshot, 100.51, 10.49, .5)
+
+    def test_conflicting_partial_reports_require_a_new_complete_layout(self):
+        partial = copy.deepcopy(self.snapshot()['anchors'][0])
+        partial['anchor_ids'].pop()
+        partial['positions'].pop()
+        partial['header']['stamp']['nsecs'] = 100000000
+        changes = [
+            ('coordinates', lambda report: report['positions'][0].update(x=.1)),
+            ('unknown ID', lambda report: report['anchor_ids'].__setitem__(0, '5')),
+            ('duplicate ID', lambda report: report['anchor_ids'].__setitem__(0, '2')),
+            ('missing position', lambda report: report['positions'].pop()),
+            ('frame', lambda report: report['header'].update(frame_id='other')),
+            ('future timestamp', lambda report: report['header']['stamp'].update(secs=101)),
+        ]
+        for name, change in changes:
+            with self.subTest(name=name):
+                client = self.module['Client'](None)
+                client.latest = self.snapshot()
+                report = copy.deepcopy(partial)
+                change(report)
+                with mock.patch.object(self.module['time'], 'time', return_value=100.2), \
+                        mock.patch.object(self.module['time'], 'monotonic', return_value=10.2):
+                    client.update('anchors', report)
+                    with self.assertRaises(ValueError):
+                        self.module['peer_messages']([client.snapshot(), self.snapshot()], 100.2, 10.2)
+                    # A subsequent matching subset must not resurrect the invalidated layout.
+                    client.update('anchors', partial)
+                    with self.assertRaisesRegex(ValueError, 'four distinct'):
+                        self.module['peer_messages']([client.snapshot(), self.snapshot()], 100.2, 10.2)
+                    client.update('anchors', self.snapshot()['anchors'][0])
+                self.module['peer_messages']([client.snapshot(), self.snapshot()], 100.2, 10.2)

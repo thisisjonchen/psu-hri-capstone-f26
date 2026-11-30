@@ -140,13 +140,16 @@ class CoordinatorTest(unittest.TestCase):
         self.assertTrue(self.node.state['layout']['verified'])
         layout = self.node.status()['layout']
         self.assertEqual([p['z'] for p in self.ble.save.call_args.args[0]], [height] * 4)
-        self.node.request(dict(self.measure, action='edit'))
+        reordered = [BOARDS[i] for i in (2, 0, 3, 1)]
+        self.node.request(dict(action='edit', anchors=[dict(ble=b['ble']) for b in reordered]))
         self.node.worker.join()
         self.assertEqual(self.node.state['stage'], 'preview')
-        self.assertEqual(self.node.preview['positions'], layout['positions'])
+        positions = self.node.preview['positions']
+        self.assertEqual(positions, [dict(board, x=p['x'], y=p['y'], z=height)
+                                     for board, p in zip(reordered, layout['positions'])])
         self.assertEqual(self.ble.measure.call_count, 1)
         self.assertEqual(self.ble.save.call_count, 1)
-        edits = [dict(id=p['id'], x=p['x'], y=p['y']) for p in layout['positions']]
+        edits = [dict(id=p['id'], x=p['x'], y=p['y']) for p in positions]
         edits[2]['x'] = 4.2
         self.node.run(dict(action='apply', token=self.node.state['token'], positions=edits))
         self.assertEqual(self.node.state['stage'], 'complete')
@@ -162,21 +165,24 @@ class CoordinatorTest(unittest.TestCase):
         self.assertEqual([p['z'] for p in self.node.status()['preview']['positions']], [height] * 4)
 
     def test_first_layout_can_be_entered_manually_after_scan(self):
-        edit = dict(self.measure, action='edit')
+        selected = [BOARDS[i] for i in (2, 0, 3, 1)]
+        edit = dict(action='edit', anchors=[dict(ble=b['ble']) for b in selected])
         self.node.run(edit)
         preview = self.node.status()['preview']['positions']
-        self.assertEqual(preview, [dict(board, x=None, y=None) for board in BOARDS])
+        self.assertEqual(preview, [dict(board, x=None, y=None) for board in selected])
         self.node.run(dict(action='apply', token=self.node.state['token']))
         self.ble.save.assert_not_called()
 
         self.node.run(edit)
-        edits = [dict(id=board['id'], x=x, y=y) for board, (x, y, _) in zip(BOARDS, POINTS)]
+        selected[0], selected[1] = selected[1], selected[0]
+        edits = [dict(id=board['id'], x=x, y=y) for board, (x, y, _) in zip(selected, POINTS)]
         self.ble.save.side_effect = lambda positions, guard, on_write: on_write()
-        self.node.run(dict(action='apply', token=self.node.state['token'], positions=edits, plane_height=1.8))
+        self.node.run(dict(action='apply', token=self.node.state['token'], positions=edits,
+                           anchors=[dict(ble=b['ble']) for b in selected], plane_height=1.8))
         layout = self.node.status()['layout']
         self.assertTrue(layout['verified'])
         self.assertEqual(layout['positions'], [dict(board, x=e['x'], y=e['y'], z=1.8)
-                                               for board, e in zip(BOARDS, edits)])
+                                               for board, e in zip(selected, edits)])
         self.ble.measure.assert_not_called()
 
     def test_invalid_plane_height_cannot_write(self):
@@ -212,10 +218,13 @@ class CoordinatorTest(unittest.TestCase):
         self.node.run(dict(action='apply', token=self.node.state['token']))
         self.assertFalse(self.node.dirty)
 
-    def test_expired_preview_cannot_write(self):
+    def test_replaced_preview_token_cannot_write(self):
         self.node.run(self.measure)
-        self.node.preview_at -= 121
-        self.node.run(dict(action='apply', token=self.node.state['token']))
+        token = self.node.status()['token']
+        self.node.run(dict(self.measure, action='edit'))
+        self.assertNotEqual(self.node.status()['token'], token)
+        self.node.run(dict(action='apply', token=token))
+        self.assertIn('Preview is missing or has changed', self.node.status()['message'])
         self.ble.save.assert_not_called()
 
 

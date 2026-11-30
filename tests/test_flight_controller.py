@@ -228,7 +228,7 @@ class FlightControllerLoopTest(unittest.TestCase):
 
     def readiness(self, fc, **changes):
         report = NS(header=NS(stamp=fusion_helpers.Stamp(self.env.ros_now)),
-                    mode=fc.curr_mode, paired=True, ready=True, reason='ready')
+                    mode=fc.curr_mode, paired=False, ready=True, reason='ready')
         report.__dict__.update(changes)
         fc.preflight_callback(report)
         return report
@@ -264,10 +264,9 @@ class FlightControllerLoopTest(unittest.TestCase):
 
     def test_arm_and_takeoff_require_readiness_but_disarm_does_not(self):
         fc = self.controller()
-        fc.coordination_selection_callback(NS(data=True))
         fc.desired_mode_callback(NS(mode='ARMED'))
         self.assertEqual(fc.curr_mode, 'DISARMED')
-        self.readiness(fc, ready=False, reason='uncertainty_too_large')
+        self.readiness(fc, ready=False, reason='local_estimate_unavailable')
         fc.desired_mode_callback(NS(mode='ARMED'))
         self.assertEqual(fc.curr_mode, 'DISARMED')
         self.env.ros_now += .01
@@ -292,7 +291,7 @@ class FlightControllerLoopTest(unittest.TestCase):
         fc.desired_mode_callback(NS(mode='ARMED'))
         self.assertEqual(fc.curr_mode, 'FLYING', 'an arm request must not end flight control')
         self.assertEqual(fc.command, flight_command)
-        self.readiness(fc, ready=False, reason='peer_state_stale')
+        self.readiness(fc, ready=False, reason='local_estimate_unavailable')
         self.assertEqual(fc.curr_mode, 'FLYING', 'readiness loss must not disarm in flight')
         fc.desired_mode_callback(NS(mode='DISARMED'))
         fc.fly_commands_callback(NS(roll=1502., pitch=1498., yaw=1500., throttle=1540.))
@@ -301,12 +300,11 @@ class FlightControllerLoopTest(unittest.TestCase):
 
     def test_stale_or_repeated_reports_do_not_restore_readiness(self):
         fc = self.controller()
-        fc.coordination_selection_callback(NS(data=True))
         grant = self.readiness(fc)
         self.assertEqual(fc.preflight_failure(), '')
-        self.readiness(fc, ready=False, reason='peer_state_stale')
+        self.readiness(fc, ready=False, reason='local_estimate_unavailable')
         fc.preflight_callback(grant)
-        self.assertEqual(fc.preflight_failure(), 'peer_state_stale')
+        self.assertEqual(fc.preflight_failure(), 'local_estimate_unavailable')
         self.env.ros_now += .01
         grant = self.readiness(fc)
         self.env.now += .51  # Let the report expire without advancing ROS time.
@@ -316,29 +314,6 @@ class FlightControllerLoopTest(unittest.TestCase):
         self.readiness(fc)
         self.env.ros_now += .51  # The source timestamp must also be fresh.
         self.assertEqual(fc.preflight_failure(), 'preflight_unavailable')
-
-    def test_solo_readiness_matches_selection_and_locks_when_armed(self):
-        fc = self.controller()
-        self.readiness(fc, paired=False)
-        self.assertEqual(fc.preflight_failure(), 'flight_setup_unavailable')
-        fc.coordination_selection_callback(NS(data=True))
-        self.env.ros_now += .01
-        self.readiness(fc, paired=False)
-        self.assertEqual(fc.preflight_failure(), 'flight_setup_changed')
-        fc.coordination_selection_callback(NS(data=False))
-        self.env.ros_now += .01
-        self.readiness(fc, paired=False)
-        self.env.now += 2.1
-        self.env.ros_now += .01
-        self.readiness(fc, paired=False)
-        self.assertEqual(fc.preflight_failure(), 'flight_setup_unavailable')
-        fc.coordination_selection_callback(NS(data=False))
-        fc.desired_mode_callback(NS(mode='ARMED'))
-        self.assertEqual(fc.curr_mode, 'ARMED')
-        fc.coordination_selection_callback(NS(data=True))
-        self.readiness(fc, paired=False)
-        fc.desired_mode_callback(NS(mode='FLYING'))
-        self.assertEqual(fc.curr_mode, 'FLYING')
 
     def test_commands_precede_batched_imu_and_battery_stays_fresh_at_reduced_rate(self):
         polling = self.main.__globals__['select']

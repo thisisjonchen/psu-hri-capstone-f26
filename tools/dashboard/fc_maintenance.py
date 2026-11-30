@@ -527,7 +527,7 @@ def flash(drone):
 
     manifest, _ = bundle(ASSETS)
     print('%s: install %s and save serial_update_rate_hz = 250.' % (drone, manifest['firmware_revision']))
-    print('Keep the FC connected to its Pi. Remove the props and keep the drone disarmed.')
+    print('Keep the FC connected to its Pi and the drone disarmed.')
     print('The command backs up this drone, stops its FC node, and restarts that node only after verification.')
     if input('Type %s to continue: ' % drone).strip() != drone:
         print('Cancelled.')

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shlex
+import socket
 import threading
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,7 @@ START = 'bash ' + PACKAGE + '/boot/pals-start.sh'
 LIST_ROUTINES = 'ls -1 ' + ROUTINES
 CHECK_ROUTINE = 'docker exec %s pgrep -f "(^|[ /])[r]outines/[A-Za-z0-9_-]+[.]py([[:space:]]|$)"' % CONTAINER
 SCRIPT = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_-]*\.py$')
+PAIRED_SCRIPTS = frozenset(('out_and_back.py', 'paired_out_and_back.py'))
 # Arguments are typed into a screen window, so exclude quotes and screen/shell escapes.
 ARGS = re.compile(r'^[A-Za-z0-9 _.,:=+/@%-]*$')
 
@@ -126,6 +128,25 @@ def create_ssh_key(key):
     key.with_suffix('.pub').write_bytes(public + (' pals-' + getpass.getuser() + '\n').encode('utf-8'))
 
 
+def _connect_ssh(client, hostname, timeout, **auth):
+    # Some hotspots advertise IPv6 addresses that stall after TCP connects.
+    # Let Paramiko select an address if there is no reachable IPv4 endpoint.
+    try:
+        sock = socket.create_connection((socket.gethostbyname(hostname), 22), timeout=timeout)
+    except OSError:
+        sock = None
+    try:
+        # Keep the hostname for host-key verification regardless of socket address.
+        client.connect(hostname, username=USER, sock=sock, timeout=timeout,
+                       banner_timeout=timeout, auth_timeout=timeout,
+                       allow_agent=False, look_for_keys=False, **auth)
+        client.get_transport().set_keepalive(15)
+    except BaseException:
+        if sock is not None:
+            sock.close()
+        raise
+
+
 def connect(drone, timeout=5):
     """Open a key-authenticated connection; unknown host keys are rejected."""
     if not KEY.exists():
@@ -134,10 +155,7 @@ def connect(drone, timeout=5):
     client.load_system_host_keys()
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
     try:
-        client.connect(host(drone), username=USER, key_filename=str(KEY), timeout=timeout,
-                       banner_timeout=timeout, auth_timeout=timeout,
-                       allow_agent=False, look_for_keys=False)
-        client.get_transport().set_keepalive(15)
+        _connect_ssh(client, host(drone), timeout, key_filename=str(KEY))
     except (paramiko.SSHException, EOFError) as error:
         client.close()
         raise RuntimeError('%s: %s' % (drone, error))
@@ -174,9 +192,7 @@ def setup_ssh(drone):
                         client.load_host_keys(str(known_hosts))
                     client.set_missing_host_key_policy(TrustFirstUse())
                     try:
-                        client.connect(hostname, username=USER, allow_agent=False, look_for_keys=False,
-                                       timeout=5, banner_timeout=5, auth_timeout=5, **auth)
-                        client.get_transport().set_keepalive(15)
+                        _connect_ssh(client, hostname, 5, **auth)
                     except paramiko.AuthenticationException:
                         if 'key_filename' in auth:
                             client.close()
@@ -259,7 +275,9 @@ def status(drone):
     if not separator or flags not in ('0 0', '0 1', '1 0', '1 1'):
         raise RuntimeError('Invalid routine status from %s' % drone)
     nodes, running = flags.split()
-    return {'scripts': script_names(scripts), 'nodes': nodes == '1', 'running': running == '1'}
+    names = script_names(scripts)
+    return {'scripts': names, 'paired_scripts': [name for name in names if name in PAIRED_SCRIPTS],
+            'nodes': nodes == '1', 'running': running == '1'}
 
 
 def node_action(drone, action, on_progress=None):
@@ -289,7 +307,11 @@ def routine_command(script, args):
         raise ValueError('Invalid script name')
     if not ARGS.match(args):
         raise ValueError('Arguments may only contain letters, digits, spaces and _.,:=+/@%-')
-    return ' '.join(['python', '-u', ROUTINES + '/' + script] + args.split())
+    arguments = args.split()
+    if script in PAIRED_SCRIPTS and '--fly' in arguments:
+        if not any(arg == '--run-id' or arg.startswith('--run-id=') for arg in arguments):
+            raise ValueError('Out and Back is missing its shared run ID. Reload the dashboard and select both drones.')
+    return ' '.join(['python', '-u', ROUTINES + '/' + script] + arguments)
 
 
 def execute(drone, script, args):

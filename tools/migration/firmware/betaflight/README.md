@@ -9,8 +9,8 @@ Drone 2 has flown the `imuavxyz` build described below. Drone 1 is unverified.
 
 ## Apply to a drone
 
-Keep the flight controller connected to its Pi by USB, remove the props, and
-keep the drone disarmed. From this repository on the laptop, run:
+Keep the flight controller connected to its Pi by USB and the drone disarmed.
+From this repository on the laptop, run:
 
 ```sh
 python3 tools/pals.py migrate --drone drone1

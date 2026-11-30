@@ -6,6 +6,15 @@ function anchorLabel(id) {
   return anchorNames[hardwareId] ? anchorNames[hardwareId] + ' (' + hardwareId + ')' : hardwareId;
 }
 
+function coordinatesByCorner(positions) {
+  if (positions.length !== 4 || !positions.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) return positions;
+  // Saved manual layouts may list the coordinates in a different corner order.
+  const byY = [...positions].sort((a, b) => a.y - b.y || a.x - b.x);
+  const bottom = byY.slice(0, 2).sort((a, b) => a.x - b.x);
+  const top = byY.slice(2).sort((a, b) => b.x - a.x);
+  return bottom.concat(top);
+}
+
 class AnchorCalibration {
   constructor() {
     this.state = null;
@@ -113,9 +122,10 @@ class AnchorCalibration {
       const signature = JSON.stringify(this.state.boards);
       if (signature !== this.boardSignature) {
         this.boardSignature = signature;
+        const layout = this.state.preview || this.state.layout;
         for (let i = 0; i < 4; i++) {
           const select = document.getElementById('calibration-anchor-' + i);
-          const saved = this.state.layout && this.state.layout.positions[i];
+          const saved = layout && layout.positions[i];
           const previous = select.value || this.remembered[i] || (saved && saved.ble) || '';
           select.replaceChildren();
           const empty = document.createElement('option');
@@ -146,6 +156,10 @@ class AnchorCalibration {
     return Array.from({ length: 4 }, (_, i) => document.getElementById('calibration-anchor-' + i).value);
   }
 
+  boardForAddress(ble) {
+    return this.state.boards.find(board => board.ble === ble);
+  }
+
   selectionIssue() {
     if (!this.state || this.state.boards.filter(board => board.active).length < 4) {
       return 'Scan for at least four anchors with active UWB.';
@@ -153,17 +167,12 @@ class AnchorCalibration {
     const corners = this.corners();
     if (corners.some(value => !value)) return 'Select an anchor for each corner.';
     if (new Set(corners).size !== 4) return 'Select four different anchors.';
-    const boards = corners.map(ble => this.state.boards.find(board => board.ble === ble));
+    const boards = corners.map(ble => this.boardForAddress(ble));
     if (boards.some(board => !board || !board.active)) return 'An assigned anchor is unavailable; scan again or replace it.';
     if (boards.filter(board => board.initiator).length !== 1) return 'Select exactly one initiator and three other anchors.';
     const pans = new Set(boards.filter(board => board.pan != null).map(board => board.pan));
     if (pans.size > 1) return 'Select anchors on the same UWB network (PAN).';
     return '';
-  }
-
-  matchesPreview() {
-    return !!(this.state && this.state.preview && this.state.preview.positions.length === 4 && this.state.preview.positions.every((p, i) =>
-      document.getElementById('calibration-anchor-' + i).value === p.ble));
   }
 
   planeHeight() {
@@ -172,10 +181,14 @@ class AnchorCalibration {
   }
 
   editedPositions() {
-    if (!this.state || !this.state.preview) return null;
-    const positions = this.state.preview.positions.map((p, i) => {
+    const preview = this.state && this.state.preview;
+    if (!preview || preview.positions.length !== 4) return null;
+    const corners = this.corners();
+    const boards = preview.manual ? corners.map(ble => this.boardForAddress(ble)) : preview.positions;
+    if (boards.some((board, i) => !board || board.ble !== corners[i])) return null;
+    const positions = boards.map((board, i) => {
       const values = ['x', 'y'].map(axis => document.getElementById('calibration-' + axis + '-' + i).value);
-      return { id: p.id, x: values[0].trim() ? Number(values[0]) : NaN,
+      return { id: board.id, x: values[0].trim() ? Number(values[0]) : NaN,
         y: values[1].trim() ? Number(values[1]) : NaN };
     });
     return positions.every(p => [p.x, p.y].every(v => Number.isFinite(v) && Math.abs(v) <= 1000))
@@ -238,11 +251,11 @@ class AnchorCalibration {
       request.anchors = this.corners().map(ble => ({ ble }));
     }
     if (action === 'apply') {
-      if (this.state.stage !== 'preview' || !this.state.token || !this.matchesPreview()) return;
       request.token = this.state.token;
       request.positions = this.editedPositions();
       request.plane_height = this.planeHeight();
       if (!request.positions) return;
+      if (this.state.preview.manual) request.anchors = this.corners().map(ble => ({ ble }));
       this.saveToken = request.token;
     }
     this.pendingAction = action;
@@ -274,11 +287,11 @@ class AnchorCalibration {
     const fresh = this.fresh(), busy = this.busy(), state = this.state;
     if (state && state.preview && state.token !== this.editorToken) {
       this.editorToken = state.token;
-      this.planeHeightInput.value = String(state.preview.positions[0].z);
-      const corners = ['Bottom left', 'Bottom right', 'Top right', 'Top left'];
-      state.preview.positions.forEach((p, i) => {
-        document.getElementById('calibration-label-' + i).textContent = corners[i];
-        document.getElementById('calibration-anchor-' + i).value = p.ble;
+      const { manual, positions } = state.preview;
+      this.planeHeightInput.value = String(positions[0].z);
+      const coordinates = manual ? coordinatesByCorner(positions) : positions;
+      coordinates.forEach((p, i) => {
+        if (!manual) document.getElementById('calibration-anchor-' + i).value = p.ble;
         ['x', 'y'].forEach(axis => {
           document.getElementById('calibration-' + axis + '-' + i).value = p[axis] == null ? '' : p[axis].toFixed(3);
         });
@@ -288,16 +301,22 @@ class AnchorCalibration {
     }
     document.getElementById('calibration-scan').disabled = !fresh || busy || !!state.preview;
     const selectionIssue = this.selectionIssue();
+    const positions = fresh && !selectionIssue ? this.editedPositions() : null;
     document.getElementById('calibration-measure').disabled = !fresh || busy || !!selectionIssue;
     document.getElementById('calibration-edit').disabled = !fresh || busy || !!selectionIssue || state.dirty || !!state.preview;
     this.planeHeightInput.disabled = !fresh || busy;
     const height = this.planeHeight();
     const validHeight = Number.isFinite(height) && Math.abs(height) <= 1000;
     document.getElementById('calibration-apply').disabled = !fresh || busy || state.stage !== 'preview' || !state.token ||
-      !this.matchesPreview() || !this.editedPositions() || !validHeight;
+      !positions || !validHeight;
     document.getElementById('calibration-cancel').disabled = !fresh || !!this.pendingAction || !(busy || state.preview || state.dirty);
     for (let i = 0; i < 4; i++) {
-      document.getElementById('calibration-anchor-' + i).disabled = !fresh || busy;
+      const select = document.getElementById('calibration-anchor-' + i);
+      select.disabled = !fresh || busy;
+      if (state && state.preview) {
+        const board = this.boardForAddress(select.value);
+        document.getElementById('calibration-label-' + i).textContent = board ? anchorLabel(board.id) : '—';
+      }
       ['x', 'y'].forEach(axis => {
         document.getElementById('calibration-' + axis + '-' + i).disabled = !fresh || busy;
       });
@@ -322,6 +341,6 @@ class AnchorCalibration {
     status.hidden = !status.textContent;
     const preview = document.getElementById('calibration-preview');
     preview.hidden = !fresh || !state.preview;
-    this.drawPositionPreview(fresh && this.matchesPreview() ? this.editedPositions() : null);
+    this.drawPositionPreview(positions);
   }
 }

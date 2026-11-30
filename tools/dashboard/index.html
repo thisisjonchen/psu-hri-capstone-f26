@@ -7,16 +7,16 @@
   <link rel="icon" type="image/png" sizes="64x64" href="images/partner-favicon.png">
   <link rel="stylesheet" href="css/bootstrap.css">
   <link rel="stylesheet" href="css/xterm.css">
-  <link rel="stylesheet" href="css/main.css?v=20261129-anchor-plane-height">
+  <link rel="stylesheet" href="css/main.css?v=20261130-camera-toggle">
   <script src="js/quaternion.min.js" defer></script>
   <script src="js/eventemitter2.min.js" defer></script>
   <script src="js/roslib.js" defer></script>
   <script src="js/Chart.bundle.min.js" defer></script>
-  <script src="js/anchor-calibration.js?v=20261129-anchor-plane-height" defer></script>
-  <script src="js/main.js?v=20261129-routine-path" defer></script>
+  <script src="js/anchor-calibration.js?v=20261129-anchor-preview-corners" defer></script>
+  <script src="js/main.js?v=20261130-speed-arrows" defer></script>
   <script src="js/xterm.js" defer></script>
   <script src="js/xterm-addon-fit.js" defer></script>
-  <script src="js/routines.js?v=20261109-terminal-reconnect" defer></script>
+  <script src="js/routines.js?v=20261130-control-status" defer></script>
   <script src="js/branches.js?v=20261108-ssh-actions" defer></script>
 </head>
 <body>
@@ -37,37 +37,48 @@
         <p class="map-note" id="branch-message" role="status" aria-live="polite"></p>
       </div>
     </details>
-    <button class="btn btn-outline-secondary icon-button" id="fullscreen-toggle" type="button" aria-pressed="false" hidden aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="expand-icon" d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path class="collapse-icon" d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5"/></svg></button></div></div>
+    <button class="btn btn-outline-secondary icon-button" id="fullscreen-toggle" type="button" aria-pressed="false" hidden aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="expand-icon" d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path class="collapse-icon" d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5"/></svg></button>
+    <span id="fullscreen-status" role="status"></span></div></div>
     <section class="panel fleet-controls" id="fleetControls" aria-label="Telemetry">
       <div class="panel-header"><h2>Telemetry</h2></div>
-      <div class="flight-controls-layout"><div class="control-cameras">
-        <article class="camera-panel" id="drone1-cameraPanel"><div class="camera-viewport"><div class="camera-content"><div class="panel-header"><h3>Drone 1 camera</h3></div>
+      <div class="flight-controls-layout">
+      <section class="camera-section" aria-labelledby="camera-heading">
+        <div class="panel-header">
+          <h3 id="camera-heading">Camera</h3>
+          <label class="btn btn-outline-secondary icon-button camera-toggle" title="Camera previews">
+            <input id="camera-previews" type="checkbox" role="switch" aria-label="Camera previews" aria-controls="camera-preview-panel" checked>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/><path class="camera-off" d="m3 3 18 18"/></svg>
+          </label>
+        </div>
+        <div class="control-cameras" id="camera-preview-panel">
+        <article class="camera-panel" id="drone1-cameraPanel" aria-labelledby="drone1-camera-heading"><div class="camera-viewport"><div class="camera-content">
           <div class="camera-frame"><img id="drone1-camera" data-field="camera" alt="Drone 1 camera" src="nocamera.svg" width="240" height="320">
             <svg id="drone1-tagOverlay" class="tag-overlay" viewBox="0 0 240 320" preserveAspectRatio="xMidYMid meet" aria-hidden="true" visibility="hidden"><path id="drone1-tagOutline"/></svg>
-            <div class="camera-placeholder" role="img" aria-label="Drone 1 camera unavailable">
+            <div class="camera-placeholder">
               <div class="map-placeholder-icon"><svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">
                 <rect x="5" y="12" width="21" height="17" rx="3"/>
                 <path d="m26 17 9-5v17l-9-5M4 7l32 28"/>
               </svg></div>
-              <span>Camera unavailable</span>
+              <span id="drone1-cameraStatus">Camera unavailable</span>
             </div>
           </div>
-          <p class="detection-status"><strong id="drone1-detection" data-state="offline" role="status" aria-live="polite">No tag data</strong></p>
+          <div class="camera-caption"><h4 id="drone1-camera-heading">Drone 1</h4><p class="detection-status" id="drone1-detection" data-state="offline" role="status" aria-label="Drone 1 tag status">No tag data</p></div>
         </div></div></article>
-        <article class="camera-panel" id="drone2-cameraPanel"><div class="camera-viewport"><div class="camera-content"><div class="panel-header"><h3>Drone 2 camera</h3></div>
+        <article class="camera-panel" id="drone2-cameraPanel" aria-labelledby="drone2-camera-heading"><div class="camera-viewport"><div class="camera-content">
           <div class="camera-frame"><img id="drone2-camera" data-field="camera" alt="Drone 2 camera" src="nocamera.svg" width="240" height="320">
             <svg id="drone2-tagOverlay" class="tag-overlay" viewBox="0 0 240 320" preserveAspectRatio="xMidYMid meet" aria-hidden="true" visibility="hidden"><path id="drone2-tagOutline"/></svg>
-            <div class="camera-placeholder" role="img" aria-label="Drone 2 camera unavailable">
+            <div class="camera-placeholder">
               <div class="map-placeholder-icon"><svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">
                 <rect x="5" y="12" width="21" height="17" rx="3"/>
                 <path d="m26 17 9-5v17l-9-5M4 7l32 28"/>
               </svg></div>
-              <span>Camera unavailable</span>
+              <span id="drone2-cameraStatus">Camera unavailable</span>
             </div>
           </div>
-          <p class="detection-status"><strong id="drone2-detection" data-state="offline" role="status" aria-live="polite">No tag data</strong></p>
+          <div class="camera-caption"><h4 id="drone2-camera-heading">Drone 2</h4><p class="detection-status" id="drone2-detection" data-state="offline" role="status" aria-label="Drone 2 tag status">No tag data</p></div>
         </div></div></article>
-      </div>
+        </div>
+      </section>
       <section class="control-map" aria-label="Shared map">
         <div class="panel-header"><div class="section-title"><h3>Map</h3><details class="section-help"><summary aria-label="Map help">?</summary><div class="help-content" id="target-help"><p>Select a drone, then click or drag a destination. Focus the map and use arrow keys to adjust it; Send target confirms.</p><p>Scan for anchors and assign them to the room corners. Choose Measure to calculate X and Y or Adjust to enter them manually. Enter the shared antenna height, then click Save.</p></div></details></div><div class="map-actions">
           <button class="btn btn-outline-secondary icon-button" id="room-fit" disabled aria-label="Fit room" title="Fit room"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg></button>
@@ -94,7 +105,7 @@
             <button class="btn btn-outline-secondary" id="calibration-cancel" type="button" disabled>Cancel</button>
           </div>
           <div class="calibration-preview" id="calibration-preview" hidden>
-            <p id="calibration-plane-height-help">All antennas must share the same height. Use the floor as Z = 0.</p>
+            <p id="calibration-plane-height-help">All antennas must share the same height.</p>
             <div class="calibration-editor">
             <svg class="calibration-position-map" id="calibration-position-map" viewBox="0 0 360 240" role="img" aria-label="Anchor position preview"></svg>
             <div class="calibration-coordinates">
@@ -137,7 +148,6 @@
         <div class="map-feedback">
           <p class="map-note" id="room-status" role="status" hidden></p>
           <p class="map-note" id="map-stream-status" role="status"></p>
-          <p class="map-note" id="target-command-status" role="status" aria-live="polite"></p>
           <p class="map-note target-status" id="target-status" role="status" aria-live="polite"></p>
         </div>
         </div>
@@ -145,9 +155,8 @@
     </section>
     <section class="panel routine-panel" aria-label="Control">
       <div class="panel-header"><div class="section-title"><h3>Controls</h3><details class="section-help help-above control-help"><summary aria-label="Control help and keyboard shortcuts" title="Help and keyboard shortcuts">?</summary><div class="help-content">
-            <p>Before connecting or restarting, keep drones disarmed and still on the floor facing map +Y. For Restart, remove props and leave drones powered for a few minutes first.</p>
+            <p>Before connecting or restarting, keep drones disarmed and still on the floor facing map +Y. For Restart, leave drones powered for a few minutes first.</p>
             <p>Use the keyboard to move. Release horizontal movement keys to brake. Keyboard movement cancels the map waypoint. Choose a destination and click <strong>Send target</strong> to follow a waypoint.</p>
-            <p><strong>Separation Guard</strong> manages spacing between drones. It defaults off. Change it while all drones are disarmed. Hover over the shield for status.</p>
             <p><strong>Keyboard shortcuts</strong></p>
             <table class="shortcut-table" aria-label="Keyboard shortcuts"><tbody>
               <tr><th scope="row"><kbd>Space</kbd></th><td>Disarm all (outside forms and terminals)</td></tr>
@@ -164,22 +173,19 @@
           <button class="btn btn-primary" data-command="takeoff">Takeoff</button>
           <button class="btn btn-danger" data-command="disarm">Disarm All</button>
         </div>
-        <label class="btn btn-outline-secondary guard-toggle" title="Applies to both drones. Change while disarmed."><span>Separation Guard</span><input id="separation-guard" type="checkbox" role="switch"></label>
         <div class="routine-actions"><button class="btn btn-outline-secondary icon-button with-label" id="nodes-restart" type="button" disabled aria-label="Restart nodes and relocalize" title="Reboot the flight controller, restart all nodes, check gyro readings and relocalize"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span>Restart</span></button><select id="routine-script" aria-label="Routine script"><option value="">Select routine</option></select><div class="routine-args"><input id="routine-args" value="--fly" aria-label="Shared routine arguments" spellcheck="false" autocomplete="off"></div><button class="btn btn-primary" id="routine-execute" type="button" disabled>Run</button></div>
       </div>
-      <p class="command-feedback" id="commandFeedback" role="status" aria-live="polite" hidden></p>
       <div class="routine-terminals">
       <article class="routine-terminal" data-terminal="drone1">
-        <div class="terminal-pane"><div class="terminal-heading"><h4 class="terminal-label" id="drone1-terminal-label">Drone 1</h4><span class="terminal-result" data-field="result" role="status" hidden></span></div><div class="script-terminal" data-field="terminal" aria-labelledby="drone1-terminal-label"></div></div>
+        <div class="terminal-pane"><div class="terminal-heading"><h4 class="terminal-label" id="drone1-terminal-label">Drone 1</h4><span class="terminal-result" id="drone1-controlStatus" role="status" hidden></span></div><div class="script-terminal" data-field="terminal" aria-labelledby="drone1-terminal-label"></div></div>
       </article>
       <article class="routine-terminal" data-terminal="drone2">
-        <div class="terminal-pane"><div class="terminal-heading"><h4 class="terminal-label" id="drone2-terminal-label">Drone 2</h4><span class="terminal-result" data-field="result" role="status" hidden></span></div><div class="script-terminal" data-field="terminal" aria-labelledby="drone2-terminal-label"></div></div>
+        <div class="terminal-pane"><div class="terminal-heading"><h4 class="terminal-label" id="drone2-terminal-label">Drone 2</h4><span class="terminal-result" id="drone2-controlStatus" role="status" hidden></span></div><div class="script-terminal" data-field="terminal" aria-labelledby="drone2-terminal-label"></div></div>
       </article>
       </div>
     </section>
     <div class="fleet-grid" id="fleetGrid" data-count="0"><section class="drone-dashboard" id="drone1" aria-labelledby="drone1-heading">
           <div class="drone-heading"><h2 id="drone1-heading">Drone 1</h2><span class="battery-status" data-field="batteryStatus" title="Battery voltage" hidden><svg viewBox="0 0 24 16" role="img" aria-label="Battery" focusable="false"><rect x="1" y="2" width="19" height="12" rx="2"/><path d="M23 6v4"/><rect data-field="batteryFill" class="battery-fill" x="4" y="5" width="0" height="6" rx="1"/></svg><span class="status-value" data-field="battery">—</span></span>
-            <span class="guard-status" data-field="coordination" data-state="unavailable" role="img" aria-label="Separation guard: Unavailable" title="Separation guard: Unavailable" tabindex="0" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="guard-outline" d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6Z"/><path class="guard-active" d="m8 12 3 3 5-6"/><path class="guard-disabled" d="m4 3 16 18"/><path class="guard-warning" d="M12 8v5m0 3h.01"/></svg></span>
             <button class="connection-status" id="drone1-connectionStatus" data-state="disconnected" data-connection-toggle="drone1" disabled aria-label="Drone 1 offline"><span class="state-icon" data-state-icon aria-hidden="true"></span><span data-connection-label aria-live="polite">Offline</span><span class="connection-action" data-connection-action aria-hidden="true">Disconnect</span></button></div>
           <button class="connection-entry" id="drone1-connectionToggle" data-connection-toggle="drone1" aria-label="Connect Drone 1">Connect</button>
           <div class="status-grid" data-field="telemetry" aria-label="Drone 1 status" hidden>
@@ -194,7 +200,6 @@
           </div>
         </section><section class="drone-dashboard" id="drone2" aria-labelledby="drone2-heading">
           <div class="drone-heading"><h2 id="drone2-heading">Drone 2</h2><span class="battery-status" data-field="batteryStatus" title="Battery voltage" hidden><svg viewBox="0 0 24 16" role="img" aria-label="Battery" focusable="false"><rect x="1" y="2" width="19" height="12" rx="2"/><path d="M23 6v4"/><rect data-field="batteryFill" class="battery-fill" x="4" y="5" width="0" height="6" rx="1"/></svg><span class="status-value" data-field="battery">—</span></span>
-            <span class="guard-status" data-field="coordination" data-state="unavailable" role="img" aria-label="Separation guard: Unavailable" title="Separation guard: Unavailable" tabindex="0" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="guard-outline" d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6Z"/><path class="guard-active" d="m8 12 3 3 5-6"/><path class="guard-disabled" d="m4 3 16 18"/><path class="guard-warning" d="M12 8v5m0 3h.01"/></svg></span>
             <button class="connection-status" id="drone2-connectionStatus" data-state="disconnected" data-connection-toggle="drone2" disabled aria-label="Drone 2 offline"><span class="state-icon" data-state-icon aria-hidden="true"></span><span data-connection-label aria-live="polite">Offline</span><span class="connection-action" data-connection-action aria-hidden="true">Disconnect</span></button></div>
           <button class="connection-entry" id="drone2-connectionToggle" data-connection-toggle="drone2" aria-label="Connect Drone 2">Connect</button>
           <div class="status-grid" data-field="telemetry" aria-label="Drone 2 status" hidden>

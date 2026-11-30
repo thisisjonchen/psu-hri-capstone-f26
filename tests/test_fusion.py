@@ -552,6 +552,17 @@ class FusionNodeTest(unittest.TestCase):
         controller.room_anchors_callback(self.report_anchors())
         return controller
 
+    def test_preflight_uses_fresh_local_state_without_room_readiness(self):
+        controller = self.controller()
+        controller.current_mode_callback(NS(mode='DISARMED'))
+        controller.room_ready_callback(NS(data=False))
+        report = controller.flight_readiness()
+        self.assertTrue(report.ready)
+        self.assertFalse(report.paired)
+        self.assertEqual(report.header.stamp.to_sec(), self.ros_now)
+        self.ros_now += .51
+        self.assertEqual(controller.flight_readiness().reason, 'local_estimate_unavailable')
+
     def test_room_navigation_pauses_on_sensor_loss_and_cancels_on_manual_input(self):
         controller = self.controller()
         target = NS(header=NS(frame_id='map', stamp=Stamp(self.ros_now)),

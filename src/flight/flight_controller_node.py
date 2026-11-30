@@ -18,8 +18,7 @@ from pidrone_pkg.msg import Battery, Mode, RC, State, FlightReadiness, MspImu, I
 from pidrone_pkg.msg import ImuAttitudeTrace
 from flight.multiwii import MultiWii
 from flight.settings import load_coordination_settings, load_flight_settings
-from localization import monotonic
-from flight.distance_guard import fresh
+from localization import monotonic, stamp_fresh
 from flight.imu_clock import ImuClock
 
 
@@ -32,7 +31,6 @@ class FlightController(object):
     def __init__(self):
         coordination = load_coordination_settings()
         self.state_timeout = coordination['state_timeout_s']
-        self.selection_timeout = coordination['selection_timeout_s']
         presets = load_flight_settings()['rc']
         if not isinstance(presets, dict):
             raise ValueError('RC presets must be a mapping')
@@ -48,8 +46,6 @@ class FlightController(object):
         self.curr_mode = 'DISARMED'
         self.mode_lock = threading.RLock()
         self.preflight = self.preflight_received = self.preflight_stamp = None
-        self.coordination_selection = self.selection_received = None
-        self.flight_paired = None
         self.calibration_owner = rospy.get_param('/pidrone/localization/calibration_owner', '')
         self.calibration_request = ''
         # Clear the retired flight lock when upgrading an existing ROS session.
@@ -91,24 +87,14 @@ class FlightController(object):
                 if reason:
                     rospy.logwarn_throttle(1, 'Refusing %s: %s' % (msg.mode, reason))
                     return
-                if self.curr_mode == 'DISARMED':
-                    self.flight_paired = self.preflight.paired
             previous = self.curr_mode
             if previous != msg.mode:
                 self.preflight = self.preflight_received = self.preflight_stamp = None
             if msg.mode == 'DISARMED':
-                self.flight_paired = None
                 self.command = self.disarm_command
             elif msg.mode == 'ARMED':
                 self.command = self.arm_command if previous == 'DISARMED' else self.idle_command
             self.curr_mode = msg.mode
-
-    def coordination_selection_callback(self, msg):
-        with self.mode_lock:
-            if self.curr_mode == 'DISARMED':
-                if self.coordination_selection != msg.data:
-                    self.preflight = self.preflight_received = None
-                self.coordination_selection, self.selection_received = msg.data, monotonic()
 
     def preflight_callback(self, msg):
         with self.mode_lock:
@@ -124,18 +110,10 @@ class FlightController(object):
     def preflight_failure(self):
         report = self.preflight
         if (report is None or self.preflight_received is None
-                or not fresh(report.header.stamp.to_sec(), rospy.get_time(), self.state_timeout)
+                or not stamp_fresh(report.header.stamp.to_sec(), rospy.get_time(), self.state_timeout)
                 or not 0 <= monotonic() - self.preflight_received <= self.state_timeout
                 or report.mode != self.curr_mode):
             return 'preflight_unavailable'
-        if self.curr_mode == 'DISARMED':
-            if self.selection_received is None or not 0 <= monotonic() - self.selection_received <= self.selection_timeout:
-                return 'flight_setup_unavailable'
-            paired = self.coordination_selection
-        else:
-            paired = self.flight_paired
-        if report.paired != paired:
-            return 'flight_setup_changed'
         return '' if report.ready else (report.reason or 'preflight_not_ready')
 
     def calibration_owner_callback(self, msg):
@@ -420,7 +398,6 @@ def main():
     print('/pidrone/battery')
 
     rospy.Subscriber("/pidrone/desired/mode", Mode, fc.desired_mode_callback)
-    rospy.Subscriber('/pidrone/coordination/paired', Bool, fc.coordination_selection_callback, queue_size=1)
     rospy.Subscriber('/pidrone/coordination/preflight', FlightReadiness, fc.preflight_callback, queue_size=1)
     rospy.Subscriber('/pidrone/localization/calibration_owner/request', String, fc.calibration_owner_callback, queue_size=1)
     rospy.Subscriber('/pidrone/fly_commands', RC, fc.fly_commands_callback,

@@ -10,14 +10,12 @@ import sys
 
 import rospy
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
-from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Path
-from pidrone_pkg.msg import AnchorLayout
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from flight.drone_controller import Drone
-from localization import monotonic
-from localization.fusion import anchor_outline, inside_outline
+from flight.room_course import room_path, surveyed_outline
+from localization.fusion import inside_outline
 
 
 SIDE_M = 1.0
@@ -25,28 +23,6 @@ HEIGHT_M = 0.75
 TRANSIT_SPEED_M_S = 0.15
 CORNER_HOLD_S = 1.0
 HOME_HOLD_S = 5.0
-
-
-def surveyed_outline(frame):
-    """Collect the surveyed layout even when one report contains only three anchors."""
-    anchors = {}
-    deadline = monotonic() + 3.0
-    while len(anchors) < 4:
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            break
-        try:
-            layout = rospy.wait_for_message('/pidrone/localization/anchors', AnchorLayout, timeout=remaining)
-        except rospy.ROSException:
-            break
-        if (layout.header.frame_id == frame
-                and 0 <= rospy.get_time() - layout.header.stamp.to_sec() <= .5
-                and len(layout.anchor_ids) == len(layout.positions)):
-            anchors.update((name, (p.x, p.y, p.z)) for name, p in zip(layout.anchor_ids, layout.positions))
-    outline = anchor_outline(list(anchors), list(anchors.values()))
-    if outline is None:
-        raise RuntimeError('Square requires a valid surveyed anchor layout in the room frame')
-    return outline
 
 
 def prepare_course(drone):
@@ -75,18 +51,7 @@ def prepare_course(drone):
 
 
 def course_path(course):
-    path = Path()
-    path.header.stamp = rospy.Time.now()
-    path.header.frame_id = course[-1][1][2]
-    for _, (x, y, frame), _ in [course[-1]] + course:
-        pose = PoseStamped()
-        pose.header.frame_id = frame
-        pose.header.stamp = path.header.stamp
-        pose.pose.position.x, pose.pose.position.y = x, y
-        pose.pose.position.z = HEIGHT_M
-        pose.pose.orientation.w = 1.0
-        path.poses.append(pose)
-    return path
+    return room_path(course[-1][1][2], ((x, y, HEIGHT_M) for _, (x, y, _), _ in [course[-1]] + course))
 
 
 def main():

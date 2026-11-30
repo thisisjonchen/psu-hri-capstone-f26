@@ -28,7 +28,7 @@ async function readRestartResponse(body, onProgress) {
 function confirmRestart(names, action = 'Restart') {
   // Fusion locks map +Y when its node starts, so confirm placement first.
   return window.confirm(action + ' ' + names + '?\n\nLeave powered for a few minutes first. ' +
-    'Keep props off and drones disarmed, still on the floor and facing map +Y until complete.');
+    'Keep drones disarmed, still on the floor and facing map +Y until complete.');
 }
 
 // Each terminal attaches to its drone's `pidrone` screen session through the laptop
@@ -44,12 +44,12 @@ class RoutineTerminal {
     this.fit = null;
     this.socket = null;
     this.scripts = null;
+    this.pairedScripts = [];
     this.nodes = false;
     this.running = false;
     this.polling = false;
     this.restarting = false;
     this.lastPollAt = 0;
-    this.reportTimer = null;
   }
 
   setEnabled(enabled, start = false) {
@@ -145,7 +145,10 @@ class RoutineTerminal {
       const body = await response.json();
       if (!this.enabled || this.socket !== socket || this.restarting) return;
       if (!response.ok) throw new Error(body.error || response.statusText);
-      if (body.scripts) this.scripts = body.scripts;
+      if (body.scripts) {
+        this.scripts = body.scripts;
+        this.pairedScripts = body.paired_scripts || [];
+      }
       if (body.nodes !== undefined) this.nodes = body.nodes;
       this.running = body.running;
       // Restore only the terminal after SSH recovers; never replay node startup
@@ -167,18 +170,8 @@ class RoutineTerminal {
       drones[this.id].connected;
   }
 
-  report(message, state = 'info', duration = 8000) {
-    if (!message) return;
-    clearTimeout(this.reportTimer);
-    const status = this.root.querySelector('[data-field="result"]');
-    status.textContent = message;
-    status.title = message;
-    status.dataset.state = state;
-    status.hidden = false;
-    this.reportTimer = duration ? setTimeout(() => {
-      status.hidden = true;
-      this.reportTimer = null;
-    }, duration) : null;
+  report(message, state, duration) {
+    drones[this.id].reportControlStatus(message, state, duration);
   }
 
   async post(path, body, timeout = 0, onProgress) {
@@ -241,9 +234,12 @@ class RoutineTerminal {
   async execute(script, args) {
     await this.post('/api/execute', { script, args });
     this.running = true;
-    return 'Started ' + script;
+    return 'Started ' + routineLabel(script);
   }
 }
+
+const routineLabel = script => script.replace(/(?:_routine)?\.py$/, '').replace(/[-_]+/g, ' ')
+  .replace(/^./, initial => initial.toUpperCase());
 
 class RoutineRunner {
   constructor() {
@@ -273,14 +269,19 @@ class RoutineRunner {
     return this.terminals.filter(terminal => terminal.enabled);
   }
 
+  requiresPair(script, targets) {
+    return targets.some(terminal => terminal.pairedScripts?.includes(script));
+  }
+
   render() {
     const targets = this.active;
     const lists = targets.filter(terminal => terminal.scripts).map(terminal => terminal.scripts);
     // Offer only scripts available on every active drone.
-    const scripts = lists.length ? lists[0].filter(name => lists.every(list => list.includes(name))) : [];
+    const scripts = lists.length ? lists[0].filter(name =>
+      (!this.requiresPair(name, targets) || targets.length === 2) && lists.every(list => list.includes(name))) : [];
     const selected = this.select.value;
     if (scripts.join() !== Array.from(this.select.options, option => option.value).filter(Boolean).join()) {
-      const options = scripts.map(name => new Option(name, name));
+      const options = scripts.map(name => new Option(routineLabel(name), name));
       options.unshift(new Option(scripts.length ? 'Select routine' : 'Connect a drone', ''));
       this.select.replaceChildren(...options);
       this.select.value = scripts.includes(selected) ? selected : '';
@@ -310,11 +311,17 @@ class RoutineRunner {
 
   async execute() {
     const script = this.select.value;
-    const args = this.args.value.trim();
+    let args = this.args.value.trim();
     const targets = this.active;
-    if (this.busy || !script || !targets.length || !targets.every(terminal => terminal.ready)) return;
+    const paired = this.requiresPair(script, targets);
+    if (this.busy || !script || !targets.length || !targets.every(terminal => terminal.ready) ||
+        (paired && targets.length !== 2)) return;
+    if (paired) {
+      const runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      args = (args + ' --run-id ' + runId).trim();
+    }
     awaitSyncStart(targets.map(terminal => terminal.id));
-    const results = await this.run('Starting ' + script, targets, terminal => terminal.execute(script, args));
+    const results = await this.run('Starting ' + routineLabel(script), targets, terminal => terminal.execute(script, args));
     if (results.every(result => result.status === 'fulfilled')) confirmSyncStart();
     else awaitSyncStart(null);
   }

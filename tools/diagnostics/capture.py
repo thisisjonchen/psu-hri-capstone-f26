@@ -191,7 +191,7 @@ def record_ekf(drone, seconds, out_dir, images=True, imu_trace=False, vertical_n
     if images:
         command = ("umask 077; docker exec -i pidrone_pkg bash -ic 'exec python -u - %s' > %s; "
                    "pals_status=$?; cat %s || exit $?; exit \"$pals_status\"") % (worker_args, remote_path, remote_path)
-        print('Recording images on %s for %d seconds; download follows. Use with props removed.' % (drone, seconds))
+        print('Recording images on %s for %d seconds. Download follows. Keep the drone disarmed.' % (drone, seconds))
     else:
         command = "docker exec -i pidrone_pkg bash -ic 'exec python -u - %s'" % worker_args
         print('Recording telemetry from %s for %d seconds directly to the laptop; no images.' % (drone, seconds))
@@ -556,7 +556,7 @@ def main():
     rec.add_argument('--out', type=Path, help='output folder (default: recordings/capture_<time>)')
     ana = sub.add_parser('analyze', help='summarize a recording')
     ana.add_argument('folder', type=Path)
-    for name, help_text in (('ekf', 'capture IMU, images and other EKF inputs; props off'),
+    for name, help_text in (('ekf', 'capture IMU, images and other EKF inputs while disarmed'),
                             ('telemetry', 'capture sensors and controller data without images or drone-side data files')):
         capture = sub.add_parser(name, help=help_text)
         capture.add_argument('--drone', required=True, choices=('drone1', 'drone2'))
