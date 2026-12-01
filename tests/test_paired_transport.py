@@ -265,11 +265,81 @@ if __name__ == '__main__':
     unittest.main()
 
 
-class WholeRoutineTest(unittest.TestCase):
-    def run_main(self, role, fail_at=None):
-        calls = []
+class SimulatedTagsTest(unittest.TestCase):
+    """--sim-payload / --sim-drop-off: fake sightings only while the tag is in view."""
+
+    def setUp(self):
+        self.now = 100.0
         rospy = ModuleType('rospy')
-        rospy.init_node = rospy.loginfo = lambda *args, **kwargs: None
+        rospy.get_time = lambda: self.now
+        rospy.loginfo = rospy.logwarn_throttle = mock.Mock()
+        rospy.Duration = lambda seconds: seconds
+        self.timers = []
+        rospy.Timer = lambda period, callback: self.timers.append((period, callback))
+        self.rospy = rospy
+        actions = ModuleType('actions')
+        coordination = ModuleType('coordination')
+        coordination.LEADER, coordination.identity = 'drone1', lambda: 'drone1'
+        coordination.Leader = coordination.Follower = object
+        controller = ModuleType('drone_controller')
+        controller.Drone = type('Drone', (), {'PAYLOAD_TAG_ID': PAYLOAD, 'DROP_OFF_TAG_ID': DROP_OFF})
+        with mock.patch.dict(sys.modules, dict(flight_modules(actions, coordination, controller), rospy=rospy)):
+            self.module = runpy.run_path(SCRIPT)
+        self.view = self.module['SIM_VIEW_M']
+        self.drone = mock.Mock(payload_attached=False, tags={})
+        self.drone.set_tag.side_effect = lambda tag, x, y: self.drone.tags.__setitem__(tag, (x, y, self.now))
+        self.place(0.0, 0.0)
+
+    def place(self, mid_x, mid_y):
+        self.drone.room_xy.return_value = (mid_x - D / 2, mid_y)
+        self.drone.peer_xy.return_value = (mid_x + D / 2, mid_y)
+
+    def look(self, simulated):
+        self.module['simulate_tags'](self.drone, simulated)
+        period, callback = self.timers[-1]
+        self.assertEqual(period, 0.1)
+        callback(None)
+
+    def test_tag_out_of_view_is_not_seen_and_in_view_is(self):
+        self.look({DROP_OFF: (0.0, self.view + 0.01)})
+        self.assertEqual(self.drone.tags, {}, 'just outside the view')
+        self.place(0.0, 0.02)
+        self.timers[-1][1](None)
+        self.assertEqual(self.drone.tags[DROP_OFF][:2], (0.0, self.view + 0.01))
+
+    def test_view_is_measured_from_the_midpoint_not_either_drone(self):
+        # Exactly the view distance ahead of the left drone, but 0.71 m from the midpoint.
+        self.look({PAYLOAD: (-D / 2, self.view)})
+        self.assertEqual(self.drone.tags, {}, 'distance from the midpoint is over the view')
+
+    def test_each_sighting_is_fresh_so_centering_keeps_tracking_it(self):
+        self.look({PAYLOAD: (0.1, 0.3)})
+        self.now += 5
+        self.timers[-1][1](None)
+        self.assertEqual(self.drone.tags[PAYLOAD], (0.1, 0.3, 105.0))
+
+    def test_attached_payload_is_not_reset_to_its_old_spot(self):
+        self.drone.payload_attached = True
+        self.drone.tags[PAYLOAD] = (0.0, 0.5, 99.0)  # follows the pair while carried
+        self.look({PAYLOAD: (0.0, 0.3), DROP_OFF: (0.0, 0.4)})
+        self.assertEqual(self.drone.tags[PAYLOAD], (0.0, 0.5, 99.0))
+        self.assertIn(DROP_OFF, self.drone.tags, 'the drop-off is still simulated')
+
+    def test_missing_position_pauses_without_raising_in_the_timer(self):
+        self.drone.peer_xy.side_effect = RuntimeError('peer stale')
+        self.look({PAYLOAD: (0.0, 0.0)})
+        self.assertEqual(self.drone.tags, {})
+        self.rospy.logwarn_throttle.assert_called()
+
+
+class WholeRoutineTest(unittest.TestCase):
+    def run_main(self, role, fail_at=None, argv=()):
+        calls = []
+        self.timers = []
+        rospy = ModuleType('rospy')
+        rospy.init_node = rospy.loginfo = rospy.logwarn = lambda *args, **kwargs: None
+        rospy.Duration = lambda seconds: seconds
+        rospy.Timer = lambda period, callback: self.timers.append(callback)
         coordination = ModuleType('coordination')
         coordination.LEADER, coordination.identity = 'drone1', lambda: role
         pair = mock.Mock()
@@ -281,7 +351,7 @@ class WholeRoutineTest(unittest.TestCase):
         controller.Drone = mock.Mock(return_value=drone, PAYLOAD_TAG_ID=PAYLOAD, DROP_OFF_TAG_ID=DROP_OFF)
         modules = flight_modules(ModuleType('flight.actions'), coordination, controller)
         for patch in (mock.patch.dict(sys.modules, dict(modules, rospy=rospy)),
-                      mock.patch.object(sys, 'argv', [SCRIPT, '--fly'])):
+                      mock.patch.object(sys, 'argv', [SCRIPT, '--fly'] + list(argv))):
             patch.start()
             self.addCleanup(patch.stop)
         module = runpy.run_path(SCRIPT)
@@ -311,6 +381,25 @@ class WholeRoutineTest(unittest.TestCase):
 
     def test_follower_only_runs_the_plans(self):
         self.assertEqual(self.run_main('drone2'), ['follower run', 'drone finish'])
+
+    def test_no_sim_arguments_means_no_simulated_tags(self):
+        self.run_main('drone1')
+        self.assertEqual(self.timers, [])
+
+    def test_sim_arguments_start_simulation_on_the_leader_only_and_steps_are_unchanged(self):
+        argv = ['--sim-payload', '1.2', '3.0', '--sim-drop-off', '1.2', '-4.5']
+        self.assertEqual(self.run_main('drone1', argv=argv)[:4], [
+            'lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off'])
+        self.assertEqual(len(self.timers), 1)
+        self.assertEqual(self.run_main('drone2', argv=argv), ['follower run', 'drone finish'])
+        self.assertEqual(self.timers, [], 'the follower simulates nothing')
+
+    def test_bad_sim_arguments_are_refused_before_flight(self):
+        for argv in (['--sim-payload', '1.0'], ['--sim-payload', 'nan', '2'],
+                     ['--sim-drop-off', '1', 'inf'], ['--sim-payload', 'a', 'b']):
+            with self.subTest(argv=argv), mock.patch('sys.stderr'):
+                with self.assertRaises(SystemExit):
+                    self.run_main('drone1', argv=argv)
 
     def test_any_failed_step_skips_the_rest_and_still_lands(self):
         for step in ('center_on_payload', 'pick_up_payload', 'search_for_drop_off'):

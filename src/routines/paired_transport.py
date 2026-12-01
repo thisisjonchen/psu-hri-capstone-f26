@@ -4,9 +4,13 @@
 Select both drones and run this once with --fly; drone1 leads the plan handshake and
 drone2 follows. Place the drones on the same Y about D apart along X, facing +Y,
 with the payload tag ahead of them. Each step's parameters are set below.
+
+To test without the real payload or drop-off, add --sim-payload X Y and/or
+--sim-drop-off X Y (room meters); the leader then acts as if it sees those tags.
 """
 
 import argparse
+import math
 import os
 import sys
 
@@ -39,6 +43,34 @@ CARRY_HEIGHT_M = 0.75  # climb in place to this height (0.25-1.0 m) after the sw
 # Step 4: search forward (+Y) for the drop-off zone tag
 SEARCH_HOP_M = 0.25  # forward hop while the drop-off is not seen
 SEARCH_SPEED = 0.05  # average hop speed (m/s); move_to accepts at most 0.06
+
+# Testing without a payload or drop-off: --sim-payload X Y and --sim-drop-off X Y
+SIM_VIEW_M = 0.6  # a simulated tag counts as seen while this close to the pair's midpoint (m)
+
+
+def simulate_tags(drone, simulated):
+    """Leader only: 10 Hz, report each simulated tag {id: (x, y)} as a fresh sighting while it
+    is within SIM_VIEW_M of the pair's midpoint, as the camera would. The payload stops being
+    reported once attached, so it follows the pair as usual. Real sightings still merge."""
+    def look(event):
+        try:
+            (ax, ay), (bx, by) = drone.room_xy(), drone.peer_xy()
+        except RuntimeError as error:
+            rospy.logwarn_throttle(5, 'Simulated tags paused: %s', error)
+            return
+        for tag_id, (x, y) in simulated.items():
+            if tag_id == Drone.PAYLOAD_TAG_ID and drone.payload_attached:
+                continue
+            if math.hypot(x - (ax + bx) / 2, y - (ay + by) / 2) <= SIM_VIEW_M:
+                drone.set_tag(tag_id, x, y)
+    return rospy.Timer(rospy.Duration(0.1), look)
+
+
+def finite_xy(text):
+    value = float(text)
+    if math.isnan(value) or math.isinf(value):
+        raise argparse.ArgumentTypeError('must be finite')
+    return value
 
 
 def lift_off_and_hover(pair, drone):
@@ -114,9 +146,15 @@ def land(pair):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fly', action='store_true', help='run the flight')
-    if not parser.parse_args().fly:
+    for name, what in (('payload', 'payload'), ('drop-off', 'drop-off zone')):
+        parser.add_argument('--sim-' + name, nargs=2, type=finite_xy, metavar=('X', 'Y'),
+                            help='test without a %s: act as if its tag is at room X Y' % what)
+    args = parser.parse_args()
+    if not args.fly:
         parser.print_help()
         return
+    simulated = {tag_id: tuple(xy) for tag_id, xy in ((Drone.PAYLOAD_TAG_ID, args.sim_payload),
+                                                       (Drone.DROP_OFF_TAG_ID, args.sim_drop_off)) if xy}
 
     rospy.init_node('paired_transport', disable_signals=True)
     drone = Drone()
@@ -124,6 +162,9 @@ def main():
     try:
         if identity() == LEADER:
             pair = Leader(drone)
+            if simulated:
+                rospy.logwarn('Simulated tags (id: x, y): %s', simulated)
+                simulate_tags(drone, simulated)
             lift_off_and_hover(pair, drone)
             center_on_payload(pair, drone)
             pick_up_payload(pair, drone)
