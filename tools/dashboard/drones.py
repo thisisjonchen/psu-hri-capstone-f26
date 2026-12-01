@@ -36,6 +36,9 @@ Host drone1 drone2
 '''
 
 
+# Called as routine_started(drone, script, args) after a routine starts; set by the server.
+routine_started = None
+
 _setup_lock = threading.Lock()
 _clients = {}
 _lock = threading.Lock()
@@ -328,6 +331,8 @@ def execute(drone, script, args):
     status, _ = run(drone, stuff)
     if status:
         raise RuntimeError('%s nodes are not started' % drone)
+    if routine_started is not None:
+        routine_started(drone, script, args)
 
 
 def open_terminal(drone, cols, rows, start=False, active=lambda: True):

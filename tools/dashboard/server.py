@@ -12,6 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sys
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import paramiko
@@ -25,6 +26,26 @@ sys.path.insert(0, str(ROOT))
 from calibration.calibration_service import AnchorCalibration
 import drones
 import peer_relay
+
+RUN_RECORDINGS = ROOT.parents[1] / 'recordings' / 'runs'
+MAX_RUN_RECORDING_S = 1800
+
+
+def record_run(drone, script, args):
+    """Record telemetry for each flight routine until it exits, in recordings/runs/."""
+    if '--fly' not in args.split():
+        return
+    sys.path.insert(0, str(ROOT.parent / 'diagnostics'))
+    from capture import record_ekf
+    name = '%s_%s_%s' % (time.strftime('%Y%m%d_%H%M%S'), Path(script).stem, drone)
+
+    def worker():
+        try:
+            record_ekf(drone, MAX_RUN_RECORDING_S, RUN_RECORDINGS / name, images=False, until_routine=True)
+        except (OSError, RuntimeError, ValueError) as error:
+            logging.warning('Run recording %s failed: %s', name, error)
+    logging.info('Recording %s to %s', drone, RUN_RECORDINGS / name)
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def release_dashboard_ports(port):
@@ -286,6 +307,7 @@ def main():
         parser.exit(1, 'dashboard: %s\n' % error)
     logging.basicConfig(level=logging.INFO)
     handler = partial(DashboardHandler, directory=str(ROOT))
+    drones.routine_started = record_run
     with ThreadingHTTPServer(('127.0.0.1', args.port), handler) as server:
         server.calibration = AnchorCalibration(args.state)
         origins = ['http://localhost:%d' % args.port, 'http://127.0.0.1:%d' % args.port]

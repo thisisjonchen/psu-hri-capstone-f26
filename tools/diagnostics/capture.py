@@ -58,6 +58,8 @@ ROS_TOPICS = (
     '/pidrone/routine/path',
     '/rosout_agg',
 )
+# A recording is complete when it ran its full duration or its routine finished.
+COMPLETE_REASONS = ('duration', 'routine_end')
 TELEMETRY_TOPICS = tuple(topic for topic in ROS_TOPICS if not topic.startswith('/raspicam_node/'))
 
 
@@ -91,7 +93,21 @@ class CaptureWriter(object):
         self.write(dict(kind='end', reason=reason, messages=self.sequence, counts=self.counts))
 
 
-def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False):
+# Same match as the dashboard's routine check; [r] keeps pgrep from matching itself.
+ROUTINE_PATTERN = '(^|[ /])[r]outines/[A-Za-z0-9_-]+[.]py([[:space:]]|$)'
+ROUTINE_START_GRACE_S = 30.0  # The routine must appear this soon after recording starts.
+ROUTINE_TAIL_S = 2.0  # Keep recording briefly after it exits, through landing and disarm.
+
+
+def routine_running():
+    # stdout is the recording stream, so discard pgrep's output explicitly.
+    process = subprocess.Popen(['pgrep', '-f', ROUTINE_PATTERN], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    process.communicate()
+    return process.returncode == 0
+
+
+def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False, until_routine=False):
+    """Record for `seconds`; with until_routine, stop earlier once the onboard routine exits."""
     import rospy
     from roslib.message import get_message_class
     try:
@@ -151,21 +167,39 @@ def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False
 
     subscribers = [rospy.Subscriber(topic, rospy.AnyMsg, receive, callback_args=topic,
                                    queue_size=100, buff_size=2**20) for topic in topics]
-    print('Recording sensor callbacks for %g seconds' % seconds, file=sys.stderr)
+    print('Recording sensor callbacks for %g seconds%s' % (
+        seconds, ' or until the routine exits' if until_routine else ''), file=sys.stderr)
     waiter = threading.Event()
+    routine = dict(seen=False, gone_at=None, checked=0., ended=None)
     try:
         while not rospy.is_shutdown() and not state['failed'] and monotonic() - start < seconds:
             waiter.wait(min(.1, max(0, seconds - (monotonic() - start))))
+            now = monotonic()
+            if until_routine and now - routine['checked'] >= .5:
+                routine['checked'] = now
+                if routine_running():
+                    routine['seen'], routine['gone_at'] = True, None
+                elif routine['seen']:
+                    routine['gone_at'] = routine['gone_at'] or now
+                    if now - routine['gone_at'] >= ROUTINE_TAIL_S:
+                        routine['ended'] = 'routine_end'
+                        break
+                elif now - start >= ROUTINE_START_GRACE_S:
+                    routine['ended'] = 'no_routine'
+                    print('No routine started within %g seconds' % ROUTINE_START_GRACE_S, file=sys.stderr)
+                    break
     finally:
         with lock:
             state['accepting'] = False
-            reason = 'error' if state['failed'] else ('shutdown' if rospy.is_shutdown() else 'duration')
+            reason = 'error' if state['failed'] else ('shutdown' if rospy.is_shutdown() else
+                                                      routine['ended'] or 'duration')
+            state['failed'] = state['failed'] or reason == 'no_routine'
             required = ('/pidrone/imu_integrated', '/pidrone/range')
             required += (('/raspicam_node/image/compressed', '/raspicam_node/camera_info')
                          if images else ('/pidrone/state', '/pidrone/heartbeat/pid_controller'))
             missing = [topic for topic in required
                        if not writer.counts[topic]]
-            if reason == 'duration' and missing:
+            if reason in COMPLETE_REASONS and missing:
                 state['failed'], reason = True, 'missing_data'
                 print('Capture missing required data: ' + ', '.join(missing), file=sys.stderr)
             writer.finish(reason)
@@ -173,8 +207,13 @@ def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False
             subscriber.unregister()
     return 1 if state['failed'] else 0
 
-def record_ekf(drone, seconds, out_dir, images=True, imu_trace=False, vertical_noise_trace=False):
-    """Stream telemetry to the laptop; buffer full camera captures on the Pi."""
+def record_ekf(drone, seconds, out_dir, images=True, imu_trace=False, vertical_noise_trace=False,
+               until_routine=False):
+    """Stream telemetry to the laptop; buffer full camera captures on the Pi.
+
+    With until_routine, `seconds` is a maximum and recording ends shortly after the
+    onboard routine exits.
+    """
     if not 0 < seconds <= 3600:
         raise ValueError('seconds must be in (0, 3600]')
     out_dir.mkdir(parents=True)
@@ -188,6 +227,8 @@ def record_ekf(drone, seconds, out_dir, images=True, imu_trace=False, vertical_n
         worker_args += ' --imu-trace'
     if vertical_noise_trace:
         worker_args += ' --vertical-noise-trace'
+    if until_routine:
+        worker_args += ' --until-routine'
     if images:
         command = ("umask 077; docker exec -i pidrone_pkg bash -ic 'exec python -u - %s' > %s; "
                    "pals_status=$?; cat %s || exit $?; exit \"$pals_status\"") % (worker_args, remote_path, remote_path)
@@ -274,7 +315,7 @@ def read_ekf_events(folder, metadata=None):
                 sequence += 1
                 yield record
             elif kind == 'end':
-                if record['reason'] != 'duration':
+                if record['reason'] not in COMPLETE_REASONS:
                     raise ValueError('Capture ended early: ' + record['reason'])
                 if record['messages'] != sequence or any(
                         record['counts'].get(topic, 0) != counts[topic]
@@ -612,5 +653,6 @@ if __name__ == '__main__':
             sys.exit('seconds must be in (0, 3600]')
         sys.exit(stream_ros(duration, images='--telemetry' not in sys.argv[3:],
                             imu_trace='--imu-trace' in sys.argv[3:],
-                            vertical_noise_trace='--vertical-noise-trace' in sys.argv[3:]))
+                            vertical_noise_trace='--vertical-noise-trace' in sys.argv[3:],
+                            until_routine='--until-routine' in sys.argv[3:]))
     main()
