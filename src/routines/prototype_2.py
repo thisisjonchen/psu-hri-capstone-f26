@@ -19,7 +19,7 @@ LANDING_STEP_HEIGHT_M = 0.2032 # 8 inches
 CONTINUE_BELOW_TARGET_M = 0.5 # Start moving forward this far below --height.
 LANDING_STEP_FORWARD_M = 0.1
 DISARM_HEIGHT_M = 0.15 # Disarm here while landing, instead of the default ~0.10 m.
-MAX_HEIGHT_M = 2.0 # Guards against a mistyped --height.
+MAX_HEIGHT_M = 4.0 # Guards against a mistyped --height; ToF max_range is also 4.0 m.
 FORWARD_SPEED_M_S = 0.15 # Drone.move_forward default
 
 
@@ -34,7 +34,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fly', action='store_true', help='run the flight')
     parser.add_argument('--height', type=float, required=True,
-                        help='hover height in meters, above 0.7032 and at most 2.0; the forward '
+                        help='hover height in meters, above 0.7032 and at most 4.0; the forward '
                              'move starts once the drone is within 0.5 m of it')
     parser.add_argument('--forward', type=float, required=True,
                         help='forward distance at that height in meters (more than 0.06)')
@@ -46,7 +46,7 @@ def main():
     continue_above = args.height - CONTINUE_BELOW_TARGET_M
     if not LANDING_STEP_HEIGHT_M < continue_above or args.height > MAX_HEIGHT_M:
         parser.error('--height must be above 0.7032 m (so 0.5 m below it clears the 0.2032 m '
-                     'landing step) and at most 2.0 m')
+                     'landing step) and at most 4.0 m')
     if args.forward <= 0.06:
         parser.error('--forward must be greater than the 0.06 m arrival tolerance')
     if args.seconds <= 0:
