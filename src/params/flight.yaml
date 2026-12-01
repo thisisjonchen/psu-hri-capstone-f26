@@ -34,7 +34,7 @@ altitude:
   # Vertical rates (m/s) and final approach transition height (m above the floor).
   climb_limit: 0.3
   descent_limit: 0.2
-  takeoff_rate: 0.15
+  takeoff_rate: 0.25
   landing_rate: 0.15
   landing_final_rate: 0.10
   landing_slow_height_m: 0.15
