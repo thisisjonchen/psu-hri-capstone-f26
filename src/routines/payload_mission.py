@@ -21,6 +21,7 @@ from std_msgs.msg import String
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from flight.drone_controller import Drone
+from flight.settings import coordination_identities
 from localization import monotonic
 
 
@@ -164,9 +165,10 @@ def main():
         return
 
     rospy.init_node('payload_mission', disable_signals=True)
+    # Same identity rule as out_and_back: an explicit parameter, else ROS_MASTER_URI.
     drone_id = (rospy.get_param('/pidrone/coordination', {}) or {}).get('drone_id')
     if not drone_id:
-        raise RuntimeError('Cannot identify this drone; check /pidrone/coordination')
+        drone_id = coordination_identities(os.environ.get('ROS_MASTER_URI', ''))['drone_id']
     link = MissionLink(drone_id)
     drone = Drone()
     drone.ready()
