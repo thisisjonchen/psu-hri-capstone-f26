@@ -1,13 +1,9 @@
 #!/usr/bin/env python
-"""Paired payload carry: climb, hold while the payload is attached, move forward, land.
+"""Paired payload carry with visual lift confirmation before horizontal transport.
 
-Run on both drones (paired) from the dashboard. With --attach-seconds, the
-payload hold ends at a fixed time after the synchronized start, so the drones
-leave together without exchanging routine state. Without it, each drone moves
-as soon as it reaches carry height. A drone that misses a phase deadline lands;
-its peer continues its own schedule, so be ready to disarm both.
-Test stages: no payload; --distance 0 with a long hold and a static weight;
-full carry with --attach-seconds.
+Run on both drones from the dashboard. Tag 0 must be attached to the payload.
+The optional attachment hold is at takeoff height, BEFORE the final climb.
+Both drones must observe a lift; otherwise they keep holding for manual recovery.
 """
 
 import argparse
@@ -20,12 +16,11 @@ import rospy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from flight.drone_controller import Drone
+from flight.payload import PayloadMonitor
 
 
-# Phase windows (seconds) after the synchronized start.
-CLIMB_WINDOW_S = 15.0  # takeoff and climb to 0.914 m usually take about 10 s
-# Forward move allowance beyond distance / speed. The move takes about 1 s
-# longer than that, leaving a short hold so both drones land together.
+# Attachment window starts after the synchronized takeoff allowance.
+CLIMB_WINDOW_S = 15.0
 LAND_MARGIN_S = 6.0
 
 
@@ -46,9 +41,9 @@ def main():
     parser.add_argument('--height', type=float, default=0.914,
                         help='carry height in meters, 0.25-1.0 (default: 0.914, 3 ft)')
     parser.add_argument('--attach-seconds', type=float, default=0.0,
-                        help='minimum hold at carry height while the payload is attached; '
-                             'time left from a quick climb is added. 0 skips the hold and '
-                             'the drones move without re-aligning (default: 0)')
+                        help='minimum hold at takeoff height while the payload is attached; '
+                             'time left from a quick takeoff is added. 0 skips the hold '
+                             'for a pre-attached payload (default: 0)')
     parser.add_argument('--distance', type=float, default=1.0,
                         help='forward distance in meters; 0 skips the move (default: 1.0)')
     parser.add_argument('--speed', type=float, default=0.05,
@@ -73,33 +68,42 @@ def main():
     rospy.init_node('payload_carry', disable_signals=True)
     drone = Drone()
     drone.ready()
+    payload = PayloadMonitor(drone)
+    if args.height < drone.takeoff_height + payload.tracker.settings['min_drone_rise_m']:
+        payload.close()
+        parser.error('--height must allow at least %.2f m of climb above takeoff height' %
+                     payload.tracker.settings['min_drone_rise_m'])
     try:
-        # Climb straight on after takeoff settles. Slack before the climb
-        # deadline becomes extra payload hold, so both drones leave together.
         drone.takeoff(hold_xy=True)
-        rospy.loginfo('Climbing to %.3f m', args.height)
-        drone.move_to_altitude(args.height)
         if args.attach_seconds:
             deadline = drone.start_at + CLIMB_WINDOW_S
             check_on_time(deadline, 'Climb')
             deadline += args.attach_seconds
-            rospy.loginfo('At carry height: attach the payload now (%.0f s hold)',
+            rospy.loginfo('At takeoff height: attach the payload now (%.0f s hold)',
                           deadline - time.time())
             hold_until(drone, deadline, 'Payload hold')
-        else:
-            deadline = time.time()
+        rospy.loginfo('Climbing to %.3f m; checking visual payload lift', args.height)
+        drone.move_to_altitude(args.height)
+        if not payload.wait_for_pickup():
+            return
 
         if args.distance:
             move_timeout = args.distance / args.speed + 8.0
+            deadline = time.time() + args.distance / args.speed + LAND_MARGIN_S
             rospy.loginfo('Moving forward %.2f m at %.3f m/s', args.distance, args.speed)
             drone.unlock_xy()
             drone.move_forward(args.distance, speed_limit=args.speed, timeout=move_timeout)
             drone.lock_xy()
-            deadline += args.distance / args.speed + LAND_MARGIN_S
             hold_until(drone, deadline, 'Forward move')
         rospy.loginfo('Landing')
     finally:
-        drone.finish(hold_xy=True)
+        try:
+            payload.lowering()
+        finally:
+            try:
+                drone.finish(hold_xy=True)
+            finally:
+                payload.close()
 
 
 if __name__ == '__main__':

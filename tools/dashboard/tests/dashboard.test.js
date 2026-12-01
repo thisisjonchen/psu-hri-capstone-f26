@@ -343,7 +343,7 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
   }
   for (const id of ['fullscreen-toggle', 'separation-guard', 'commandFeedback', 'fleetGrid', 'fleet-xyChart', 'drone1-connectionStatus', 'drone2-connectionStatus', 'drone1-connectionToggle', 'drone2-connectionToggle',
     'room-status', 'room-fit', 'room-zoom-in', 'room-zoom-out', 'map-frame', 'map-placeholder', 'map-legend',
-    'target-selection', 'target-clear', 'target-send', 'target-stop', 'target-command-status', 'target-status', 'map-stream-status']) elements.set(id, element());
+    'target-selection', 'target-clear', 'target-send', 'target-stop', 'target-command-status', 'target-status', 'map-stream-status', 'payload-status']) elements.set(id, element());
   for (const name of ['scan', 'measure', 'edit', 'apply', 'cancel', 'status', 'preview', 'position-map', 'selection', 'toggle', 'panel', 'form', 'success']) elements.set('calibration-' + name, element());
   elements.get('calibration-panel').hidden = true;
   elements.get('calibration-success').hidden = true;
@@ -1916,6 +1916,39 @@ test('mapped AprilTags average positions by ID and clear reports on generation c
   assert.equal(app.fleetMap.mappedTags()[0].x, 1.5);
   b.disconnect();
   assert.equal(app.fleetMap.mappedTags().length, 0);
+});
+
+test('carried payload uses fresh paired midpoint and resumes measured mapping on lowering', () => {
+  const app = dashboard();
+  const pair = [app.connect('drone1'), app.connect('drone2')];
+  const status = phase => ({ header: { stamp: { secs: 1, nsecs: 0 }, frame_id: 'map' },
+    run_started: { secs: .5, nsecs: 0 }, generation: 0, phase, confirmed: true });
+  pair.forEach((drone, i) => {
+    readyRoom(app, drone, 1);
+    app.receive(drone, '/pidrone/mode', { mode: 'FLYING' });
+    app.receive(drone, '/pidrone/localization/generation', { data: 0 });
+    drone.fusedPose.pose.pose.position.x = i * 2;
+    drone.fusedPose.pose.pose.position.y = i * 4;
+    app.receive(drone, '/pidrone/payload/status', status('carrying'));
+  });
+  let tags = app.fleetMap.mappedTags();
+  assert.equal(tags.length, 1);
+  assert.deepEqual([tags[0].x, tags[0].y], [1, 2]);
+  assert.match(tags[0].zone, /estimated midpoint/);
+  app.advanceTime(501);
+  assert.equal(app.fleetMap.mappedTags().length, 0);
+  pair.forEach(drone => app.receive(drone, '/pidrone/payload/status', status('carrying')));
+  assert.equal(app.fleetMap.mappedTags().length, 0, 'replayed status cannot renew freshness');
+  pair.forEach(drone => {
+    const message = status('lowering'); message.header.stamp.secs = 1.501;
+    app.receive(drone, '/pidrone/payload/status', message);
+    app.receive(drone, '/pidrone/apriltag/map', {
+      header: message.header, tag_ids: [0], zones: ['PAYLOAD'],
+      positions: [{ x: 2, y: 3, z: .05 }], sample_counts: [3] });
+  });
+  tags = app.fleetMap.mappedTags();
+  assert.deepEqual([tags[0].x, tags[0].y], [2, 3]);
+  assert.equal(tags[0].zone, 'PAYLOAD');
 });
 
 test('routine execution synchronizes start for one or two drones', async () => {

@@ -193,6 +193,23 @@ excluding its white margin. Unconfigured tags use floor projection.
 Outlines expire when observations stop; they may lag the separate MJPEG stream.
 Rebuild catkin after deploying the updated `TagDetection.msg` corner fields.
 
+`payload_carry.py` requires both drones to confirm a visual lift before transport.
+Tag 0 must be fixed to the payload, with its black-square size measured correctly.
+The check looks for sustained drone and tag ascent with nearly constant vertical
+separation after cable slack is taken up. Initial thresholds are in
+`params/payload.yaml`; expected suspension drop is in `params/coordination.yaml`.
+They require validation against real pose noise and cable geometry.
+
+An unconfirmed pickup holds the existing XY target at carry height for manual
+recovery; normal battery/watchdog handling remains active. The dashboard peer
+relay must be running, and both cameras must observe enough of the lift.
+`--attach-seconds` now holds at takeoff height **before** the final climb.
+During carrying the map shows an explicitly estimated midpoint using fresh paired
+positions. Payload mapping resumes when lowering begins and clears the old pickup
+marker. This does not verify cable attachment, detect later loss, or certify delivery.
+Rebuild catkin on both drones for `PayloadObservation` and `PayloadStatus`, and use
+the matching dashboard. Camera/EKF processing is unchanged.
+
 ## Camera Out of Focus
 
 The camera may be out of focus. Here are some steps to fix that.

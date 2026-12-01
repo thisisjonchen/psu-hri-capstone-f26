@@ -12,7 +12,7 @@ from collections import deque
 import numpy as np
 import rospy
 from geometry_msgs.msg import Point, PoseWithCovarianceStamped
-from pidrone_pkg.msg import TagDetection, TagMap
+from pidrone_pkg.msg import TagDetection, TagMap, PayloadObservation, PayloadStatus
 from sensor_msgs.msg import CameraInfo
 from std_msgs.msg import Bool, UInt32
 
@@ -51,6 +51,8 @@ class AprilTagMappingNode(object):
         self.generation = None
         self.last_detection_stamp = None
         self.tags = {}  # id -> recent observations and last confirmed position
+        self.payload_status = None
+        self.payload_publisher = rospy.Publisher('/pidrone/payload/observation', PayloadObservation, queue_size=1)
         self.publisher = rospy.Publisher('/pidrone/apriltag/map', TagMap, queue_size=1, latch=True)
         self.publish_map()
         rospy.Subscriber(rospy.get_param('~detection_topic', '/pidrone/apriltag/detections'),
@@ -61,8 +63,22 @@ class AprilTagMappingNode(object):
                          CameraInfo, self.camera_callback, queue_size=1)
         rospy.Subscriber('/pidrone/localization/ready', Bool, self.ready_callback, queue_size=1)
         rospy.Subscriber('/pidrone/localization/generation', UInt32, self.generation_callback, queue_size=1)
+        rospy.Subscriber('/pidrone/payload/status', PayloadStatus, self.payload_callback, queue_size=1)
         rospy.loginfo('Tag mapping: optical rays to z=%.3f in %s; camera offset %s',
                       self.plane_z, self.frame, self.camera_offset)
+
+    def payload_callback(self, msg):
+        with self.lock:
+            if not self._fresh(msg) or msg.phase not in ('verifying', 'ready', 'carrying', 'lowering', 'idle'):
+                return
+            previous = self.payload_status
+            if previous is not None and self._stamp(msg) <= self._stamp(previous):
+                return
+            self.payload_status = msg
+            if previous is None or previous.phase != msg.phase or previous.run_started != msg.run_started:
+                # Never blend a pickup location into a carried/delivered marker.
+                self.tags.pop(0, None)
+                self.publish_map()
 
     def publish_map(self):
         msg = TagMap()
@@ -209,6 +225,10 @@ class AprilTagMappingNode(object):
             self.last_detection_stamp = observation_time
             changed = False
             for index, tag_id in enumerate(message.tag_ids):
+                status = self.payload_status
+                if (tag_id == 0 and status is not None and self._fresh(status) and
+                        status.phase == 'carrying' and status.confirmed and status.generation == self.generation):
+                    continue
                 if tag_id < 0 or not (0 <= message.center_x[index] < info.width
                                       and 0 <= message.center_y[index] < info.height):
                     continue
@@ -232,6 +252,14 @@ class AprilTagMappingNode(object):
                 except ValueError as error:
                     rospy.logwarn_throttle(5, 'AprilTag geometry rejected: {}'.format(error))
                     continue
+                if tag_id == 0 and tag_id in self.tag_sizes and self.generation is not None:
+                    observation = PayloadObservation()
+                    observation.header.stamp = message.header.stamp
+                    observation.header.frame_id = self.frame
+                    observation.generation = self.generation
+                    observation.position = Point(*[float(v) for v in measurement])
+                    observation.drone_height = float(pose[0][2])
+                    self.payload_publisher.publish(observation)
                 entry = self.tags.get(tag_id)
                 if entry is None:
                     entry = {'zone': message.zones[index], 'samples': [],

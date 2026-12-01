@@ -23,12 +23,13 @@ class FleetMap {
     this.anchorReports = {};
     this.anchorStamps = {};
     this.tagReports = {};
+    this.payloadReports = {};
     this.layoutUsable = false;
     const datasets = Object.keys(drones).flatMap(id => [0, 1, 2].map(segment => ({
       droneId: id, segment, label: 'Drone ' + id.slice(-1) + ' · Fused position',
       data: [], borderColor: droneColor(id), borderWidth: 2.5, pointRadius: 0, fill: false, lineTension: 0
     })));
-    datasets.push({ key: 'apriltags', label: 'Mapped floor AprilTags', data: [], showLine: false,
+    datasets.push({ key: 'apriltags', label: 'AprilTags / estimated payload', data: [], showLine: false,
       backgroundColor: '#198a71', borderColor: '#198a71', pointStyle: 'rectRot',
       pointRadius: 7, pointHoverRadius: 9, fill: false });
     datasets.push({ key: 'anchors', label: 'UWB anchors', data: [], borderColor: '#58677b',
@@ -192,6 +193,7 @@ class FleetMap {
           Object.values(drones).forEach(drone => { drone.fusedMarker = []; });
           this.chart.data.datasets.filter(dataset => dataset.droneId).forEach(dataset => { dataset.data = []; });
           this.tagReports = {};
+          this.payloadReports = {};
         }
         this.room = candidate;
         this.targets = {};
@@ -314,8 +316,50 @@ class FleetMap {
         }
       });
     });
-    return Array.from(groups.values()).sort((a, b) => a.id - b.id)
+    let tags = Array.from(groups.values()).sort((a, b) => a.id - b.id)
       .map(tag => ({ id: tag.id, zone: tag.zone, x: tag.x / tag.count, y: tag.y / tag.count }));
+    const reports = Object.values(this.payloadReports);
+    if (reports.some(r => r.message.phase === 'carrying')) {
+      tags = tags.filter(tag => tag.id !== 0);
+      const pair = Object.values(drones);
+      const live = pair.every(drone => {
+        const r = this.payloadReports[drone.id], m = r && r.message;
+        return drone.connected && m && m.phase === 'carrying' && m.confirmed && r.started > 0 &&
+          drone.field('flightMode').textContent === 'FLYING' && drone.modeReceivedAt !== null &&
+          Date.now() - drone.modeReceivedAt <= 500 && drone.fusionReadyAt !== null &&
+          Date.now() - drone.fusionReadyAt <= 500 &&
+          Date.now() - r.received <= 500 && Date.now() / 1000 - r.stamp >= 0 &&
+          Date.now() / 1000 - r.stamp <= .5 && m.generation === drone.fusionGeneration &&
+          roomFrame(m.header.frame_id) === this.room.frame && this.hasMatchingReport(drone.id) &&
+          drone.fusedPose && drone.fusedReceivedAt !== null && Date.now() - drone.fusedReceivedAt <= 500 &&
+          Date.now() / 1000 - drone.fusedStamp >= 0 && Date.now() / 1000 - drone.fusedStamp <= .5 &&
+          roomFrame(drone.fusedFrame) === this.room.frame;
+      });
+      if (live && Math.abs(this.payloadReports.drone1.started - this.payloadReports.drone2.started) <= .5 &&
+          Math.abs(pair[0].fusedStamp - pair[1].fusedStamp) <= .15) {
+        const positions = pair.map(drone => drone.fusedPose.pose.pose.position);
+        tags.unshift({ id: 0, zone: 'PAYLOAD · estimated midpoint',
+          x: (positions[0].x + positions[1].x) / 2, y: (positions[0].y + positions[1].y) / 2 });
+      }
+    }
+    return tags;
+  }
+
+  updatePayload(id, message) {
+    const seconds = s => s && s.secs + s.nsecs / 1e9;
+    const stamp = seconds(message.header && message.header.stamp), started = seconds(message.run_started);
+    const previous = this.payloadReports[id];
+    if (![stamp, started].every(Number.isFinite) || stamp <= 0 || started < 0 ||
+        !['verifying', 'ready', 'carrying', 'lowering', 'idle'].includes(message.phase) ||
+        typeof message.confirmed !== 'boolean' || !Number.isInteger(message.generation) ||
+        Date.now() / 1000 - stamp < 0 || Date.now() / 1000 - stamp > .5 ||
+        (previous && stamp <= previous.stamp)) return;
+    if (!previous || previous.message.phase !== message.phase || previous.started !== started) {
+      const map = this.tagReports[id];
+      if (map) map.tags = map.tags.filter(tag => tag.id !== 0);
+    }
+    this.payloadReports[id] = { message, stamp, started, received: Date.now() };
+    this.render();
   }
 
   drawTagLabels(chart) {
@@ -552,6 +596,16 @@ class FleetMap {
       }
     });
     document.getElementById('target-status').textContent = this.targetFeedback;
+    const payload = Object.values(this.payloadReports);
+    const activePayload = payload.some(r => r.message.phase !== 'idle');
+    const payloadStatus = document.getElementById('payload-status');
+    payloadStatus.hidden = !activePayload;
+    payloadStatus.textContent = !activePayload ? '' : payload.some(r => Date.now() - r.received > 500)
+      ? 'Payload status unavailable'
+      : payload.some(r => r.message.phase === 'lowering') ? 'Payload lowering · camera observations resumed'
+      : this.mappedTags().some(tag => tag.zone.includes('estimated midpoint')) ? 'Payload carrying · position estimated'
+      : payload.some(r => r.message.phase === 'carrying') ? 'Payload position unavailable'
+      : 'Verifying pickup · transport waits for both drones';
     const omitted = this.room ? Object.values(drones)
       .filter(drone => drone.fusedMarker.length && roomFrame(drone.fusedFrame) !== this.room.frame)
       .map(drone => 'Drone ' + drone.id.slice(-1) + ' fused position (' + drone.fusedFrame + ')') : [];
@@ -576,6 +630,7 @@ class FleetMap {
     delete this.anchorReports[id];
     delete this.anchorStamps[id];
     delete this.tagReports[id];
+    delete this.payloadReports[id];
     this.refreshAnchors();
   }
 }
@@ -922,6 +977,8 @@ class DroneSession {
     subscribe('/pidrone/apriltag/detections', 'pidrone_pkg/TagDetection', message => this.updateDetection(message),
       { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/apriltag/map', 'pidrone_pkg/TagMap', message => fleetMap.updateTagMap(this.id, message));
+    subscribe('/pidrone/payload/status', 'pidrone_pkg/PayloadStatus', message => fleetMap.updatePayload(this.id, message),
+      { throttle_rate: 200, queue_length: 1 });
     subscribe('/pidrone/localization/fused', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),
       { throttle_rate: 200, queue_length: 1 });
     subscribe('/pidrone/localization/generation', 'std_msgs/UInt32', message => {
@@ -934,6 +991,7 @@ class DroneSession {
         delete fleetMap.anchorStamps[this.id];
         delete fleetMap.anchorReports[this.id];
         delete fleetMap.tagReports[this.id];
+        delete fleetMap.payloadReports[this.id];
         fleetMap.refreshAnchors();
       }
       this.fusionGeneration = message.data;

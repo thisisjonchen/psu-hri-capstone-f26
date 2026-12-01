@@ -52,20 +52,22 @@ class AprilTagMappingTests(unittest.TestCase):
     def setUp(self):
         self.now = 100.0
         self.maps = []
+        self.payload = []
         ros = ModuleType('rospy')
         # Exercise the mapper's default 45 degree camera mounting.
         params = {}
         ros.get_param = lambda name, default: params.get(name, default)
         ros.Time = NS(now=lambda: Stamp(self.now))
         ros.Subscriber = ros.loginfo = ros.logwarn = ros.logwarn_throttle = mock.Mock()
-        reports = {'/pidrone/apriltag/map': self.maps}
+        reports = {'/pidrone/apriltag/map': self.maps, '/pidrone/payload/observation': self.payload}
         ros.Publisher = lambda topic, *args, **kwargs: NS(
             publish=lambda msg: reports[topic].append(copy.deepcopy(msg)))
         modules = {'rospy': ros}
         for package, messages in [
-                ('geometry_msgs', {'Point': NS, 'PoseWithCovarianceStamped': Pose}),
+                ('geometry_msgs', {'Point': lambda x=0, y=0, z=0: NS(x=x, y=y, z=z), 'PoseWithCovarianceStamped': Pose}),
                 ('pidrone_pkg', {'TagDetection': NS, 'TagMap': lambda: NS(
-                    header=NS(), tag_ids=[], zones=[], positions=[], sample_counts=[])}),
+                    header=NS(), tag_ids=[], zones=[], positions=[], sample_counts=[]),
+                    'PayloadObservation': lambda: NS(header=NS()), 'PayloadStatus': NS}),
                 ('sensor_msgs', {'CameraInfo': NS}),
                 ('std_msgs', {'Bool': NS, 'UInt32': NS})]:
             modules[package] = ModuleType(package)
@@ -113,6 +115,7 @@ class AprilTagMappingTests(unittest.TestCase):
         result = self.maps[-1]
         self.assertEqual(result.header.frame_id, 'map')
         self.assertEqual(result.sample_counts, [3])
+        self.assertEqual(self.payload, [], 'floor projection is never lift evidence')
         point = result.positions[0]
         np.testing.assert_allclose((point.x, point.y, point.z),
                                    (1, 3, 0), atol=1e-7)
@@ -244,6 +247,20 @@ class AprilTagMappingTests(unittest.TestCase):
                 corner_x=[190, 250, 250, 190], corner_y=[150, 150, 90, 90]))
         point, = self.maps[-1].positions
         np.testing.assert_allclose((point.x, point.y, point.z), (1.1, 2, .5), atol=1e-7)
+        self.assertEqual(len(self.payload), 3)
+        self.assertEqual(self.payload[-1].header.stamp.to_sec(), self.now)
+        self.assertEqual(self.payload[-1].drone_height, 1)
+        self.assertAlmostEqual(self.payload[-1].position.z, .5)
+
+        self.node.payload_callback(NS(header=NS(stamp=Stamp(self.now)), phase='carrying',
+                                      confirmed=True, generation=1, run_started=90))
+        self.assertEqual(self.maps[-1].tag_ids, [])
+        self.now += .1
+        self.observe(self.now, self.now)  # No corners needed while carrying.
+        self.assertEqual(len(self.payload), 3)
+        self.node.payload_callback(NS(header=NS(stamp=Stamp(self.now)), phase='lowering',
+                                      confirmed=True, generation=1, run_started=90))
+        self.assertEqual(self.node.payload_status.phase, 'lowering')
 
 
 if __name__ == '__main__':

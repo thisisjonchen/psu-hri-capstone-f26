@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relay map-frame peer telemetry between drone1 and drone2."""
+"""Relay map-frame telemetry and agree on visual pickup before paired transport."""
 import argparse
 import asyncio
 from contextlib import AsyncExitStack
@@ -25,6 +25,8 @@ TOPICS = {
 }
 PEER_TOPIC = '/pidrone/coordination/peer'
 PREVIEW_TOPIC = '/pidrone/coordination/peer_preview'
+PAYLOAD_TOPIC = '/pidrone/payload/pair'
+PAYLOAD_INPUT = ('/pidrone/payload/status', 'pidrone_pkg/PayloadStatus')
 STATE_TIMEOUT = load_coordination_settings()['state_timeout_s']
 
 
@@ -37,18 +39,19 @@ class Client:
         self.socket, self.latest, self.error = socket, {}, None
 
     async def start(self):
-        for key, (topic, kind) in TOPICS.items():
+        for key, (topic, kind) in dict(TOPICS, payload=PAYLOAD_INPUT).items():
             await self.send({'op': 'subscribe', 'id': key, 'topic': topic, 'type': kind,
                              'queue_length': 1, 'throttle_rate': 100})
         for topic in (PEER_TOPIC, PREVIEW_TOPIC):
             await self.send({'op': 'advertise', 'topic': topic, 'type': 'pidrone_pkg/PeerState'})
+        await self.send({'op': 'advertise', 'topic': PAYLOAD_TOPIC, 'type': PAYLOAD_INPUT[1]})
         self.receiver = asyncio.create_task(self.receive())
 
     async def send(self, message):
         await self.socket.send(json.dumps(message, allow_nan=False))
 
     async def receive(self):
-        keys = {value[0]: key for key, value in TOPICS.items()}
+        keys = {value[0]: key for key, value in dict(TOPICS, payload=PAYLOAD_INPUT).items()}
         try:
             async for packet in self.socket:
                 message = json.loads(packet)
@@ -149,6 +152,40 @@ def peer_messages(snapshots, now, received_now):
     return topics, messages
 
 
+def payload_messages(snapshots, now, received_now):
+    """Optional barrier: both routines at carry height with same-attempt lift evidence.
+
+    Called only after peer_messages validates the common room and telemetry.
+    No missing payload report can affect ordinary peer telemetry.
+    """
+    try:
+        reports = []
+        for snapshot in snapshots:
+            report, received = snapshot['payload']
+            start = stamp({'stamp': report['run_started']})
+            observed = stamp({'stamp': report['observation_stamp']})
+            if (not 0 <= received_now - received <= STATE_TIMEOUT or
+                    not fresh(stamp(report['header']), now, STATE_TIMEOUT) or
+                    snapshot['mode'][0]['mode'] != 'FLYING' or
+                    report['header']['frame_id'] != snapshot['pose'][0]['header']['frame_id'] or
+                    report['generation'] != snapshot['generation'][0]['data'] or
+                    report['phase'] not in ('ready', 'carrying') or report['confirmed'] is not True or
+                    not 0 < start <= observed <= stamp(report['header']) or
+                    (report['phase'] == 'ready' and not fresh(observed, now, STATE_TIMEOUT))):
+                return []
+            reports.append(report)
+        if abs(stamp({'stamp': reports[0]['run_started']}) -
+               stamp({'stamp': reports[1]['run_started']})) > STATE_TIMEOUT:
+            return []
+        evidence = [dict(r['header'], stamp=r['observation_stamp'])
+                    for r in reports if r['phase'] == 'ready']
+        header = min([r['header'] for r in reports] + evidence +
+                     [s['pose'][0]['header'] for s in snapshots], key=stamp)
+        return [dict(r, header=header, phase='carrying') for r in reports]
+    except (KeyError, TypeError, ValueError, IndexError, OverflowError):
+        return []
+
+
 async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:9090')):
     """Wait for both ROS connections and reconnect until the laptop server stops."""
     from websockets.asyncio.client import connect
@@ -176,11 +213,18 @@ async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:90
                 deadline = time.monotonic()
                 while not stop.is_set():
                     try:
-                        topics, messages = peer_messages([c.snapshot() for c in clients], time.time(), time.monotonic())
+                        snapshots = [c.snapshot() for c in clients]
+                        now, received_now = time.time(), time.monotonic()
+                        topics, messages = peer_messages(snapshots, now, received_now)
                         # Both sends start together; a stalled connection ends this pair.
                         await asyncio.wait_for(asyncio.gather(*(
                             client.send({'op': 'publish', 'topic': topic, 'msg': message})
                             for client, topic, message in zip(clients, topics, messages))), timeout=.1)
+                        pickup = payload_messages(snapshots, now, received_now)
+                        if pickup:
+                            await asyncio.wait_for(asyncio.gather(*(
+                                client.send({'op': 'publish', 'topic': PAYLOAD_TOPIC, 'msg': message})
+                                for client, message in zip(clients, pickup))), timeout=.1)
                         status = ('Relaying preflight peer telemetry.' if all(t == PREVIEW_TOPIC for t in topics)
                                   else 'Relaying flight peer telemetry.' if all(t == PEER_TOPIC for t in topics)
                                   else 'Relaying takeoff-transition peer telemetry.')

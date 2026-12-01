@@ -21,6 +21,74 @@ class RosConsoleHandler(logging.StreamHandler):
 
 
 class RoutineControlTest(unittest.TestCase):
+    def test_payload_routine_verifies_after_attachment_climb_and_before_transport(self):
+        for confirmed in (True, False):
+            events = []
+            drone = mock.Mock(takeoff_height=.25, start_at=100)
+            for name in ('takeoff', 'hover', 'move_to_altitude', 'move_forward', 'finish'):
+                getattr(drone, name).side_effect = lambda *args, name=name, **kwargs: events.append(name)
+            payload = mock.Mock()
+            payload.tracker.settings = {'min_drone_rise_m': .15}
+            def verify():
+                events.append('verify')
+                return confirmed
+            payload.wait_for_pickup.side_effect = verify
+            script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'payload_carry.py')
+            with mock.patch.dict(sys.modules, {'flight.drone_controller': NS(Drone=lambda: drone)}):
+                routine = runpy.run_path(script)
+            routine['main'].__globals__.update(PayloadMonitor=lambda _: payload,
+                                               time=NS(time=lambda: 100))
+            with mock.patch.object(sys, 'argv', ['payload_carry.py', '--fly', '--attach-seconds', '5']):
+                routine['main']()
+            self.assertEqual(events[:4], ['takeoff', 'hover', 'move_to_altitude', 'verify'])
+            self.assertEqual('move_forward' in events, confirmed)
+            self.assertEqual(events[-1], 'finish')
+            payload.lowering.assert_called_once()
+            payload.close.assert_called_once()
+
+    def test_pickup_gate_holds_until_fresh_pair_agreement_without_disarming(self):
+        from flight.payload import PayloadMonitor
+        sys.modules['pidrone_pkg.msg'].PayloadObservation = NS
+        sys.modules['pidrone_pkg.msg'].PayloadStatus = lambda: NS(header=NS())
+        self.ros.Time.from_sec = Stamp
+        self.ros.ROSException = type('ROSException', (Exception,), {})
+        monitor = PayloadMonitor(self.drone)
+        self.addCleanup(monitor.close)
+        self.drone.start_at = self.fusion.ros_now - 2
+        monitor.frame, monitor.generation = 'map', 1
+        monitor.tracker.confirmed = True
+        monitor.tracker.last_stamp = self.fusion.ros_now
+        agreement = NS(header=NS(stamp=Stamp(self.fusion.ros_now - 1), frame_id='map'),
+                       run_started=Stamp(self.drone.start_at), generation=1,
+                       phase='carrying', confirmed=True)
+        monitor.accept_pair(agreement)
+        with mock.patch.object(self.drone, 'hover') as hover, \
+                mock.patch.object(self.drone, 'disarm') as disarm, \
+                mock.patch.object(self.drone, 'finish') as finish, \
+                mock.patch.object(monitor.publisher, 'publish', wraps=monitor.publisher.publish) as publish:
+            original_publish = monitor.publisher.publish._mock_wraps
+            failed = [False]
+            def publish_once_available(msg):
+                if not failed[0]:
+                    failed[0] = True
+                    raise self.ros.ROSException('transport unavailable')
+                return original_publish(msg)
+            publish.side_effect = publish_once_available
+            def tick(seconds):
+                self.assertEqual(monitor.phase, 'ready')
+                agreement.header.stamp = Stamp(self.fusion.ros_now)
+                monitor.accept_pair(agreement)
+            hover.side_effect = tick
+            self.assertTrue(monitor.wait_for_pickup())
+            self.assertEqual(hover.call_args_list, [mock.call(.1), mock.call(.1)])
+            disarm.assert_not_called()
+            finish.assert_not_called()
+        self.assertEqual(monitor.phase, 'carrying')
+        status = self.fusion.messages['/pidrone/payload/status'][-1]
+        self.assertEqual(status.observation_stamp.to_sec(), self.fusion.ros_now)
+        monitor.lowering()
+        self.assertEqual(self.fusion.messages['/pidrone/payload/status'][-1].phase, 'lowering')
+
     def setUp(self):
         self.fusion = fusion_helpers.FusionNodeTest()
         self.fusion.setUp()

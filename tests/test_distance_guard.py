@@ -410,6 +410,29 @@ class DistancePIDTest(unittest.TestCase):
 
 
 class PeerRelayTest(unittest.TestCase):
+    def test_payload_barrier_requires_both_fresh_confirmations_from_same_run(self):
+        snapshots = [self.snapshot(), self.snapshot()]
+        for snapshot in snapshots:
+            snapshot['payload'] = ({'header': snapshot['pose'][0]['header'],
+                'run_started': {'secs': 90, 'nsecs': 0}, 'generation': 0,
+                'observation_stamp': {'secs': 100, 'nsecs': 0},
+                'phase': 'ready', 'confirmed': True}, 10)
+        check = self.module['payload_messages']
+        self.assertEqual(len(check(snapshots, 100.1, 10.1)), 2)
+        for field, value in [('confirmed', False), ('phase', 'verifying'), ('generation', 1),
+                             ('run_started', {'secs': 80, 'nsecs': 0}),
+                             ('observation_stamp', {'secs': 99, 'nsecs': 0})]:
+            original = snapshots[1]['payload'][0][field]
+            snapshots[1]['payload'][0][field] = value
+            self.assertEqual(check(snapshots, 100.1, 10.1), [])
+            snapshots[1]['payload'][0][field] = original
+        self.assertEqual(check(snapshots, 100.6, 10.1), [])
+        self.assertEqual(check(snapshots, 100.1, 10.6), [])
+        # One recipient already crossing the barrier must not strand the other.
+        snapshots[0]['payload'][0]['phase'] = 'carrying'
+        snapshots[0]['payload'][0]['observation_stamp']['secs'] = 99
+        self.assertEqual(len(check(snapshots, 100.1, 10.1)), 2)
+
     def setUp(self):
         path = Path(__file__).resolve().parents[1] / 'tools' / 'dashboard' / 'peer_relay.py'
         self.module = runpy.run_path(str(path))
