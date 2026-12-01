@@ -10,11 +10,16 @@
 namespace pals {
 namespace {
 constexpr double gravity_m_s2 = 9.8;
+constexpr double uwb_range_check_variance = .10*.10;
+// Repeated slant ranges can share a persistent bias. Give them less authority
+// than the short-term innovation check suggests.
+constexpr double uwb_range_fusion_variance = .45*.45;
 const Vec gravity(0., 0., -gravity_m_s2);
 std::array<double, 225> density() {
     std::array<double, 225> result = {};
     const double noise[] = {0., .3*.3, .015*.015, .02*.02, .001*.001};
     for (int i=0; i<15; ++i) result[16*i]=noise[i/3];
+    result[16*5]=vertical_accel_noise_stddev*vertical_accel_noise_stddev;
     return result;
 }
 const auto noise = density();
@@ -31,6 +36,24 @@ void block(cv::Mat& m, int row, int column, const Rotation& value) {
     cv::Mat(value).copyTo(m(cv::Rect(column,row,3,3)));
 }
 cv::Mat column(const Vec& v) { return cv::Mat(v).clone(); }
+double corner_strength(const cv::Mat& image, int x, int y) {
+    int sum_xx=0, sum_xy=0, sum_yy=0;
+    for (int dy=-3;dy<=3;++dy) {
+        const auto* row=image.ptr<unsigned char>(y+dy);
+        const auto* above=image.ptr<unsigned char>(y+dy-1);
+        const auto* below=image.ptr<unsigned char>(y+dy+1);
+        for (int dx=-3;dx<=3;++dx) {
+            const int column=x+dx;
+            const int gx=int(row[column+1])-int(row[column-1]);
+            const int gy=int(below[column])-int(above[column]);
+            sum_xx+=gx*gx;
+            sum_xy+=gx*gy;
+            sum_yy+=gy*gy;
+        }
+    }
+    // Twice the smaller eigenvalue measures how well the patch constrains motion in both directions.
+    return sum_xx+sum_yy-std::hypot(double(sum_xx-sum_yy),double(2*sum_xy));
+}
 std::vector<int> spread(int size, int limit) {
     std::vector<int> result;
     const int count=std::min(size,limit);
@@ -68,8 +91,6 @@ void Profile::validate() const {
     require(std::isfinite(delay) && delay>=0. && delay<=.4,"Live fusion delay must be in [0, 0.4]");
     require(std::isfinite(camera_delay) && camera_delay>=0. && camera_delay<=delay,
             "Camera delay must fit within the fusion delay");
-    require(std::isfinite(uwb_delay) && uwb_delay>=0. && uwb_delay<=delay,
-            "UWB delay must fit within the fusion delay");
     require(std::isfinite(initial_rest_seconds) && initial_rest_seconds>0. && initial_uwb_fixes>0,
             "Startup requires a positive rest duration and UWB fix count");
     require(std::isfinite(camera_min_height) && std::isfinite(camera_max_floor_distance)
@@ -112,18 +133,21 @@ Imu calibrated_imu(double duration,const Quaternion& q,const Vec& dv,const Profi
     return sample;
 }
 
-bool Filter::predict(const Imu& sample, double end) {
+bool Filter::predict(const Imu& sample, double end, double* bias_up_delta) {
+    return predict(sample,end,bias_up_delta,noise.data());
+}
+bool Filter::predict(const Imu& sample,double end,double* bias_up_delta,const double* process_noise) {
     if (!(end>stamp && end-stamp<=.2)) return false;
     auto s=state; auto p=covariance;
     const auto packet=sample.packet();
-    if (pals_ekf_predict_integrated(s.data(),p.data(),packet.data(),gravity.val,noise.data(),stamp,end)) return false;
+    if (predict_integrated(s.data(),p.data(),packet.data(),gravity.val,process_noise,stamp,end,bias_up_delta)) return false;
     state=s; covariance=p; stamp=end;
     return true;
 }
 bool Filter::project(const std::vector<Imu>& samples) {
-    return project(samples.begin(),samples.end());
+    return project(samples.begin(),samples.end(),nullptr,noise.data());
 }
-bool Filter::project(ImuIterator begin,ImuIterator end) {
+bool Filter::project(ImuIterator begin,ImuIterator end,double* bias_up_delta,const double* process_noise) {
     if (begin==end) return true;
     std::vector<double> intervals; intervals.reserve((end-begin)*9);
     for (auto it=begin;it!=end;++it) {
@@ -134,8 +158,8 @@ bool Filter::project(ImuIterator begin,ImuIterator end) {
     }
     if (intervals.empty()) return true;
     auto s=state; auto p=covariance;
-    if (pals_ekf_project_integrated(s.data(),p.data(),intervals.data(),intervals.size()/9,
-        gravity.val,noise.data(),stamp)) return false;
+    if (project_integrated(s.data(),p.data(),intervals.data(),intervals.size()/9,
+        gravity.val,process_noise,stamp,bias_up_delta)) return false;
     state=s; covariance=p; stamp=intervals[intervals.size()-8];
     return true;
 }
@@ -156,8 +180,24 @@ bool Filter::correct_range(double distance,const Profile& profile,double* innova
     return correct((cv::Mat_<double>(1,1)<<distance-predicted),h,cv::Mat::eye(1,1,CV_64F)*(.02*.02),6.63);
 }
 bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSample>& ranges,
-                     const Profile& profile) {
+                     const Profile& profile,ProjectionTrace* trace,double vertical_accel_noise_scale) {
+    double range_velocity_delta=0.;
+    double* bias_up_delta=nullptr;
+    if (trace) {
+        trace->range_count=0;
+        trace->imu_velocity_delta=trace->accel_bias_velocity_delta=0.;
+        bias_up_delta=&trace->accel_bias_velocity_delta;
+    }
     if (samples.empty()) return true;
+    const double* process_noise=noise.data();
+    std::array<double,225> scaled_noise;
+    if (vertical_accel_noise_scale!=1.) {
+        if (!std::isfinite(vertical_accel_noise_scale) || vertical_accel_noise_scale<=0.) return false;
+        scaled_noise=noise;
+        // The velocity process noise block is in world axes. Index 5 is vertical velocity.
+        scaled_noise[16*5]*=vertical_accel_noise_scale*vertical_accel_noise_scale;
+        process_noise=scaled_noise.data();
+    }
     Filter projected=*this;
     auto next=samples.begin();
     double last_range=stamp;
@@ -167,39 +207,82 @@ bool Filter::project(const std::vector<Imu>& samples,const std::vector<RangeSamp
         last_range=range.stamp;
         const auto begin=next;
         while (next!=samples.end() && next->stamp<=range.stamp) ++next;
-        if (!projected.project(begin,next)) return false;
+        if (!projected.project(begin,next,bias_up_delta,process_noise)) return false;
         if (range.stamp>projected.stamp && (next==samples.end()
-            || !projected.predict(*next,range.stamp))) return false;
+            || !projected.predict(*next,range.stamp,bias_up_delta,process_noise))) return false;
         // A gated range is skipped; only invalid IMU prediction fails projection.
-        projected.correct_range(range.distance,profile);
+        const double velocity_before=projected.state[5];
+        const bool accepted=projected.correct_range(range.distance,profile);
+        if (trace) {
+            const double change=projected.state[5]-velocity_before;
+            range_velocity_delta+=change;
+            if (trace->range_count<trace->ranges.size())
+                trace->ranges[trace->range_count++]={range.stamp,change,accepted};
+        }
     }
-    if (!projected.project(next,samples.end())) return false;
+    if (!projected.project(next,samples.end(),bias_up_delta,process_noise)) return false;
+    if (trace) {
+        trace->imu_velocity_delta=projected.state[5]-state[5]-range_velocity_delta
+            -trace->accel_bias_velocity_delta;
+    }
     *this=projected;
     return true;
 }
-bool vertical_output(const Filter& estimate, const Filter* previous,
-                     const std::vector<Imu>& intervals, std::array<double,2>& output) {
+bool track_motion_output(const Filter& estimate, const Filter* previous,
+                         const std::vector<Imu>& intervals, std::array<double,2>& vertical,
+                         double* imu_velocity_delta, std::array<double,2>* fast_vertical,
+                         cv::Vec2d* horizontal) {
     if (!std::isfinite(estimate.stamp) || !std::isfinite(estimate.state[2])
         || !std::isfinite(estimate.state[5])) return false;
     // Output may pause while range is unavailable even though fusion keeps running.
     // After a gap, resume from the fresh EKF instead of projecting an expired output.
     if (!previous || estimate.stamp-previous->stamp>.5) {
-        output={{estimate.state[2],estimate.state[5]}};
+        vertical={{estimate.state[2],estimate.state[5]}};
+        if (fast_vertical) *fast_vertical=vertical;
+        if (horizontal) *horizontal=cv::Vec2d(estimate.state.data()+3);
+        if (imu_velocity_delta) *imu_velocity_delta=0.;
         return true;
     }
     Filter predicted=*previous;
-    return predicted.project(intervals) && !pals_ekf_vertical_output(output.data(),
-        estimate.state[2],estimate.state[5],predicted.state[5]-previous->state[5],
-        estimate.stamp-previous->stamp);
+    if (!predicted.project(intervals)) return false;
+    const Vec delta=predicted.velocity()-previous->velocity();
+    if (imu_velocity_delta) *imu_velocity_delta=delta[2];
+    const double dt=estimate.stamp-previous->stamp;
+    if (pals_ekf_vertical_output(vertical.data(),estimate.state[2],estimate.state[5],delta[2],dt)) return false;
+    if (fast_vertical && track_vertical_output(fast_vertical->data(),estimate.state[2],estimate.state[5],
+                                                delta[2],dt,velocity_output_time_constant)) *fast_vertical=vertical;
+    if (horizontal) {
+        const cv::Vec2d reference(estimate.state.data()+3);
+        const cv::Vec2d prediction=*horizontal+cv::Vec2d(delta[0],delta[1]);
+        const double decay=std::exp(-dt/velocity_output_time_constant);
+        *horizontal=reference+decay*(prediction-reference);
+    }
+    return true;
 }
 bool Filter::correct(const cv::Mat& innovation, const cv::Mat& h, const cv::Mat& r, double gate, bool xy_only) {
+    return correct(innovation,h,r,gate,xy_only ? CorrectionKind::horizontal_position : CorrectionKind::full);
+}
+bool Filter::correct(const cv::Mat& innovation, const cv::Mat& h, const cv::Mat& r, double gate,
+                     CorrectionKind kind) {
     if (!cv::checkRange(innovation) || !cv::checkRange(h) || !cv::checkRange(r)) return false;
     auto s=state; auto p=covariance;
     cv::Mat total(r.rows,r.cols,CV_64F); double nis=0.;
-    if (pals_ekf_correct(s.data(),p.data(),innovation.ptr<double>(),h.ptr<double>(),r.ptr<double>(),
-                         innovation.rows,gate,xy_only,total.ptr<double>(),&nis)) return false;
+    if (correct_state(s.data(),p.data(),innovation.ptr<double>(),h.ptr<double>(),r.ptr<double>(),
+                      innovation.rows,gate,kind,total.ptr<double>(),&nis)) return false;
     state=s; covariance=p;
     return true;
+}
+bool Filter::correct_floor_tilt(const Vec& force) {
+    const double magnitude=cv::norm(force);
+    if (!std::isfinite(magnitude) || std::abs(magnitude-gravity_m_s2)>.5 || force[2]<=9.) return false;
+    const Vec up=rotation(quaternion()).t()*Vec(0.,0.,1.);
+    const Vec innovation=force/magnitude-up;
+    const auto derivative=skew(up);
+    cv::Mat h=cv::Mat::zeros(2,15,CV_64F);
+    for (int i=0;i<2;++i) for (int j=0;j<3;++j) h.at<double>(i,6+j)=derivative(i,j);
+    // Reference calibrated gravity; cover residual accelerometer bias and floor vibration in the noise.
+    return correct((cv::Mat_<double>(2,1)<<innovation[0],innovation[1]),h,
+                   cv::Mat::eye(2,2,CV_64F)*(.04*.04),9.21,CorrectionKind::floor_tilt);
 }
 void Filter::reset_height(double height,const Vec& attitude_jacobian,double variance) {
     // The new height comes from range and attitude, not the rejected height prior.
@@ -261,13 +344,15 @@ bool Snapshot::range_ready(double now) const {
 bool Snapshot::ready(double now, const Filter& estimate, std::string& reason) const {
     const double current=now-origin_ns/1.e9;
     if (!fault.empty()) reason=fault;
+    else if (!initialized && !uwb_reference_valid) reason="UWB room reference lost; restart localization on the floor";
+    else if (waiting_for_uwb) reason="Initializing: waiting for enough valid UWB fixes";
     else if (!initialized) reason="Initializing: disarmed, still on floor, facing +Y with fresh ToF";
     else if (!reference_valid) reason="Reference lost: restart SE on the floor before flight";
     else if (!range_ready(now)) reason="Waiting: fresh ToF height";
     else if (!(current-estimate.stamp>=0. && current-estimate.stamp<=.15)) reason="Waiting: fresh state estimate";
     else if (current-delay-horizontal_aid>.5 && current>takeoff_deadline) reason="Waiting: camera tracking or confirmed rest on floor";
     else if (!estimate.navigation_variance_valid()) reason="Waiting: position or velocity uncertainty too high";
-    else { reason=room_aligned ? "Ready" : "Ready: local XY only"; return true; }
+    else { reason="Ready"; return true; }
     return false;
 }
 
@@ -292,11 +377,16 @@ std::vector<Vec> Camera::undistort(const std::vector<cv::Point2d>& pixels) const
     return result;
 }
 LiveEKF::LiveEKF(const Profile& p):profile_(p) { p.validate(); }
-void LiveEKF::clear_rest() { rest_since_=0; initial_.clear(); uwb_initial_.clear(); }
+void LiveEKF::clear_rest() {
+    rest_since_=0; initial_.clear(); uwb_initial_.clear();
+    floor_force_=Vec(0.,0.,0.); floor_force_duration_=0.;
+}
 void LiveEKF::mode(const std::string& value,double received) {
     if (value!=mode_) {
         takeoff_handoff_=value=="FLYING" && mode_=="ARMED" && origin_ns_
             && reference_valid_ && rest_since_ && was_stationary_;
+        floor_tilt_after_=last_imu_;
+        floor_force_=Vec(0.,0.,0.); floor_force_duration_=0.;
     }
     mode_=value; mode_at_=received;
     if (!ground_rest_allowed()) clear_rest();
@@ -347,18 +437,19 @@ void LiveEKF::image(std::int64_t stamp,const std::vector<unsigned char>& encoded
     queue(m);
 }
 void LiveEKF::uwb(std::int64_t stamp,double x,double y,double variance) {
-    if (stamp<=0 || !uwb_reference_valid_ || !fault_.empty() || (origin_ns_ && !room_aligned_)) return;
-    stamp-=std::llround(profile_.uwb_delay*1.e9);
-    if (stamp<=0 || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(variance) || variance<=0.) return;
-    if (!origin_ns_) {
-        if (rest_since_ && stamp>=rest_since_) uwb_initial_.push_back({stamp,x,y,variance});
-        return;
-    }
+    if (origin_ns_ || stamp<=0 || !uwb_reference_valid_ || !fault_.empty()
+        || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(variance) || variance<=0.) return;
+    if (rest_since_ && stamp>=rest_since_ && (uwb_initial_.empty() || stamp>uwb_initial_.back().stamp))
+        uwb_initial_.push_back({stamp,x,y,variance});
+}
+void LiveEKF::uwb_ranges(std::int64_t stamp,const std::vector<UwbRange>& ranges) {
+    if (!origin_ns_ || stamp<=0 || !uwb_reference_valid_ || !fault_.empty()
+        || ranges.size()<3 || ranges.size()>4) return;
     Measurement m;
     m.stamp=(stamp-origin_ns_)/1.e9;
+    if (m.stamp<=0. || m.stamp<=closed_through_) { ++uwb_late_; return; }
     m.sensor="uwb";
-    m.xy=cv::Vec2d(x,y);
-    m.value=variance;
+    m.uwb_ranges=ranges;
     queue(m);
 }
 
@@ -422,12 +513,17 @@ void LiveEKF::imu(std::int64_t ns,Imu sample,double received,const Vec& force,co
     if (!origin_ns_) {
         if (!rest_since_) return;
         initial_.push_back({force,rate,range_.value,ns});
-        if ((ns-initial_.front().stamp)/1.e9<profile_.initial_rest_seconds) return;
+        if ((ns-rest_since_)/1.e9<profile_.initial_rest_seconds) return;
+        // Startup can wait indefinitely. Keep both averages in the current rest window.
+        while ((ns-initial_.front().stamp)/1.e9>profile_.initial_rest_seconds) initial_.pop_front();
+        while (!uwb_initial_.empty() && (ns-uwb_initial_.front().stamp)/1.e9>profile_.initial_rest_seconds)
+            uwb_initial_.pop_front();
+        if (uwb_initial_.size()<static_cast<std::size_t>(profile_.initial_uwb_fixes)) return;
         double tag_x=0.,tag_y=0.,tag_variance=0.; int fixes=0;
         for (const auto& f:uwb_initial_) if (f.stamp<=ns) {
             tag_x+=f.x; tag_y+=f.y; tag_variance+=f.variance; ++fixes;
         }
-        const bool have_uwb=fixes>=profile_.initial_uwb_fixes;
+        if (fixes<profile_.initial_uwb_fixes) return;
         Vec mean_force(0.,0.,0.),mean_rate(0.,0.,0.); double distance=0.;
         for (const auto& s:initial_) { mean_force+=s.force; mean_rate+=s.rate; distance+=s.range; }
         const double count=initial_.size(); mean_force/=count; mean_rate/=count; distance/=count;
@@ -440,21 +536,23 @@ void LiveEKF::imu(std::int64_t ns,Imu sample,double received,const Vec& force,co
         const Rotation r=rotation(q);
         const double height=-(r*profile_.range_offset+distance*(r*profile_.range_beam))[2];
         if (!std::isfinite(height) || height<=0.) { fault_="Invalid initial floor geometry"; return; }
-        Vec initial_xy(0.,0.,0.);
-        double xy_variance=0.;
-        if (have_uwb) {
-            initial_xy=Vec(tag_x/fixes,tag_y/fixes,0.)-r*profile_.uwb_offset;
-            xy_variance=tag_variance/fixes;
-        }
-        filter_.initialize(initial_xy[0],initial_xy[1],xy_variance,height,q,
+        const Vec initial_xy=Vec(tag_x/fixes,tag_y/fixes,0.)-r*profile_.uwb_offset;
+        filter_.initialize(initial_xy[0],initial_xy[1],tag_variance/fixes,height,q,
                            mean_force-r.t()*Vec(0.,0.,gravity_m_s2),mean_rate);
-        room_aligned_=have_uwb;
         origin_ns_=ns; ground_range_=distance; initial_.clear(); uwb_initial_.clear(); return;
     }
     const double dt=stamp-last_imu_;
     sample.stamp=stamp; imu_.push_back(sample); last_imu_=stamp;
     if (stationary) {
         Measurement m; m.stamp=stamp; m.sensor="zero_velocity"; queue(m);
+        if (mode_=="DISARMED" && was_stationary_) {
+            floor_force_+=force*dt; floor_force_duration_+=dt;
+            if (floor_force_duration_>=.2) {
+                m.sensor="floor_tilt"; m.force=floor_force_/floor_force_duration_;
+                m.value=floor_force_duration_; queue(m);
+                floor_force_=Vec(0.,0.,0.); floor_force_duration_=0.;
+            }
+        }
         if (was_stationary_) {
             stationary_angle_+=rate*dt; stationary_duration_+=dt;
             if (stationary_duration_>=.2) {
@@ -497,8 +595,9 @@ void LiveEKF::drain(double through) {
                 range_trace_.velocity_after=filter_.state[5];
                 range_trace_.bias_up_after=(rotation(filter_.quaternion())*filter_.acceleration_bias())[2];
             }
+            if (m.sensor=="uwb" && !accepted) ++uwb_rejected_;
             check_reference(stamp);
-            if (accepted && (m.sensor=="range" || m.sensor=="camera" || m.sensor=="zero_velocity")) {
+            if (accepted && (m.sensor=="range" || m.sensor=="camera" || m.sensor=="zero_velocity" || m.sensor=="uwb")) {
                 last_aid_[m.sensor]=stamp;
                 if (m.sensor=="camera") takeoff_handoff_=false;
             }
@@ -517,6 +616,13 @@ bool LiveEKF::mean_rate(double start,double end,Vec& rate) const {
     rate/=(end-start); return true;
 }
 bool LiveEKF::correct(const Measurement& m) {
+    if (m.sensor=="floor_tilt") {
+        if (mode_!="DISARMED" || !was_stationary_ || !rest_since_
+            || m.stamp-m.value<std::max(floor_tilt_after_,(rest_since_-origin_ns_)/1.e9)
+            || !filter_.correct_floor_tilt(m.force)) return false;
+        ++floor_tilt_updates_;
+        return true;
+    }
     if (m.sensor=="camera") {
         Vec rate; if (!mean_rate(m.value,m.end,rate)) return false;
         try { return correct_camera(m,rate); } catch (const cv::Exception&) { return false; }
@@ -538,18 +644,7 @@ bool LiveEKF::correct(const Measurement& m) {
         range_trace_.ground_reset=true;
         return true;
     }
-    if (m.sensor=="uwb") {
-        const Rotation r=rotation(filter_.quaternion());
-        const Vec tag=filter_.position()+r*profile_.uwb_offset;
-        const Rotation derivative=-r*skew(profile_.uwb_offset);
-        cv::Mat h=cv::Mat::zeros(2,15,CV_64F);
-        for (int i=0;i<2;++i) {
-            h.at<double>(i,i)=1.;
-            for (int j=0;j<3;++j) h.at<double>(i,6+j)=derivative(i,j);
-        }
-        return filter_.correct((cv::Mat_<double>(2,1)<<m.xy[0]-tag[0],m.xy[1]-tag[1]),
-                               h,cv::Mat::eye(2,2,CV_64F)*m.value,9.21,true);
-    }
+    if (m.sensor=="uwb") return correct_uwb(m);
     cv::Mat h=cv::Mat::zeros(3,15,CV_64F);
     if (m.sensor=="zero_velocity") {
         block(h,0,3,Rotation::eye()); block(h,0,6,skew(filter_.velocity())*rotation(filter_.quaternion()));
@@ -557,6 +652,51 @@ bool LiveEKF::correct(const Measurement& m) {
     }
     block(h,0,12,Rotation::eye());
     return filter_.correct(column(m.rate-filter_.gyro_bias()),h,cv::Mat::eye(3,3,CV_64F)*(.015*.015/m.value),11.34);
+}
+bool LiveEKF::correct_uwb(const Measurement& m) {
+    const auto height_aid=last_aid_.find("range");
+    if (height_aid==last_aid_.end() || m.stamp-height_aid->second>.5) return false;
+    const Rotation r=rotation(filter_.quaternion());
+    const Vec tag=filter_.position()+r*profile_.uwb_offset;
+    const Rotation attitude_derivative=-r*skew(profile_.uwb_offset);
+    const cv::Mat covariance=filter_.public_covariance();
+    cv::Mat h=cv::Mat::zeros(4,15,CV_64F);
+    cv::Mat residual(4,1,CV_64F);
+    std::array<double,4> variances;
+    cv::Matx22d geometry=cv::Matx22d::zeros();
+    int used=0;
+    // Gate every link against the same prior before any range can move it.
+    for (const auto& measurement:m.uwb_ranges) {
+        if (!finite(measurement.anchor) || !std::isfinite(measurement.distance)
+            || measurement.distance<=0.) continue;
+        const Vec delta=tag-measurement.anchor;
+        const double predicted=cv::norm(delta);
+        if (!std::isfinite(predicted) || predicted<=1.e-6) continue;
+        const Vec direction=delta/predicted, attitude=attitude_derivative.t()*direction;
+        const cv::Mat row=h.row(used);
+        auto* derivative=h.ptr<double>(used);
+        for (int j=0;j<3;++j) {
+            derivative[j]=direction[j];
+            derivative[6+j]=attitude[j];
+        }
+        const double error=measurement.distance-predicted;
+        const cv::Mat projected=row*covariance;
+        const double variance=uwb_range_check_variance+projected.dot(row);
+        if (!(variance>0.)) continue;
+        const double score=error*error/variance;
+        if (!std::isfinite(score) || score>6.25) continue;  // 2.5 sigma per link.
+        // Downweight marginal links starting at one sigma.
+        variances[used]=uwb_range_fusion_variance*std::max(1.,score);
+        residual.at<double>(used)=error;
+        const cv::Vec2d xy(direction[0],direction[1]);
+        geometry+=xy*xy.t();
+        ++used;
+    }
+    if (used<3 || cv::determinant(geometry)<=1.e-6) return false;
+    cv::Mat noise=cv::Mat::zeros(used,used,CV_64F);
+    for (int i=0;i<used;++i) noise.at<double>(i,i)=variances[i];
+    const double gate=used==3 ? 11.34 : 13.28;  // 99% chi-square, one dimension per link.
+    return filter_.correct(residual.rowRange(0,used),h.rowRange(0,used),noise,gate,true);
 }
 bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
     const double duration=m.end-m.value;
@@ -572,8 +712,21 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
         profile_.camera_offset.val,camera.rays.front().val,camera.rays.size(),0.,
         profile_.camera_min_height,profile_.camera_max_floor_distance,indices.data());
     if (count<8) return false;
+    // Grid centers are eight pixels from cell edges, leaving room for the local gradient window.
+    using Candidate=std::pair<double,cv::Point2f>;
+    std::vector<Candidate> candidates;
+    candidates.reserve(count);
+    for (int i=0;i<count;++i) {
+        const auto& point=camera.centers[indices[i]];
+        candidates.emplace_back(corner_strength(m.image,int(point.x),int(point.y)),point);
+    }
+    std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){
+        return a.first>b.first;
+    });
     std::vector<cv::Point2f> points,back,forward;
-    for (int i:spread(count,48)) points.emplace_back(camera.centers[indices[i]]);
+    const auto track_count=std::min<std::size_t>(30,candidates.size());
+    points.reserve(track_count);
+    for (std::size_t i=0;i<track_count;++i) points.push_back(candidates[i].second);
     std::vector<unsigned char> found_back,found_forward; std::vector<float> error_back,error_forward;
     const cv::TermCriteria criteria(cv::TermCriteria::COUNT|cv::TermCriteria::EPS,30,.01);
     cv::calcOpticalFlowPyrLK(m.image,m.previous,points,back,found_back,error_back,cv::Size(15,15),2,criteria,0,1.e-4);
@@ -637,8 +790,14 @@ bool LiveEKF::correct_camera(const Measurement& m,const Vec& rate) {
 Snapshot LiveEKF::snapshot() const {
     Snapshot s; s.initialized=origin_ns_!=0; s.origin_ns=origin_ns_; s.filter=filter_; s.delay=profile_.delay;
     s.range_trace=range_trace_;
-    s.reference_valid=reference_valid_; s.room_aligned=room_aligned_; s.fault=fault_;
+    s.reference_valid=reference_valid_; s.fault=fault_;
+    s.uwb_reference_valid=uwb_reference_valid_;
+    s.uwb_late=uwb_late_; s.uwb_rejected=uwb_rejected_;
+    s.floor_tilt_updates=floor_tilt_updates_;
+    s.waiting_for_uwb=!s.initialized && rest_since_ &&
+        (last_imu_ns_-rest_since_)/1.e9>=profile_.initial_rest_seconds;
     if (last_aid_.count("range")) s.range_aid=last_aid_.at("range");
+    if (last_aid_.count("uwb")) s.uwb_aid=last_aid_.at("uwb");
     for (const char* name:{"camera","zero_velocity"})
         if (last_aid_.count(name)) s.horizontal_aid=std::max(s.horizontal_aid,last_aid_.at(name));
     if (takeoff_handoff_ && last_aid_.count("zero_velocity")) {

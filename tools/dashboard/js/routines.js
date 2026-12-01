@@ -1,11 +1,34 @@
 'use strict';
 
 let routineRunner = null;
+const RESTART_STREAM = 'application/x-ndjson';
+
+async function readRestartResponse(body, onProgress) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error('Restart connection ended before a result arrived. Reconnect to inspect the drone before retrying.');
+      buffer += decoder.decode(value, { stream: true });
+      let newline;
+      while ((newline = buffer.indexOf('\n')) !== -1) {
+        const event = JSON.parse(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        if (event.progress === undefined) return event;
+        onProgress(event.progress);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 function confirmRestart(names, action = 'Restart') {
   // Fusion locks map +Y when its node starts, so confirm placement first.
   return window.confirm(action + ' ' + names + '?\n\nLeave powered for a few minutes first. ' +
-    'Keep props off and drones disarmed, still on the floor and facing map +Y until complete.');
+    'Keep drones disarmed, still on the floor and facing map +Y until complete.');
 }
 
 // Each terminal attaches to its drone's `pidrone` screen session through the laptop
@@ -26,7 +49,6 @@ class RoutineTerminal {
     this.polling = false;
     this.restarting = false;
     this.lastPollAt = 0;
-    this.reportTimer = null;
   }
 
   setEnabled(enabled, start = false) {
@@ -122,7 +144,9 @@ class RoutineTerminal {
       const body = await response.json();
       if (!this.enabled || this.socket !== socket || this.restarting) return;
       if (!response.ok) throw new Error(body.error || response.statusText);
-      if (body.scripts) this.scripts = body.scripts;
+      if (body.scripts) {
+        this.scripts = body.scripts;
+      }
       if (body.nodes !== undefined) this.nodes = body.nodes;
       this.running = body.running;
       // Restore only the terminal after SSH recovers; never replay node startup
@@ -144,32 +168,26 @@ class RoutineTerminal {
       drones[this.id].connected;
   }
 
-  report(message, state = 'info') {
-    if (!message) return;
-    clearTimeout(this.reportTimer);
-    const status = this.root.querySelector('[data-field="result"]');
-    status.textContent = message;
-    status.title = message;
-    status.dataset.state = state;
-    status.hidden = false;
-    this.reportTimer = setTimeout(() => {
-      status.hidden = true;
-      this.reportTimer = null;
-    }, 8000);
+  report(message, state, duration) {
+    drones[this.id].reportControlStatus(message, state, duration);
   }
 
-  async post(path, body, timeout = 0) {
+  async post(path, body, timeout = 0, onProgress) {
     const controller = timeout ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeout) : null;
     try {
+      const headers = { 'Content-Type': 'application/json', 'X-Routine-Request': '1' };
+      if (onProgress) headers.Accept = RESTART_STREAM;
       const response = await fetch(path, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Routine-Request': '1' },
+        headers,
         body: JSON.stringify(Object.assign({ drone: this.id }, body)),
         signal: controller?.signal
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || response.statusText);
+      const result = onProgress && response.headers.get('Content-Type') === RESTART_STREAM
+        ? await readRestartResponse(response.body, onProgress)
+        : await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || response.statusText);
       return result;
     } catch (error) {
       if (controller?.signal.aborted) throw new Error('Restart response timed out; the drone may still be restarting. Reconnect to inspect it before retrying.');
@@ -192,7 +210,9 @@ class RoutineTerminal {
     const deadline = telemetry.waitUntil = Date.now() + 255000;
     let result;
     try {
-      result = await this.post('/api/nodes', { action: 'restart' }, 240000);
+      result = await this.post('/api/nodes', { action: 'restart' }, 240000, message => {
+        if (this.enabled && telemetry.waitUntil === deadline) this.report(message, 'progress', 0);
+      });
     } catch (error) {
       if (telemetry.waitUntil === deadline) telemetry.failConnection('Nodes failed to restart');
       throw error;
@@ -212,9 +232,12 @@ class RoutineTerminal {
   async execute(script, args) {
     await this.post('/api/execute', { script, args });
     this.running = true;
-    return 'Started ' + script;
+    return 'Started ' + routineLabel(script);
   }
 }
+
+const routineLabel = script => script.replace(/(?:_routine)?\.py$/, '').replace(/[-_]+/g, ' ')
+  .replace(/^./, initial => initial.toUpperCase());
 
 class RoutineRunner {
   constructor() {
@@ -251,7 +274,7 @@ class RoutineRunner {
     const scripts = lists.length ? lists[0].filter(name => lists.every(list => list.includes(name))) : [];
     const selected = this.select.value;
     if (scripts.join() !== Array.from(this.select.options, option => option.value).filter(Boolean).join()) {
-      const options = scripts.map(name => new Option(name, name));
+      const options = scripts.map(name => new Option(routineLabel(name), name));
       options.unshift(new Option(scripts.length ? 'Select routine' : 'Connect a drone', ''));
       this.select.replaceChildren(...options);
       this.select.value = scripts.includes(selected) ? selected : '';
@@ -264,13 +287,17 @@ class RoutineRunner {
     this.busy = true;
     targets.forEach(terminal => terminal.report(label + '…', 'progress'));
     this.render();
-    const results = await Promise.allSettled(targets.map(action));
+    const results = await Promise.allSettled(targets.map(async terminal => {
+      try {
+        const output = await action(terminal);
+        terminal.report(output, 'success');
+        return output;
+      } catch (error) {
+        terminal.report('Failed: ' + error.message, 'error');
+        throw error;
+      }
+    }));
     this.busy = false;
-    results.forEach((result, index) => {
-      const succeeded = result.status === 'fulfilled';
-      targets[index].report(succeeded ? result.value : 'Failed: ' + result.reason.message,
-        succeeded ? 'success' : 'error');
-    });
     this.render();
     return results;
   }
@@ -280,7 +307,7 @@ class RoutineRunner {
     const args = this.args.value.trim();
     const targets = this.active;
     if (this.busy || !script || !targets.length || !targets.every(terminal => terminal.ready)) return;
-    await this.run('Starting ' + script, targets, terminal => terminal.execute(script, args));
+    await this.run('Starting ' + routineLabel(script), targets, terminal => terminal.execute(script, args));
   }
 
   restart() {
@@ -297,7 +324,8 @@ class RoutineRunner {
       throw new Error('Restart could not start. Check selected drones and wait for the current action to finish.');
     }
     return this.run('Restarting', targets, async terminal => terminal.enabled ? terminal.restart()
-      : (await terminal.post('/api/nodes', { action: 'restart' }, 240000)).output);
+      : (await terminal.post('/api/nodes', { action: 'restart' }, 240000,
+        message => terminal.report(message, 'progress', 0))).output);
   }
 }
 

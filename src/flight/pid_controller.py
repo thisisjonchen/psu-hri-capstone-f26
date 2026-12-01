@@ -10,7 +10,7 @@ import math
 import threading
 import numpy as np
 from flight.altitude_controller import AltitudeController
-from flight.settings import load_coordination_settings, load_flight_settings, load_position_settings
+from flight.settings import load_flight_settings, load_position_settings
 from flight.velocity_controller import VelocityController
 from geometry_msgs.msg import Point, Vector3, Pose, Twist, PoseStamped, PoseWithCovarianceStamped
 from pidrone_pkg.msg import AnchorLayout, FlightReadiness, Mode, RC, State
@@ -32,7 +32,7 @@ class PIDController(object):
     error calculated by the desired and current velocity and position of the drone
     '''
 
-    def __init__(self, flight_settings=None, coordination_settings=None):
+    def __init__(self, flight_settings=None):
         self.lock = threading.RLock()
         self.current_mode = 'DISARMED'
         self.desired_mode = 'DISARMED'
@@ -74,12 +74,12 @@ class PIDController(object):
         self.cmdpub = None
 
         self.local_estimate_ready = self.room_estimate_ready = False
+        self.horizontal_velocity_fault = False
         self.room_pose = self.room_target = self.room_anchors = None
         self.room_generation = None
-        coordination = load_coordination_settings() if coordination_settings is None else coordination_settings
-        self.state_timeout = coordination['state_timeout_s']
         self.preflight_pub = None
-        self.preflight_published = self.preflight_published_at = None
+        self.preflight_published = None
+        self.preflight_published_at = None
 
     def flight_readiness(self):
         report = FlightReadiness()
@@ -95,8 +95,8 @@ class PIDController(object):
         return report
 
     def local_ready(self):
-        # Fusion owns sensor validity. Only watchdog its published estimate here.
-        return self.local_estimate_ready and self.altitude_state_issue(rospy.get_time()) is None
+        return (self.local_estimate_ready and not self.horizontal_velocity_fault
+                and self.altitude_state_issue(rospy.get_time()) is None)
 
     def altitude_state_issue(self, now):
         stamp = self.current_state.header.stamp.to_sec()
@@ -118,6 +118,10 @@ class PIDController(object):
     @synchronized
     def local_ready_callback(self, msg):
         self.local_estimate_ready = msg.data
+
+    @synchronized
+    def horizontal_velocity_fault_callback(self, msg):
+        self.horizontal_velocity_fault = bool(msg.data)
 
     @synchronized
     def room_ready_callback(self, msg):
@@ -227,6 +231,9 @@ class PIDController(object):
             rospy.logwarn('Ignoring invalid velocity target')
             return
         self.cancel_room_target()
+        if self.position_control:
+            self.position_control = False
+            self.position_control_pub.publish(False)
         self.desired_velocity.x = msg.linear.x
         self.desired_velocity.y = msg.linear.y
         self.desired_yaw_velocity = msg.angular.z
@@ -259,6 +266,9 @@ class PIDController(object):
 
     @synchronized
     def position_control_callback(self, msg):
+        if bool(msg.data) != self.position_control:
+            self.desired_velocity.x = self.desired_velocity.y = 0
+            self.velocity_deadline = None
         if not msg.data:
             self.cancel_room_target()
         if msg.data and not self.position_control:
@@ -276,13 +286,13 @@ class PIDController(object):
     @synchronized
     def step(self):
         """Compute roll, pitch, yaw, and throttle commands."""
-        if self.room_target is None:
-            self.expire_velocity_command()
+        self.expire_velocity_command()
         xy_ready = self.calc_error()
 
-        # Learn the constant push only from a fresh IMU/flow velocity estimate (no UWB needed).
+        # Learn trim from fresh EKF velocity.
         now = rospy.get_time()
-        command = self.velocity.step((self.pid_error.x, self.pid_error.y), now, xy_ready)
+        command = self.velocity.step((self.pid_error.x, self.pid_error.y), now, xy_ready,
+                                     velocity_fault=self.horizontal_velocity_fault)
         command.append(1500 + self.desired_yaw_velocity)
         tilt_cos = np.cos(self.roll) * np.cos(self.pitch)
         command.append(self.altitude.step(self.desired_position.z, self.current_position.z,
@@ -301,7 +311,7 @@ class PIDController(object):
 
     @synchronized
     def calc_error(self):
-        """Apply horizontal position and spacing corrections to the velocity error."""
+        """Apply horizontal position corrections to the velocity error."""
         xy_ready = self.local_ready()
         if not xy_ready or (self.room_target is not None and not self.room_ready()):
             # Pause motion during a gap while preserving the hold target and learned trim.
@@ -332,7 +342,8 @@ class PIDController(object):
             report = self.flight_readiness()
             status = (report.mode, report.ready, report.reason)
             now = monotonic()
-            if status != self.preflight_published or now - self.preflight_published_at >= 0.1:
+            if (status != self.preflight_published or self.preflight_published_at is None
+                    or now - self.preflight_published_at >= 0.1):
                 self.preflight_pub.publish(report)
                 self.preflight_published, self.preflight_published_at = status, now
         return xy_ready
@@ -389,8 +400,14 @@ def main():
     rospy.Subscriber('/pidrone/desired/mode', Mode, pid_controller.desired_mode_callback)
     rospy.Subscriber('/pidrone/position_control', Bool, pid_controller.position_control_callback)
     rospy.Subscriber('/pidrone/reset_transform', Empty, pid_controller.reset_callback)
+    from geometry_msgs.msg import Vector3Stamped
+    # Learned integral trim (m/s^2): x/y velocity PI (heading-level right/forward), z climb-rate PI.
+    # Diagnostic only; z/g approximates the fractional extra weight the drone is carrying.
+    trim_pub = rospy.Publisher('/pidrone/controller/trim', Vector3Stamped, queue_size=1)
     pid_controller.preflight_pub = rospy.Publisher('/pidrone/coordination/preflight', FlightReadiness, queue_size=1)
     rospy.Subscriber('/pidrone/localization/local_ready', Bool, pid_controller.local_ready_callback, queue_size=1)
+    rospy.Subscriber('/pidrone/localization/horizontal_velocity_fault', Bool,
+                     pid_controller.horizontal_velocity_fault_callback, queue_size=1)
     rospy.Subscriber('/pidrone/localization/ready', Bool, pid_controller.room_ready_callback, queue_size=1)
     rospy.Subscriber('/pidrone/localization/fused', PoseWithCovarianceStamped, pid_controller.room_pose_callback, queue_size=1)
     rospy.Subscriber('/pidrone/localization/anchors', AnchorLayout, pid_controller.room_anchors_callback, queue_size=1)
@@ -408,10 +425,15 @@ def main():
             if issue is None:
                 pid_controller.heartbeat_pub.publish(Empty())
                 fly_command = pid_controller.step()
+                trim = Vector3Stamped()
+                # Stamp with the controller time that produced these integrals.
+                trim.header.stamp = rospy.Time.from_sec(pid_controller.altitude.time)
+                trim.vector.x, trim.vector.y = pid_controller.velocity.integral
+                trim.vector.z = pid_controller.altitude.integral
+                trim_pub.publish(trim)
                 if pid_controller.current_mode == 'FLYING' and pid_controller.desired_mode == 'FLYING':
                     pid_controller.publish_cmd(fly_command)
-                    # Once per second in flight, for throttle statistics after each run.
-                    rospy.loginfo_throttle(1, 'Altitude target=%s estimated=%.3f m climb=%.3f m/s throttle=%.1f' % (
+                    rospy.logdebug_throttle(1, 'Altitude target=%s estimated=%.3f m climb=%.3f m/s throttle=%.1f' % (
                         pid_controller.altitude.target, pid_controller.current_position.z,
                         pid_controller.current_velocity.z, fly_command[3]))
         if issue is not None:

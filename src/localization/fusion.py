@@ -6,9 +6,11 @@ import numpy as np
 ANCHOR_AREA_TOLERANCE = 1e-6
 
 
-def anchor_outline(anchor_ids, positions):
-    """Return the four corners in counterclockwise order, or None for an invalid layout."""
-    if len(anchor_ids) != 4 or not all(anchor_ids) or len(set(anchor_ids)) != 4 or len(positions) != 4:
+def anchor_outline(anchor_ids, positions, allow_three=False):
+    """Return the corners in counterclockwise order, or None for an invalid layout."""
+    count = len(anchor_ids)
+    if (count not in ((3, 4) if allow_three else (4,)) or len(positions) != count
+            or not all(anchor_ids) or len(set(anchor_ids)) != count):
         return None
     xyz = np.asarray(positions)
     if not np.all(np.isfinite(xyz)):

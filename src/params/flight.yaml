@@ -35,14 +35,22 @@ altitude:
   landing_rate: 0.15
   landing_final_rate: 0.10
   landing_slow_height_m: 0.15
+  # Climb-rate integral gain during final descent (1/s^2).
+  landing_final_rate_i: 1.25
+  # Limit for downward integral plus trim, blended in from slow height to full trim height (m/s^2).
+  landing_downward_correction_limit: 0.80
+  # Taper the hover-equivalent throttle reduction between these clearances in meters.
+  landing_throttle_trim_us: 5.0
+  landing_throttle_trim_start_height_m: 0.20
+  landing_throttle_trim_full_height_m: 0.08
   # Thrust curve and maximum tilt used for throttle compensation (degrees).
   thrust_expo: 0.65
   max_boost_tilt_deg: 10.0
 
 velocity:
   # Horizontal velocity PI (1/s and 1/s^2), shared by roll and pitch.
-  gain_p: 1.2
-  gain_i: 0.4
+  gain_p: 1.8
+  gain_i: 0.50
   i_limit_deg: 3.0
   max_lean_deg: 5.0
   # Match Betaflight's angle_limit.

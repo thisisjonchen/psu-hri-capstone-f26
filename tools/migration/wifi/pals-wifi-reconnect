@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+iface=wlan0
+
+# The jumper can put wlan0 in access-point mode.
+mode=$(iw dev "$iface" info 2>/dev/null) || exit 0
+if ! printf '%s\n' "$mode" | grep -Eq '^[[:space:]]*type[[:space:]]+managed$'; then
+    exit 0
+fi
+
+run_wpa() {
+    reply=$(wpa_cli -i "$iface" "$1")
+    case "$reply" in
+        OK|FAIL-BUSY) return 0 ;;
+    esac
+    printf 'wpa_cli %s returned %s\n' "$1" "$reply" >&2
+    return 1
+}
+
+status=$(wpa_cli -i "$iface" status 2>/dev/null) || exit 0
+state=$(printf '%s\n' "$status" | sed -n 's/^wpa_state=//p')
+case "$state" in
+    DISCONNECTED)
+        # RECONNECT clears an explicit disconnect. SCAN also prompts a retry
+        # when normal network selection is already enabled.
+        run_wpa reconnect
+        run_wpa scan
+        ;;
+    SCANNING)
+        run_wpa scan
+        ;;
+esac

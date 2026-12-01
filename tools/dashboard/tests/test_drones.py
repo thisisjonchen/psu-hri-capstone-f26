@@ -1,3 +1,4 @@
+import importlib
 import runpy
 import shutil
 import subprocess
@@ -57,7 +58,7 @@ class ExecuteTest(unittest.TestCase):
         def run(drone, command, timeout=10):
             self.commands.append(command)
             if command.startswith('ls'):
-                return 0, 'hover_routine.py\nprototype-1-forward.py\nREADME.md\n'
+                return 0, 'hover.py\nprototype_1.py\nREADME.md\n'
             if 'pgrep' in command:
                 return self.running, ''
             return 0, ''
@@ -67,17 +68,17 @@ class ExecuteTest(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def test_types_routine_into_screen_window(self):
-        drones.execute('drone1', 'prototype-1-forward.py', '--fly --distance 0.25')
+        drones.execute('drone1', 'prototype_1.py', '--fly --distance 0.25')
         self.assertEqual(self.commands[-1],
                          "docker exec pidrone_pkg screen -S pidrone -p routine -X stuff "
-                         "'^Upython -u ~/catkin_ws/src/pidrone_pkg/routines/prototype-1-forward.py --fly --distance 0.25^M'")
+                         "'^Upython -u ~/catkin_ws/src/pidrone_pkg/routines/prototype_1.py --fly --distance 0.25^M'")
 
     def test_rejects_unsafe_or_unavailable_requests(self):
-        for drone, script, args in [('drone3', 'hover_routine.py', ''),
+        for drone, script, args in [('drone3', 'hover.py', ''),
                                     ('drone1', '../flight_controller_node.py', ''),
-                                    ('drone1', 'hover_routine.py', "--fly; rm -rf ~"),
-                                    ('drone1', 'hover_routine.py', '^C'),
-                                    ('drone1', 'missing_routine.py', '--fly')]:
+                                    ('drone1', 'hover.py', "--fly; rm -rf ~"),
+                                    ('drone1', 'hover.py', '^C'),
+                                    ('drone1', 'missing.py', '--fly')]:
             with self.assertRaises(ValueError):
                 drones.execute(drone, script, args)
         for drone, action in [('drone1', 'start'), ('drone1', 'align'),
@@ -86,7 +87,7 @@ class ExecuteTest(unittest.TestCase):
                 drones.node_action(drone, action)
         self.running = 0
         with self.assertRaisesRegex(RuntimeError, 'already running'):
-            drones.execute('drone1', 'hover_routine.py', '--fly')
+            drones.execute('drone1', 'hover.py', '--fly')
         self.assertFalse(any('stuff' in command or 'pals-start' in command for command in self.commands))
 
     def test_restart_reports_combined_launcher_result_and_failure(self):
@@ -100,7 +101,7 @@ class ExecuteTest(unittest.TestCase):
                 else:
                     self.assertEqual(drones.node_action('drone1', 'restart'), result)
                 self.assertEqual(run.call_args, mock.call(
-                    'drone1', drones.START + ' restart 2>&1', timeout=240))
+                    'drone1', drones.START + ' restart 2>&1', timeout=240, on_line=None))
 
 
 @unittest.skipUnless(shutil.which('sh'), 'requires a POSIX shell')
@@ -123,7 +124,8 @@ class RoutineStatusTest(unittest.TestCase):
                 with mock.patch.object(drones, 'run', side_effect=run) as ssh:
                     if listed:
                         self.assertEqual(drones.status('drone1'),
-                                         {'scripts': ['a.py', 'z.py'], 'nodes': nodes, 'running': running})
+                                         {'scripts': ['a.py', 'z.py'],
+                                          'nodes': nodes, 'running': running})
                     else:
                         with self.assertRaisesRegex(RuntimeError, 'drone1 has no .*routines'):
                             drones.status('drone1')
@@ -448,9 +450,12 @@ docker() {
     printf '%s\n' "$*" >> "$calls"
     case "$*" in
         'start pidrone_pkg') return 0 ;;
-        *screen\ -ls*) return 1 ;;
+        *screen\ -ls*)
+            [[ -f "$calls.screen" ]] || return 1
+            echo '123.pidrone (Detached)' ;;
         'exec pidrone_pkg pgrep '*) return 1 ;;
-        'exec -d pidrone_pkg '*) echo 'mock replacement launch reached'; return 1 ;;
+        'exec -d pidrone_pkg '*) touch "$calls.screen" ;;
+        *boot/wait_for_localization.py*) echo 'ready'; return 0 ;;
         *) echo "unexpected Docker call: $*"; return 1 ;;
     esac
 }
@@ -459,11 +464,18 @@ sudo() {
     echo 'cleanup and FC verification' >> "$calls"
     [[ "$failure" != reboot ]] || { echo 'mock FC verification failed'; return 1; }
 }
+python3() {
+    [[ "$*" == *'/tools/dashboard/fc_maintenance.py check --during-startup' && -f "$calls.screen" ]] || return 2
+    echo 'gyro and bridge check' >> "$calls"
+    [[ "$failure" != gyro ]] || { echo 'mock gyro verification failed'; return 1; }
+    echo 'Gyro verified'
+}
 calls=$2
 failure=$3
+export HOME="${calls%/*}"
 source "$1" restart
 '''
-        for failure in ('', 'reboot', 'lock'):
+        for failure in ('', 'reboot', 'lock', 'gyro'):
             with self.subTest(failure=failure), TemporaryDirectory() as directory:
                 calls = Path(directory) / 'commands'
                 calls.touch()
@@ -472,15 +484,42 @@ source "$1" restart
                                         capture_output=True, text=True)
                 self.assertNotIn('unexpected Docker call', result.stdout)
                 commands = calls.read_text()
-                if failure:
+                if failure in ('reboot', 'lock'):
                     self.assertNotIn('exec -d pidrone_pkg', commands)
                     self.assertEqual(result.returncode, 1)
                     self.assertIn('mock FC verification failed' if failure == 'reboot' else
                                   'restart was not queued', result.stdout + result.stderr)
                 else:
-                    self.assertIn('mock replacement launch reached', result.stdout)
+                    self.assertEqual(result.returncode, int(bool(failure)))
                     self.assertEqual(commands.splitlines()[:3], [
                         'start pidrone_pkg', 'cleanup and FC verification', 'start pidrone_pkg'])
+                    if failure:
+                        self.assertIn('mock gyro verification failed', result.stdout)
+                        self.assertNotIn('wait_for_localization.py', commands)
+                        self.assertNotIn('Nodes restarted and localized', result.stdout)
+                    else:
+                        self.assertLess(commands.index('exec -d pidrone_pkg'), commands.index('gyro and bridge check'))
+                        self.assertLess(commands.index('gyro and bridge check'), commands.index('wait_for_localization.py'))
+                        self.assertIn('Nodes restarted and localized. Gyro verified', result.stdout)
+
+    def test_gyro_observes_during_bridge_startup(self):
+        with mock.patch.object(fc_maintenance.subprocess, 'Popen') as start, \
+                mock.patch.object(fc_maintenance, 'wait_for') as wait_for, \
+                mock.patch('builtins.print') as report:
+            observer = start.return_value.__enter__.return_value
+            observer.communicate.return_value = ('Gyro verified\n', None)
+            observer.returncode = 0
+            observer.poll.return_value = 0
+            order = mock.Mock()
+            order.attach_mock(start, 'start')
+            order.attach_mock(wait_for, 'wait_for')
+            order.attach_mock(observer.communicate, 'result')
+            fc_maintenance.check_gyro(during_startup=True)
+            calls = [call[0] for call in order.mock_calls]
+            self.assertLess(calls.index('start'), calls.index('wait_for'))
+            self.assertLess(calls.index('wait_for'), calls.index('result'))
+            report.assert_called_once_with('Gyro verified')
+            observer.kill.assert_not_called()
 
     def test_full_shutdown_recovers_stuck_nodes_but_requires_disarmed_and_stopped_container(self):
         cases = [(None, None), ('missing', None), ('hung', None), ('timeout', None),
@@ -578,6 +617,9 @@ source "$1" restart
 
     def test_restart_readiness_requires_fresh_tof_and_localization(self):
         script = SOURCE / 'boot/wait_for_localization.py'
+        # Load NumPy-backed validation before patch.dict snapshots sys.modules.
+        with mock.patch.object(sys, 'path', [str(SOURCE), *sys.path]):
+            importlib.import_module('localization.position')
         for fault in (None, 'missing', 'stale', 'invalid', 'invalid_after_valid', 'localization'):
             with self.subTest(fault=fault):
                 now, subscribers = [100.0], {}
@@ -586,6 +628,16 @@ source "$1" restart
                     now[0] += seconds
                     subscribers['/pidrone/localization/local_ready'](
                         SimpleNamespace(data=fault != 'localization'))
+                    if fault == 'localization':
+                        subscribers['/pidrone/localization/fusion_status'](SimpleNamespace(status=[
+                            SimpleNamespace(name='fusion_localization', level=1,
+                                            message='EKF odometry missing or stale')]))
+                        subscribers['/pidrone/ekf/status'](SimpleNamespace(status=[
+                            SimpleNamespace(name='ekf_localization', level=1,
+                                            message='Initializing: waiting for enough valid UWB fixes')]))
+                        subscribers['/pidrone/localization/status'](SimpleNamespace(status=[
+                            SimpleNamespace(name='uwb', level=1,
+                                            message='UWB ranges inconsistent with height or anchor geometry')]))
                     if fault != 'missing':
                         stamp = now[0] - (0.3 if fault == 'stale' else 0)
                         def send_range(value):
@@ -605,14 +657,18 @@ source "$1" restart
                     'diagnostic_msgs.msg': SimpleNamespace(DiagnosticArray=object),
                     'sensor_msgs.msg': SimpleNamespace(Range=object),
                     'std_msgs.msg': SimpleNamespace(Bool=object)}
-                with mock.patch.dict(sys.modules, modules), mock.patch('builtins.print') as report, \
-                        mock.patch.object(sys, 'path', [str(SOURCE), *sys.path]):
+                with mock.patch.dict(sys.modules, modules), mock.patch('builtins.print') as report:
                     main = runpy.run_path(str(script))['main']
                     main.__globals__['monotonic'] = lambda: now[0]
                     self.assertEqual(main(), int(fault is not None))
-                expected = ('EKF initialized' if fault is None else 'Localization is not ready'
+                expected = ('EKF initialized' if fault is None else 'Waiting for valid UWB fixes'
                             if fault == 'localization' else 'ToF has no fresh valid range')
                 self.assertIn(expected, report.call_args.args[0])
+                if fault == 'localization':
+                    progress = ('Waiting for valid UWB fixes: '
+                                'UWB ranges inconsistent with height or anchor geometry')
+                    self.assertIn(mock.call('Restarting: ' + progress), report.call_args_list[:-1])
+                    self.assertEqual(report.call_args.args[0], 'Localization is not ready: ' + progress)
 
     def test_gyro_check_requires_fresh_disarmed_telemetry_through_end_of_window(self):
         for fault in (None, 'imu', 'mode', 'armed'):
@@ -633,7 +689,8 @@ source "$1" restart
                     'rospy': SimpleNamespace(init_node=lambda *a, **kw: None, is_shutdown=lambda: False,
                         Subscriber=lambda topic, cls, callback, **kw: subscribers.update({topic: callback})),
                     'pidrone_pkg.msg': SimpleNamespace(IntegratedImu=object, Mode=object)}
-                with mock.patch.dict(sys.modules, modules), mock.patch('builtins.print') as report:
+                with mock.patch.dict(sys.modules, modules), mock.patch.object(sys, 'argv', ['-', '20']), \
+                        mock.patch('builtins.print') as report:
                     if fault:
                         with self.assertRaisesRegex(RuntimeError, 'incomplete/stale'):
                             exec(fc_maintenance.GYRO_CHECK, {})
@@ -643,6 +700,20 @@ source "$1" restart
 
 
 class ConnectTest(unittest.TestCase):
+    def test_connect_prefers_ipv4_but_keeps_hostname_for_ssh(self):
+        client = mock.Mock()
+        with mock.patch.object(drones.socket, 'gethostbyname', return_value='192.0.2.10') as resolve, \
+                mock.patch.object(drones.socket, 'create_connection') as dial:
+            drones._connect_ssh(client, 'drone1.local', 5, key_filename='key')
+            resolve.assert_called_once_with('drone1.local')
+            dial.assert_called_once_with(('192.0.2.10', 22), timeout=5)
+            self.assertEqual(client.connect.call_args.args, ('drone1.local',))
+            self.assertIs(client.connect.call_args.kwargs['sock'], dial.return_value)
+            client.connect.side_effect = drones.paramiko.SSHException('connection lost')
+            with self.assertRaises(drones.paramiko.SSHException):
+                drones._connect_ssh(client, 'drone1.local', 5, key_filename='key')
+            dial.return_value.close.assert_called_once()
+
     def test_setup_key_works_with_paramiko_and_preserves_existing_key(self):
         with TemporaryDirectory() as directory:
             key = Path(directory) / 'user with spaces' / '.ssh' / 'pals_ed25519'
@@ -662,11 +733,13 @@ class ConnectTest(unittest.TestCase):
         password.exec_command.return_value = (None, stdout, None)
         with TemporaryDirectory() as directory, \
                 mock.patch.object(drones, 'KEY', Path(directory) / 'pals_ed25519'), \
+                mock.patch.object(drones.socket, 'gethostbyname', side_effect=OSError('no IPv4 address')), \
                 mock.patch.object(drones.paramiko, 'SSHClient', side_effect=[existing, rejected, password]), \
                 mock.patch.object(drones, 'connect') as verify:
             self.assertIs(drones.setup_ssh('drone1'), existing)
             self.assertIs(drones.setup_ssh('drone2'), verify.return_value)
         existing.exec_command.assert_not_called()
+        self.assertIsNone(existing.connect.call_args.kwargs['sock'])
         existing.get_transport.return_value.set_keepalive.assert_called_once_with(15)
         password.exec_command.assert_called_once()
         verify.assert_called_once_with('drone2')
@@ -679,6 +752,7 @@ class ConnectTest(unittest.TestCase):
                       drones.paramiko.BadHostKeyException('drone1.local', key, key)):
             with self.subTest(error=type(error).__name__), TemporaryDirectory() as directory, \
                     mock.patch.object(drones, 'KEY', Path(directory) / 'pals_ed25519'), \
+                    mock.patch.object(drones.socket, 'gethostbyname', side_effect=OSError('no IPv4 address')), \
                     mock.patch.object(drones.paramiko, 'SSHClient') as ssh:
                 client = ssh.return_value
                 client.connect.side_effect = error

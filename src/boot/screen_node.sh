@@ -8,7 +8,7 @@ pidrone_node_check() {
         [/fusion]='3 SE' [/ekf_localization]='3 SE' [/cam]='4 Vision' [/vl53l1x]='5 TOF'
         [/rosbridge_websocket]='6 rosbridge' [/web_video_server]='7 web_vid_serv'
         [/apriltag_detection]='8 AprilTags' [/uwb]='9 UWB'
-        [/apriltag_mapping]='12 TagMap')
+        [/apriltag_mapping]='12 TagMap' [/payload_estimator]='13 Payload')
     python "$package_dir/boot/wait_for_ros_master.py" || return
     echo 'Checking onboard nodes (up to 60 s)...'
     pending=("${!windows[@]}")
@@ -74,8 +74,9 @@ pidrone_screen_node() {
         video) command=(rosrun web_video_server web_video_server) ;;
         tags) launch=apriltag_detection ;;
         tagmap) launch=apriltag_mapping ;;
+        payload) launch=payload_estimator ;;
         uwb) launch=uwb ;;
-        *) echo 'Usage: bash boot/screen_node.sh {core|fc|pid|se|vision|tof|bridge|video|tags|tagmap|uwb|check|shell}' >&2
+        *) echo 'Usage: bash boot/screen_node.sh {core|fc|pid|se|vision|tof|bridge|video|tags|tagmap|payload|uwb|check|shell}' >&2
            return 2 ;;
     esac
     if [[ -n ${launch:-} ]]; then

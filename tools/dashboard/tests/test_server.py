@@ -107,6 +107,42 @@ class ResponseTest(unittest.TestCase):
                     if stage == 'headers':
                         handler.wfile.write.assert_not_called()
 
+    def test_restart_stream_relays_progress_and_drains_ssh_after_browser_disconnect(self):
+        progress = 'Waiting for valid UWB fixes: UWB ranges inconsistent with height or anchor geometry'
+        for disconnect, exit_status in ((False, 0), (False, 1), (True, 0)):
+            with self.subTest(disconnect=disconnect, exit_status=exit_status):
+                handler = DashboardHandler.__new__(DashboardHandler)
+                handler.allowed = lambda: True
+                handler.path = '/api/nodes'
+                handler.send_response = mock.Mock()
+                handler.send_header = mock.Mock()
+                handler.end_headers = mock.Mock()
+                handler.headers = Message()
+                handler.headers['Content-Type'] = 'application/json'
+                handler.headers['X-Routine-Request'] = '1'
+                handler.headers['Accept'] = 'application/x-ndjson'
+                body = b'{"drone": "drone1", "action": "restart"}'
+                handler.headers['Content-Length'] = str(len(body))
+                handler.rfile = io.BytesIO(body)
+                handler.wfile = io.BytesIO() if not disconnect else mock.Mock()
+                if disconnect:
+                    handler.wfile.write.side_effect = BrokenPipeError
+                client, stdout = mock.Mock(), mock.Mock()
+                result = 'Localization is not ready' if exit_status else 'Nodes restarted and localized'
+                client.exec_command.return_value = (None, stdout, None)
+                stdout.channel.makefile.return_value = io.BytesIO(
+                    ('Shell banner\nRestarting: ' + progress + '\n' + result + '\n').encode())
+                stdout.channel.recv_exit_status.return_value = exit_status
+                with mock.patch.dict(drones._clients, {'drone1': client}, clear=True):
+                    handler.do_POST()
+                client.exec_command.assert_called_once()
+                stdout.channel.recv_exit_status.assert_called_once()
+                if disconnect:
+                    handler.wfile.write.assert_called_once()
+                else:
+                    self.assertEqual([json.loads(line) for line in handler.wfile.getvalue().splitlines()],
+                                     [{'progress': progress}, {'error' if exit_status else 'output': result}])
+
 
 class TerminalBridgeTest(unittest.TestCase):
     def test_ssh_disconnect_is_reported_and_bridge_closes_without_stopping_nodes(self):
@@ -146,14 +182,6 @@ class TerminalBridgeTest(unittest.TestCase):
 
 
 class PeerRelayLifecycleTest(unittest.TestCase):
-    def test_retired_toggle_api_cannot_disable_relay(self):
-        handler = DashboardHandler.__new__(DashboardHandler)
-        handler.allowed = lambda: True
-        handler.send_error = mock.Mock()
-        handler.path = '/api/peer-relay'
-        handler.do_POST()
-        handler.send_error.assert_called_once_with(404)
-
     def test_waits_for_pair_skips_invalid_data_and_reconnects_after_loss(self):
         stop = threading.Event()
         sockets = [mock.MagicMock() for _ in range(5)]

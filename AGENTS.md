@@ -31,6 +31,8 @@ can lag behind the code; verify the actual launch configuration and data path.
   push, deploy, or restart hardware processes unless requested or already authorized.
 - Explain the result, relevant verification, and remaining uncertainty concisely.
   Separate measured observations from hypotheses and software checks from flight results.
+- Update README files only when explicitly requested or necessary to keep user-facing
+  setup, usage, or operational instructions accurate.
 - Keep Markdown edits brief: current usage and essential limitations, without experiment history.
 - For experiments, change one relevant variable at a time and reuse existing logs
   and recordings before asking the user to repeat a completed test.
@@ -58,8 +60,8 @@ can lag behind the code; verify the actual launch configuration and data path.
   verification. A file named `test` may be an executable hardware utility; inspect it first.
 - The EKF is the sole runtime motion estimator: MSP IMU predicts position, velocity,
   attitude and biases; camera-image tracking and ToF correct it. Ground-rest aiding
-  requires quiet IMU data and fresh floor range. The EKF runs in room coordinates:
-  it initializes from 4 s of UWB at rest, and UWB (delayed about 0.3 s) then corrects
+  requires quiet IMU data and fresh floor range. The EKF waits for quiet floor rest
+  and enough recent UWB fixes to initialize in room coordinates. UWB then corrects
   horizontal position only, never velocity, attitude or biases. UWB dropouts after
   startup coast on IMU, camera and ToF. The fusion node rate-limits XY corrections to
   the controller and validates the anchor layout; it runs no second motion filter.

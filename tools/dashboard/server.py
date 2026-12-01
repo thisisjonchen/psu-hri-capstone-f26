@@ -12,6 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sys
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import paramiko
@@ -20,10 +21,31 @@ from websockets.protocol import State
 from websockets.sync.server import serve
 
 ROOT = Path(__file__).resolve().parent
+RESTART_STREAM = 'application/x-ndjson'
 sys.path.insert(0, str(ROOT))
 from calibration.calibration_service import AnchorCalibration
 import drones
 import peer_relay
+
+RUN_RECORDINGS = ROOT.parents[1] / 'recordings' / 'runs'
+MAX_RUN_RECORDING_S = 1800
+
+
+def record_run(drone, script, args):
+    """Record telemetry for each flight routine until it exits, in recordings/runs/."""
+    if '--fly' not in args.split():
+        return
+    sys.path.insert(0, str(ROOT.parent / 'diagnostics'))
+    from capture import record_ekf
+    name = '%s_%s_%s' % (time.strftime('%Y%m%d_%H%M%S'), Path(script).stem, drone)
+
+    def worker():
+        try:
+            record_ekf(drone, MAX_RUN_RECORDING_S, RUN_RECORDINGS / name, images=False, until_routine=True)
+        except (OSError, RuntimeError, ValueError) as error:
+            logging.warning('Run recording %s failed: %s', name, error)
+    logging.info('Recording %s to %s', drone, RUN_RECORDINGS / name)
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def release_dashboard_ports(port):
@@ -105,6 +127,35 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             # The browser closed the request before the response finished.
             self.close_connection = True
 
+    def stream_restart(self, drone, action):
+        self.close_connection = True
+        try:
+            self.send_response(200)
+            self.send_header('Content-Type', RESTART_STREAM)
+            self.send_header('Connection', 'close')
+            self.end_headers()
+        except OSError:
+            return
+
+        browser_connected = True
+
+        def send(value):
+            nonlocal browser_connected
+            if browser_connected:
+                try:
+                    self.wfile.write(json.dumps(value).encode('utf-8') + b'\n')
+                    self.wfile.flush()
+                except OSError:
+                    # Keep reading the SSH command to completion after a browser disconnect.
+                    browser_connected = False
+
+        try:
+            output = drones.node_action(drone, action, on_progress=lambda message: send({'progress': message}))
+        except (ValueError, RuntimeError) as error:
+            send({'error': str(error)})
+        else:
+            send({'output': output})
+
     def do_GET(self):
         if not self.allowed():
             return
@@ -155,7 +206,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self.respond(200, {'started': True})
                 return
             if self.path == '/api/nodes':
-                self.respond(200, {'output': drones.node_action(request['drone'], request['action'])})
+                drone, action = request['drone'], request['action']
+                if self.headers.get('Accept') == RESTART_STREAM:
+                    self.stream_restart(drone, action)
+                else:
+                    self.respond(200, {'output': drones.node_action(drone, action)})
                 return
             if isinstance(request, dict) and request.get('action') == 'status':
                 self.respond(200, self.server.calibration.status())
@@ -252,6 +307,7 @@ def main():
         parser.exit(1, 'dashboard: %s\n' % error)
     logging.basicConfig(level=logging.INFO)
     handler = partial(DashboardHandler, directory=str(ROOT))
+    drones.routine_started = record_run
     with ThreadingHTTPServer(('127.0.0.1', args.port), handler) as server:
         server.calibration = AnchorCalibration(args.state)
         origins = ['http://localhost:%d' % args.port, 'http://127.0.0.1:%d' % args.port]

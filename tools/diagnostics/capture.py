@@ -22,7 +22,6 @@ import base64
 import csv
 import json
 import math
-import os
 import re
 import subprocess
 import sys
@@ -42,19 +41,25 @@ TOPICS = {
 }
 
 
+VERTICAL_TRACE_TOPIC = '/pidrone/ekf/vertical_trace'
 ROS_TOPICS = (
-    '/pidrone/imu_msp', '/pidrone/imu_integrated', '/pidrone/range',
+    '/pidrone/imu', '/pidrone/imu_msp', '/pidrone/imu_integrated', '/pidrone/range',
     '/pidrone/battery',
-    '/pidrone/fly_commands', '/pidrone/mode',
+    '/pidrone/fly_commands', '/pidrone/controller/trim', '/pidrone/mode',
     '/pidrone/heartbeat/pid_controller',
     '/pidrone/desired/takeoff_height', '/pidrone/desired/pose', '/pidrone/desired/land',
     '/raspicam_node/image/compressed',
     '/raspicam_node/camera_info',
     '/pidrone/state', '/pidrone/ekf/odometry', '/pidrone/localization/odometry',
-    '/pidrone/ekf/vertical_trace',
+    VERTICAL_TRACE_TOPIC,
     '/pidrone/ekf/status', '/pidrone/localization/fusion_status',
-    '/pidrone/localization/uwb',
+    '/pidrone/localization/horizontal_velocity_fault',
+    '/pidrone/localization/uwb', '/pidrone/ekf/uwb_ranges',
+    '/pidrone/routine/path',
+    '/rosout_agg',
 )
+# A recording is complete when it ran its full duration or its routine finished.
+COMPLETE_REASONS = ('duration', 'routine_end')
 TELEMETRY_TOPICS = tuple(topic for topic in ROS_TOPICS if not topic.startswith('/raspicam_node/'))
 
 
@@ -88,9 +93,22 @@ class CaptureWriter(object):
         self.write(dict(kind='end', reason=reason, messages=self.sequence, counts=self.counts))
 
 
-def stream_ros(seconds, images=True):
+# Same match as the dashboard's routine check; [r] keeps pgrep from matching itself.
+ROUTINE_PATTERN = '(^|[ /])[r]outines/[A-Za-z0-9_-]+[.]py([[:space:]]|$)'
+ROUTINE_START_GRACE_S = 30.0  # The routine must appear this soon after recording starts.
+ROUTINE_TAIL_S = 2.0  # Keep recording briefly after it exits, through landing and disarm.
+
+
+def routine_running():
+    # stdout is the recording stream, so discard pgrep's output explicitly.
+    process = subprocess.Popen(['pgrep', '-f', ROUTINE_PATTERN], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    process.communicate()
+    return process.returncode == 0
+
+
+def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False, until_routine=False):
+    """Record for `seconds`; with until_routine, stop earlier once the onboard routine exits."""
     import rospy
-    import rospkg
     from roslib.message import get_message_class
     try:
         from time import monotonic
@@ -100,13 +118,15 @@ def stream_ros(seconds, images=True):
     # Reserve stdout for the recording.
     output, sys.stdout = sys.stdout, sys.stderr
     topics = ROS_TOPICS if images else TELEMETRY_TOPICS
+    if vertical_noise_trace:
+        # This stream includes the active trace and triggers a second EKF projection.
+        topics = tuple('/pidrone/ekf/vertical_noise_trace' if topic == VERTICAL_TRACE_TOPIC else topic
+                       for topic in topics)
+    if imu_trace:
+        topics += ('/pidrone/imu_attitude_trace',)
     rospy.init_node('ekf_capture' if images else 'telemetry_capture', anonymous=True,
                    argv=[sys.argv[0], '__log:=/dev/null'], disable_rosout=True, log_level=rospy.WARN)
-    root = rospkg.RosPack().get_path('pidrone_pkg')
-    with open(os.path.join(root, 'params', 'multiwii.yaml')) as calibration:
-        calibration_yaml = calibration.read()
     metadata = dict(started_ns=rospy.Time.now().to_nsec(),
-                    multiwii_yaml=calibration_yaml,
                     parameters=dict((name, rospy.get_param(name, {})) for name in
                                     ('/ekf_localization', '/fusion', '/cam',
                                      '/pidrone/altitude')),
@@ -147,21 +167,39 @@ def stream_ros(seconds, images=True):
 
     subscribers = [rospy.Subscriber(topic, rospy.AnyMsg, receive, callback_args=topic,
                                    queue_size=100, buff_size=2**20) for topic in topics]
-    print('Recording sensor callbacks for %g seconds' % seconds, file=sys.stderr)
+    print('Recording sensor callbacks for %g seconds%s' % (
+        seconds, ' or until the routine exits' if until_routine else ''), file=sys.stderr)
     waiter = threading.Event()
+    routine = dict(seen=False, gone_at=None, checked=0., ended=None)
     try:
         while not rospy.is_shutdown() and not state['failed'] and monotonic() - start < seconds:
             waiter.wait(min(.1, max(0, seconds - (monotonic() - start))))
+            now = monotonic()
+            if until_routine and now - routine['checked'] >= .5:
+                routine['checked'] = now
+                if routine_running():
+                    routine['seen'], routine['gone_at'] = True, None
+                elif routine['seen']:
+                    routine['gone_at'] = routine['gone_at'] or now
+                    if now - routine['gone_at'] >= ROUTINE_TAIL_S:
+                        routine['ended'] = 'routine_end'
+                        break
+                elif now - start >= ROUTINE_START_GRACE_S:
+                    routine['ended'] = 'no_routine'
+                    print('No routine started within %g seconds' % ROUTINE_START_GRACE_S, file=sys.stderr)
+                    break
     finally:
         with lock:
             state['accepting'] = False
-            reason = 'error' if state['failed'] else ('shutdown' if rospy.is_shutdown() else 'duration')
+            reason = 'error' if state['failed'] else ('shutdown' if rospy.is_shutdown() else
+                                                      routine['ended'] or 'duration')
+            state['failed'] = state['failed'] or reason == 'no_routine'
             required = ('/pidrone/imu_integrated', '/pidrone/range')
             required += (('/raspicam_node/image/compressed', '/raspicam_node/camera_info')
                          if images else ('/pidrone/state', '/pidrone/heartbeat/pid_controller'))
             missing = [topic for topic in required
                        if not writer.counts[topic]]
-            if reason == 'duration' and missing:
+            if reason in COMPLETE_REASONS and missing:
                 state['failed'], reason = True, 'missing_data'
                 print('Capture missing required data: ' + ', '.join(missing), file=sys.stderr)
             writer.finish(reason)
@@ -169,20 +207,34 @@ def stream_ros(seconds, images=True):
             subscriber.unregister()
     return 1 if state['failed'] else 0
 
-def record_ekf(drone, seconds, out_dir, images=True):
-    """Stream telemetry to the laptop; buffer full camera captures on the Pi."""
+def record_ekf(drone, seconds, out_dir, images=True, imu_trace=False, vertical_noise_trace=False,
+               until_routine=False):
+    """Stream telemetry to the laptop; buffer full camera captures on the Pi.
+
+    With until_routine, `seconds` is a maximum and recording ends shortly after the
+    onboard routine exits.
+    """
     if not 0 < seconds <= 3600:
         raise ValueError('seconds must be in (0, 3600]')
     out_dir.mkdir(parents=True)
     with open(__file__, 'rb') as script:
         worker = script.read()
     remote_path = '/tmp/pals-ekf-%s.jsonl' % uuid.uuid4().hex if images else None
+    worker_args = '--ros-worker %d' % seconds
+    if not images:
+        worker_args += ' --telemetry'
+    if imu_trace:
+        worker_args += ' --imu-trace'
+    if vertical_noise_trace:
+        worker_args += ' --vertical-noise-trace'
+    if until_routine:
+        worker_args += ' --until-routine'
     if images:
-        command = ("umask 077; docker exec -i pidrone_pkg bash -ic 'exec python -u - --ros-worker %d' > %s; "
-                   "pals_status=$?; cat %s || exit $?; exit \"$pals_status\"") % (seconds, remote_path, remote_path)
-        print('Recording images on %s for %d seconds; download follows. Use with props removed.' % (drone, seconds))
+        command = ("umask 077; docker exec -i pidrone_pkg bash -ic 'exec python -u - %s' > %s; "
+                   "pals_status=$?; cat %s || exit $?; exit \"$pals_status\"") % (worker_args, remote_path, remote_path)
+        print('Recording images on %s for %d seconds. Download follows. Keep the drone disarmed.' % (drone, seconds))
     else:
-        command = "docker exec -i pidrone_pkg bash -ic 'exec python -u - --ros-worker %d --telemetry'" % seconds
+        command = "docker exec -i pidrone_pkg bash -ic 'exec python -u - %s'" % worker_args
         print('Recording telemetry from %s for %d seconds directly to the laptop; no images.' % (drone, seconds))
     with (out_dir / 'events.jsonl').open('wb') as output, (out_dir / 'capture.stderr').open('wb') as errors:
         errors.write(('Remote recording: %s:%s\n' % (drone, remote_path) if images
@@ -263,7 +315,7 @@ def read_ekf_events(folder, metadata=None):
                 sequence += 1
                 yield record
             elif kind == 'end':
-                if record['reason'] != 'duration':
+                if record['reason'] not in COMPLETE_REASONS:
                     raise ValueError('Capture ended early: ' + record['reason'])
                 if record['messages'] != sequence or any(
                         record['counts'].get(topic, 0) != counts[topic]
@@ -274,6 +326,33 @@ def read_ekf_events(folder, metadata=None):
                 raise ValueError('Unknown capture record: %s' % kind)
     if not finished:
         raise ValueError('Incomplete capture: missing completion marker')
+
+
+class CaptureDecoder(object):
+    """Decode recorded messages from their stored schemas (laptop only; needs rosbags)."""
+    def __init__(self):
+        from rosbags.typesys import Stores, get_typestore, get_types_from_msg
+        self.store = get_typestore(Stores.EMPTY)
+        self.types_from_msg = get_types_from_msg
+        self.schemas = {}
+
+    def decode(self, record):
+        name = record['type'].replace('/', '/msg/', 1)
+        key = (name, record['md5sum'])
+        if key not in self.schemas:
+            self.store.register(self.types_from_msg(record['definition'], name))
+            if self.store.generate_msgdef(name)[1] != record['md5sum']:
+                raise ValueError('Recorded schema MD5 mismatch: ' + name)
+            self.schemas[key] = record['definition']
+        elif self.schemas[key] != record['definition']:
+            raise ValueError('Recorded schema changed without an MD5 change')
+        message = self.store.deserialize_ros1(record['payload'], name)
+        header = getattr(message, 'header', None)
+        if header is not None:
+            stamp = header.stamp.sec*10**9 + header.stamp.nanosec
+            if stamp != record['header_stamp_ns']:
+                raise ValueError('Recorded header disagrees with payload timestamp')
+        return message
 
 
 def record(drone, seconds, out_dir):
@@ -545,19 +624,23 @@ def main():
     rec.add_argument('--out', type=Path, help='output folder (default: recordings/capture_<time>)')
     ana = sub.add_parser('analyze', help='summarize a recording')
     ana.add_argument('folder', type=Path)
-    for name, help_text in (('ekf', 'capture IMU, images and other EKF inputs; props off'),
+    for name, help_text in (('ekf', 'capture IMU, images and other EKF inputs while disarmed'),
                             ('telemetry', 'capture sensors and controller data without images or drone-side data files')):
         capture = sub.add_parser(name, help=help_text)
         capture.add_argument('--drone', required=True, choices=('drone1', 'drone2'))
         capture.add_argument('--seconds', type=int, default=30)
         capture.add_argument('--out', type=Path, help='output folder (default: recordings/capture_%s_<time>)' % name)
+        capture.add_argument('--imu-trace', action='store_true', help='also record high-rate flight controller attitude diagnostics')
+        capture.add_argument('--vertical-noise-trace', action='store_true',
+                             help='record the vertical trace with a second noise projection')
     args = parser.parse_args()
     if args.command == 'record':
         record(args.drone, args.seconds, args.out or recordings / ('capture_' + time.strftime('%Y%m%d_%H%M%S')))
     elif args.command in ('ekf', 'telemetry'):
         record_ekf(args.drone, args.seconds,
                    args.out or recordings / ('capture_' + args.command + '_' + time.strftime('%Y%m%d_%H%M%S')),
-                   images=args.command == 'ekf')
+                   images=args.command == 'ekf', imu_trace=args.imu_trace,
+                   vertical_noise_trace=args.vertical_noise_trace)
     else:
         analyze(args.folder)
 
@@ -568,5 +651,8 @@ if __name__ == '__main__':
         duration = float(sys.argv[2])
         if not 0 < duration <= 3600:
             sys.exit('seconds must be in (0, 3600]')
-        sys.exit(stream_ros(duration, images='--telemetry' not in sys.argv[3:]))
+        sys.exit(stream_ros(duration, images='--telemetry' not in sys.argv[3:],
+                            imu_trace='--imu-trace' in sys.argv[3:],
+                            vertical_noise_trace='--vertical-noise-trace' in sys.argv[3:],
+                            until_routine='--until-routine' in sys.argv[3:]))
     main()

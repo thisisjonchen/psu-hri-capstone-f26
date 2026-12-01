@@ -91,7 +91,7 @@ class CalibrationTest(unittest.TestCase):
 
 
     def test_adjustment_preserves_identity_and_rejects_invalid_coordinates(self):
-        positions = solve_layout(BOARDS, ROWS)['positions']
+        positions = solve_layout(BOARDS, ROWS, plane_height=1.6)['positions']
         edits = [dict(id=p['id'], x=p['x'], y=p['y']) for p in positions]
         edits[2].update(x=4.2, ble='untrusted-address', z=10)
         adjusted = adjust_layout(positions, edits)
@@ -134,44 +134,67 @@ class CoordinatorTest(unittest.TestCase):
         self.node.run(self.measure)
         self.assertEqual(self.node.state['stage'], 'preview')
         self.ble.save.side_effect = lambda positions, check, on_write: (check(), on_write())
-        self.node.run(dict(action='apply', token=self.node.state['token']))
+        height = 1.625
+        self.node.run(dict(action='apply', token=self.node.state['token'], plane_height=height))
         self.assertEqual(self.node.state['stage'], 'complete')
         self.assertTrue(self.node.state['layout']['verified'])
         layout = self.node.status()['layout']
-        self.node.request(dict(self.measure, action='edit'))
+        self.assertEqual([p['z'] for p in self.ble.save.call_args.args[0]], [height] * 4)
+        reordered = [BOARDS[i] for i in (2, 0, 3, 1)]
+        self.node.request(dict(action='edit', anchors=[dict(ble=b['ble']) for b in reordered]))
         self.node.worker.join()
         self.assertEqual(self.node.state['stage'], 'preview')
-        self.assertEqual(self.node.preview['positions'], layout['positions'])
+        positions = self.node.preview['positions']
+        self.assertEqual(positions, [dict(board, x=p['x'], y=p['y'], z=height)
+                                     for board, p in zip(reordered, layout['positions'])])
         self.assertEqual(self.ble.measure.call_count, 1)
         self.assertEqual(self.ble.save.call_count, 1)
-        edits = [dict(id=p['id'], x=p['x'], y=p['y']) for p in layout['positions']]
+        edits = [dict(id=p['id'], x=p['x'], y=p['y']) for p in positions]
         edits[2]['x'] = 4.2
         self.node.run(dict(action='apply', token=self.node.state['token'], positions=edits))
         self.assertEqual(self.node.state['stage'], 'complete')
         self.assertEqual(self.ble.save.call_args.args[0][2]['x'], 4.2)
         layout = self.node.status()['layout']
         self.assertEqual(layout['positions'][2]['x'], 4.2)
+        self.assertEqual([p['z'] for p in layout['positions']], [height] * 4)
         self.node.close()
         self.node = self.create()
         self.assertEqual(self.node.status()['layout'], dict(layout, verified=False))
         self.assertEqual(self.node.boards, BOARDS)
+        self.node.run(self.measure)
+        self.assertEqual([p['z'] for p in self.node.status()['preview']['positions']], [height] * 4)
 
     def test_first_layout_can_be_entered_manually_after_scan(self):
-        edit = dict(self.measure, action='edit')
+        selected = [BOARDS[i] for i in (2, 0, 3, 1)]
+        edit = dict(action='edit', anchors=[dict(ble=b['ble']) for b in selected])
         self.node.run(edit)
         preview = self.node.status()['preview']['positions']
-        self.assertEqual(preview, [dict(board, x=None, y=None) for board in BOARDS])
+        self.assertEqual(preview, [dict(board, x=None, y=None) for board in selected])
         self.node.run(dict(action='apply', token=self.node.state['token']))
         self.ble.save.assert_not_called()
 
         self.node.run(edit)
-        edits = [dict(id=board['id'], x=x, y=y) for board, (x, y, _) in zip(BOARDS, POINTS)]
+        selected[0], selected[1] = selected[1], selected[0]
+        edits = [dict(id=board['id'], x=x, y=y) for board, (x, y, _) in zip(selected, POINTS)]
         self.ble.save.side_effect = lambda positions, guard, on_write: on_write()
-        self.node.run(dict(action='apply', token=self.node.state['token'], positions=edits))
+        self.node.run(dict(action='apply', token=self.node.state['token'], positions=edits,
+                           anchors=[dict(ble=b['ble']) for b in selected], plane_height=1.8))
         layout = self.node.status()['layout']
         self.assertTrue(layout['verified'])
-        self.assertEqual(layout['positions'], [dict(board, x=e['x'], y=e['y']) for board, e in zip(BOARDS, edits)])
+        self.assertEqual(layout['positions'], [dict(board, x=e['x'], y=e['y'], z=1.8)
+                                               for board, e in zip(selected, edits)])
         self.ble.measure.assert_not_called()
+
+    def test_invalid_plane_height_cannot_write(self):
+        for height in (None, True, float('nan'), float('inf'), 1001):
+            with self.subTest(height=height):
+                self.node.run(self.measure)
+                with self.assertLogs(level='WARNING'):
+                    self.node.run(dict(action='apply', token=self.node.state['token'], plane_height=height))
+                self.assertEqual(self.node.state['stage'], 'error')
+                self.assertIn('plane height', self.node.state['message'])
+        self.ble.save.assert_not_called()
+        self.assertFalse(self.node.dirty)
 
     def test_cancel_retains_unverified_save_for_recovery(self):
         self.node.run(self.measure)
@@ -195,10 +218,13 @@ class CoordinatorTest(unittest.TestCase):
         self.node.run(dict(action='apply', token=self.node.state['token']))
         self.assertFalse(self.node.dirty)
 
-    def test_expired_preview_cannot_write(self):
+    def test_replaced_preview_token_cannot_write(self):
         self.node.run(self.measure)
-        self.node.preview_at -= 121
-        self.node.run(dict(action='apply', token=self.node.state['token']))
+        token = self.node.status()['token']
+        self.node.run(dict(self.measure, action='edit'))
+        self.assertNotEqual(self.node.status()['token'], token)
+        self.node.run(dict(action='apply', token=token))
+        self.assertIn('Preview is missing or has changed', self.node.status()['message'])
         self.ble.save.assert_not_called()
 
 
@@ -253,6 +279,9 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
                    for key, mode in [('tag', 0x02), ('failed', 0x82), ('anchor-uuid', 0x8a)]}
         scanner = mock.AsyncMock()
         scanner.discovered_devices_and_advertisement_data = entries
+        fresh_device = NS(address='failed')
+        scan = mock.Mock(return_value=scanner)
+        scan.find_device_by_address = mock.AsyncMock(return_value=fresh_device)
         client = mock.AsyncMock()
         info = {INFO: struct.pack('<Q', 1) + bytes(37), MODE: b'\xc0\x80', PAN: b''}
         client.read_gatt_char.side_effect = lambda key: info[key]
@@ -260,7 +289,7 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
             if device.address == 'failed':
                 raise RuntimeError('connection rejected')
             return client
-        fake = NS(BleakScanner=mock.Mock(return_value=scanner), BleakClient=mock.Mock(side_effect=create),
+        fake = NS(BleakScanner=scan, BleakClient=mock.Mock(side_effect=create),
                   BleakError=RuntimeError)
         with mock.patch.dict(sys.modules, {'bleak': fake}), mock.patch('calibration.pans_ble.asyncio.sleep', new=mock.AsyncMock()):
             boards = await ble._scan(lambda: None)
@@ -270,6 +299,9 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('stale', ble.devices)
         self.assertEqual([call.args[0].address for call in fake.BleakClient.call_args_list],
                          ['failed', 'failed', 'anchor-uuid'])
+        scan.find_device_by_address.assert_awaited_once_with('failed', timeout=5)
+        self.assertIs(fake.BleakClient.call_args_list[1].args[0], fresh_device)
+        self.assertNotIn('failed', ble.devices)
         self.assertRegex(ble.scan_warnings[0], r'failed.*connecting.*connection rejected')
         client.disconnect.assert_awaited_once()
 
@@ -312,12 +344,14 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
         ble.progress = mock.Mock()
         ble.loop, ble.timeout = asyncio.get_running_loop(), 1
         clients, modes, saved = {}, {}, {}
+        height = 1.625
         actual = {board['id']: dict(board) for board in BOARDS}
         for board in BOARDS:
             key = board['id']
             client = mock.AsyncMock()
             modes[key] = b'\x02'
-            saved[key] = dict(board, x=POINTS[int(key, 16)-1][0], y=POINTS[int(key, 16)-1][1])
+            x, y, _ = POINTS[int(key, 16) - 1]
+            saved[key] = dict(board, x=x, y=y, z=height)
             def read(uuid, key=key):
                 if uuid == DATA_MODE: return modes[key]
                 if uuid == CLUSTER: return bytes(5)
@@ -355,7 +389,7 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
         clients['0001'].stop_notify.assert_awaited_with(LOCATION)
         for board in BOARDS:
             actual[board['id']]['pan'] = board['pan']
-        positions = solve_layout(BOARDS, rows)['positions']
+        positions = solve_layout(BOARDS, rows, plane_height=height)['positions']
         on_write = mock.Mock(side_effect=lambda: self.assertEqual(len(active), 4))
         connections.clear()
         await ble._save(positions, on_write, lambda: None)
@@ -364,7 +398,7 @@ class LaptopBLETest(unittest.IsolatedAsyncioTestCase):
         on_write.assert_called_once()
         for board in positions:
             clients[board['id']].write_gatt_char.assert_any_await(POSITION, encode_position(board), response=True)
-        saved['0001']['x'] = 10
+        saved['0001']['z'] = 0
         with self.assertRaisesRegex(ValueError, 'failed verification'):
             await ble._save(positions, on_write, lambda: None)
         self.assertFalse(active)

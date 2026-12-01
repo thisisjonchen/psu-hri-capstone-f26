@@ -1,7 +1,7 @@
 # Bring drone1 up to the shared configuration
 
-Use the same committed revision on the laptop and drone1. Remove props and keep
-drone1 disarmed throughout the update. Preserve its serial-port assignments,
+Use the same committed revision on the laptop and drone1. Keep drone1 disarmed
+throughout the update. Preserve its serial-port assignments,
 receiver configuration and hardware calibration; do not apply the old SpeedyBee
 configuration dump or copy drone2's complete Betaflight configuration.
 
@@ -10,6 +10,7 @@ configuration dump or copy drone2's complete Betaflight configuration.
 | PALS repository | Current ROS messages, C++ EKF, FC/PID code, launch files, shared parameters and warm restart helper |
 | Betaflight | Bundled `imu100001`: integrated IMU telemetry and 2 ms USB flush; installer saves 250 Hz serial service |
 | ToF driver | [`driver-errors.patch`](tof/driver-errors.patch): reject failed reads and interrupt-recovery results |
+| Camera driver | [`drop-failed-jpeg.patch`](camera/drop-failed-jpeg.patch): discard failed encoder frames |
 | Pi Wi-Fi | [Wi-Fi startup patch](wifi/README.md) for DD24 hosts with duplicate DHCP and late client Wi-Fi restarts |
 | Laptop dashboard | Current web files and root `requirements.txt`, including `psutil` |
 
@@ -25,11 +26,15 @@ configuration dump or copy drone2's complete Betaflight configuration.
    documented driver revision. For an already-patched driver,
    `git apply --reverse --check PATCH` should succeed;
    skip reapplying it. If neither forward nor reverse checks pass, reconcile the
-   driver source first. Build ToF as documented, then rebuild PALS:
+   driver source first. Apply the [camera patch](camera/drop-failed-jpeg.patch)
+   from `~/catkin_ws/src/raspicam_node` at revision `d4e1cd9` using the same
+   commands with `git apply --ignore-space-change` to handle CRLF line endings.
+   Build ToF as documented, then rebuild the camera driver and PALS:
 
    ```sh
    cd ~/catkin_ws
    python -m pip install --user -r src/pidrone_pkg/requirements.txt
+   catkin_make --pkg raspicam_node -j1
    catkin_make --pkg pidrone_pkg -j1
    source devel/setup.bash
    ```
@@ -60,11 +65,11 @@ configuration dump or copy drone2's complete Betaflight configuration.
 5. Update the laptop environment with `python3 -m pip install -r requirements.txt`
    and restart the dashboard. Start drone1's nodes from a fresh ROS session so
    old parameter overrides cannot survive. Leave it powered for a few minutes,
-   then use **Restart** with props removed, stationary on the floor facing +Y.
+   then use **Restart** while it is stationary on the floor facing +Y.
    This reboots the warm FC, restarts all nodes, and checks gyro readings while the
    EKF initializes. The gyro mean is reported, not automatically pass/fail gated.
 
-6. Check readiness, IMU continuity, ToF response and camera tracking props-off
+6. Check readiness, IMU continuity, ToF response and camera tracking while disarmed
    before a user-operated hover. Drone1 has not yet been flight-validated with
    this configuration; shared calibration is an assumption.
 

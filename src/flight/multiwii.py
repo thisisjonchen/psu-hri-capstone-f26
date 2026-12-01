@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 
 import logging
+import math
 import struct
 import time
 from threading import Lock
@@ -14,6 +15,9 @@ class MultiWii(object):
     SET_RAW_RC = 200
     INTEGRATED_IMU = 0x7F01
     INTEGRATED_IMU_STRUCT = struct.Struct('<BBIIII7f9h')
+    IMU_ATTITUDE_TRACE_STRUCT = struct.Struct('<19f')
+    # Extension sizes for MSP IMU payload versions 1 through 5, in bytes.
+    IMU_TRACE_SIZES = (0, 16, 24, 36, IMU_ATTITUDE_TRACE_STRUCT.size)
     ANALOG_STRUCT = struct.Struct('<B2HhH')
 
     def __init__(self, serPort):
@@ -114,18 +118,38 @@ class MultiWii(object):
 
     def _decode_packet(self, code, data, received_at):
         if code == self.INTEGRATED_IMU:
-            if len(data) != self.INTEGRATED_IMU_STRUCT.size:
+            imu_size = self.INTEGRATED_IMU_STRUCT.size
+            trace_size = len(data) - imu_size
+            if trace_size not in self.IMU_TRACE_SIZES:
                 return None
-            v = self.INTEGRATED_IMU_STRUCT.unpack(data)
-            if v[0] != 1 or v[1] not in (0, 1):
+            v = self.INTEGRATED_IMU_STRUCT.unpack_from(data)
+            expected_version = self.IMU_TRACE_SIZES.index(trace_size) + 1
+            if v[0] != expected_version or v[1] not in (0, 1):
                 return None
             raw = dict(zip(('ax', 'ay', 'az', 'gx', 'gy', 'gz'), v[13:19]))
             raw.update(cmd=self.RAW_IMU, timestamp=received_at)
             attitude = dict(cmd=self.ATTITUDE, angx=v[19]/10., angy=v[20]/10.,
                             heading=v[21], timestamp=received_at)
-            return dict(cmd=code, valid=bool(v[1]), request=v[2], sequence=v[3], end_us=v[4], duration_us=v[5],
-                        rotation=v[6:10], velocity=v[10:13], timestamp=received_at,
-                        legacy=[attitude, raw])
+            reply = dict(cmd=code, valid=bool(v[1]), request=v[2], sequence=v[3], end_us=v[4], duration_us=v[5],
+                         rotation=v[6:10], velocity=v[10:13], timestamp=received_at, legacy=[attitude, raw])
+            if expected_version != 5:
+                return reply
+            trace = self.IMU_ATTITUDE_TRACE_STRUCT.unpack_from(data, imu_size)
+            # Version 5 retains the roll-only fields at the front of the MSP tail.
+            duration, gyro, accel_feedback, total_feedback = trace[:4]
+            filtered_duration, _, block_duration, selected, mean = trace[4:9]
+            axes = trace[9:]
+            if (duration > 0 and 0 <= filtered_duration <= duration + 1e-6
+                    and 0 <= block_duration <= filtered_duration + 1e-6
+                    and all(not math.isnan(x) and not math.isinf(x) for x in trace[:5] + trace[6:])):
+                reply['attitude_trace'] = dict(
+                    attitude_interval_s=duration, block_interval_s=block_duration,
+                    gyro_delta_rad=(gyro,) + axes[:2],
+                    accel_feedback_delta_rad=(accel_feedback,) + axes[2:4],
+                    total_feedback_delta_rad=(total_feedback,) + axes[4:6],
+                    selected_delta_rad=(selected,) + axes[6:8],
+                    mean_delta_rad=(mean,) + axes[8:10])
+            return reply
         if code == self.ANALOG and len(data) == self.ANALOG_STRUCT.size:
             voltage, power, rssi, amperage, _ = self.ANALOG_STRUCT.unpack(data)
             return dict(vbat=voltage, intPowerMeterSum=power, rssi=rssi,

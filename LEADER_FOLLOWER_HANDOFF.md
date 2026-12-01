@@ -64,6 +64,22 @@ the sections below predate the move. Decisions:
 
 Still unbuilt: the separation check (unless the guard is kept).
 
+**Merged `ai-int` (`01dd656`, 2026-11-30).** ai-int is `main` plus Jon's UWB/EKF work (uwb-se) and
+Shiv's payload AI work. Decisions:
+- Pairing: only this branch's leader/follower handshake and relay (continuous peer state, tags, plan
+  forwarding, clock offset). ai-int's disarmed-only peer preview, stage relay (`routine_sync.py`),
+  dashboard synchronized start and `--run-id` are not merged, so `out_and_back.py` is removed.
+- Shiv's `payload_mission.py` and its laptop `tools/mission/coordinator.py` are removed (same job as
+  `paired_transport.py`). Kept: the payload estimator node (`/pidrone/payload/estimate`, a candidate
+  for the step 3 pickup check), the CNN/telemetry training tools in `tools/payload/`, and automatic
+  run recordings.
+- `prototype_2.py` (renamed, max height 4 m) is kept; the solo `takeoff()` regains `main`'s
+  `continue_above` (lost in the previous merge) and takes ai-int's `before_arm`/`check` hooks.
+- Local odometry is now in the `map` frame (no separate `odom` frame). Moves take ai-int's `strict=`
+  option; `lock_xy` can hold a room target.
+- `paired_transport.py --sim-payload X Y --sim-drop-off X Y` tests the routine without a payload or
+  drop-off (leader reports each while within `SIM_VIEW_M` 0.6 m of the pair's midpoint).
+
 **Clock offset (built 2026-11-24, uncommitted, simulation only):** the relay estimates the
 drone-to-drone offset from `PlanStatus` stamps and publishes it on
 `/pidrone/coordination/clock_offset`; the handshake proposes and accepts only within 50 ms.

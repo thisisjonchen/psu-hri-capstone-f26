@@ -6,6 +6,7 @@ unchanged, and ToF freshness remains part of controller readiness.
 """
 import math
 import threading
+from collections import OrderedDict
 from copy import copy, deepcopy
 
 import numpy as np
@@ -14,7 +15,7 @@ import tf
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import Odometry
-from pidrone_pkg.msg import AnchorLayout, State
+from pidrone_pkg.msg import AnchorLayout, Mode, State, UwbRanges
 from sensor_msgs.msg import Range
 from std_msgs.msg import Bool, UInt32
 
@@ -22,6 +23,7 @@ from localization.position import valid_range
 from localization import monotonic
 from localization.fusion import anchor_outline
 from localization.rotations import quaternion_matrix
+from localization.uwb_velocity import UwbVelocityCheck
 
 
 class FusionLocalizationNode(object):
@@ -44,12 +46,10 @@ class FusionLocalizationNode(object):
         self.floor_z = float(rospy.get_param('~floor_z', 0.0))
         self.max_correction_speed = float(rospy.get_param('~max_correction_speed', 0.05))
         self.frame = rospy.get_param('~frame_id', 'map')
-        self.local_frame = rospy.get_param('~local_frame_id', 'odom')
         self.body_frame = rospy.get_param('~body_frame', 'pidrone_body')
-        frames = (self.frame, self.local_frame, self.body_frame)
         limits = (self.timeout, self.odometry_timeout, self.ekf_ready_timeout,
                   self.layout_tolerance, self.max_correction_speed)
-        if (not all(frames) or len(set(frames)) != len(frames)
+        if (not self.frame or not self.body_frame or self.frame == self.body_frame
                 or not np.isfinite(self.floor_z) or not 0 < max_tilt < 90
                 or not all(np.isfinite(v) and v > 0 for v in limits)):
             raise ValueError('Invalid fusion frames or limits')
@@ -58,6 +58,14 @@ class FusionLocalizationNode(object):
         self.layout = None
         self.layout_stamp = None
         self.layout_changed = False
+        self.velocity_check = None
+        self.flying = False
+        # EKF calibration uses forward/left/up; published body odometry is right/forward/up.
+        forward, left, up = rospy.get_param('ekf_localization/calibration/uwb_offset_body', [0., 0., 0.])
+        self.tag_offset = np.array([-left, forward, up])
+        self.pending_uwb = OrderedDict()
+        self.disarmed_at = None
+        self.uwb_airborne_aiding = True
         self.generation = 0
         self.last_time = None
         self.last_status_at = None
@@ -70,11 +78,25 @@ class FusionLocalizationNode(object):
         self.status_pub = rospy.Publisher('pidrone/localization/fusion_status', DiagnosticArray, queue_size=1)
         self.local_pub = rospy.Publisher('pidrone/localization/local_ready', Bool, queue_size=1)
         self.ready_pub = rospy.Publisher('pidrone/localization/ready', Bool, queue_size=1)
+        self.velocity_fault_pub = rospy.Publisher('pidrone/localization/horizontal_velocity_fault', Bool,
+                                                  queue_size=1, latch=True)
         self.generation_pub = rospy.Publisher('pidrone/localization/generation', UInt32, queue_size=1, latch=True)
+        self.uwb_pub = rospy.Publisher('pidrone/ekf/uwb', PoseWithCovarianceStamped, queue_size=10,
+                                       tcp_nodelay=True)
+        self.uwb_ranges_pub = rospy.Publisher('pidrone/ekf/uwb_ranges', UwbRanges, queue_size=10,
+                                              tcp_nodelay=True)
         self.broadcaster = tf.TransformBroadcaster()
         self.subscribers = [
             rospy.Subscriber('pidrone/range', Range, self.range_callback, queue_size=1),
-            rospy.Subscriber('pidrone/localization/anchors', AnchorLayout, self.anchors_callback, queue_size=1),
+            rospy.Subscriber('pidrone/localization/anchors', AnchorLayout, self.anchors_callback,
+                             queue_size=10, tcp_nodelay=True),
+            rospy.Subscriber('pidrone/localization/uwb', PoseWithCovarianceStamped, self.uwb_callback,
+                             queue_size=10, tcp_nodelay=True),
+            rospy.Subscriber('pidrone/localization/uwb_ranges', UwbRanges, self.uwb_ranges_callback,
+                             queue_size=10, tcp_nodelay=True),
+            rospy.Subscriber('pidrone/mode', Mode, self.mode_callback, queue_size=1),
+            rospy.Subscriber('pidrone/desired/uwb_airborne_aiding', Bool,
+                             self.uwb_airborne_aiding_callback, queue_size=1),
             rospy.Subscriber('pidrone/ekf/odometry', Odometry, self.ekf_callback, queue_size=1,
                              tcp_nodelay=True),
             rospy.Subscriber('pidrone/ekf/local_ready', Bool, self.ekf_ready_callback, queue_size=1)]
@@ -95,7 +117,7 @@ class FusionLocalizationNode(object):
     def update_ekf(self, msg):
         with self.lock:
             now, stamp = rospy.get_time(), msg.header.stamp.to_sec()
-            if (self.ekf_reference_lost or msg.header.frame_id not in (self.frame, self.local_frame)
+            if (self.ekf_reference_lost or msg.header.frame_id != self.frame
                     or msg.child_frame_id != self.body_frame or not self.fresh(stamp, now, self.odometry_timeout)):
                 return
             if self.ekf_odom is not None and stamp <= self.ekf_odom.header.stamp.to_sec():
@@ -108,6 +130,10 @@ class FusionLocalizationNode(object):
                     or abs(np.linalg.norm(quaternion) - 1.) > .001):
                 return
             self.ekf_odom = msg
+            self.body_to_map = quaternion_matrix(quaternion)
+            if self.flying and self.velocity_check is not None and not self.layout_changed:
+                self.velocity_check.add_odometry(stamp, self.body_to_map.dot([v.x, v.y, v.z]),
+                                                 p.z, self.body_to_map.dot(self.tag_offset))
 
     def range_callback(self, msg):
         with self.lock:
@@ -115,25 +141,92 @@ class FusionLocalizationNode(object):
             self.range_received = monotonic()
             self.range_valid = valid_range(msg.range, msg.min_range, msg.max_range)
 
+    def mode_callback(self, msg):
+        with self.lock:
+            self.disarmed_at = monotonic() if msg.mode == 'DISARMED' else None
+            if msg.mode in ('DISARMED', 'ARMED', 'FLYING'):
+                flying = msg.mode == 'FLYING'
+                if self.flying != flying and self.velocity_check is not None:
+                    self.velocity_check.reset()
+                self.flying = flying
+
+    def disarmed(self):
+        return self.disarmed_at is not None and 0 <= monotonic() - self.disarmed_at <= self.timeout
+
+    def uwb_airborne_aiding_callback(self, msg):
+        with self.lock:
+            if self.disarmed():
+                self.uwb_airborne_aiding = msg.data
+
+    def layout_matches(self, layout):
+        return all(anchor_id in self.layout and np.allclose(
+            position, self.layout[anchor_id], atol=self.layout_tolerance, rtol=0)
+            for anchor_id, position in layout.items())
+
     def anchors_callback(self, msg):
         with self.lock:
-            stamp = msg.header.stamp.to_sec()
-            if (msg.header.frame_id != self.frame or not self.fresh(stamp, rospy.get_time())
-                    or (self.layout_stamp is not None and stamp <= self.layout_stamp)):
+            stamp = msg.header.stamp
+            key = stamp.to_nsec()
+            if (self.layout_changed or self.ekf_reference_lost or msg.header.frame_id != self.frame
+                    or not self.fresh(stamp.to_sec(), rospy.get_time())
+                    or (self.layout_stamp is not None and key <= self.layout_stamp)):
                 return
             positions = [(p.x, p.y, p.z) for p in msg.positions]
-            if anchor_outline(msg.anchor_ids, positions) is None:
+            if anchor_outline(msg.anchor_ids, positions, allow_three=True) is None:
                 return
-            layout = sorted(zip(msg.anchor_ids, positions))
-            if self.layout is not None and (
-                    [a[0] for a in layout] != [a[0] for a in self.layout]
-                    or not np.allclose([a[1] for a in layout], [a[1] for a in self.layout],
-                                       atol=self.layout_tolerance, rtol=0)):
-                # The EKF started in the old layout's frame.
-                self.layout_changed = True
-                self.generation += 1
-            self.layout = layout
-            self.layout_stamp = stamp
+            layout = dict(zip(msg.anchor_ids, positions))
+            complete = len(layout) == 4
+            if self.layout is None:
+                if not complete:
+                    return
+                self.layout = layout
+                self.velocity_check = UwbVelocityCheck(layout, self.odometry_timeout)
+            elif not self.layout_matches(layout):
+                if complete:
+                    # A complete replacement confirms the room reference changed.
+                    self.layout_changed = True
+                    self.generation += 1
+                    self.pending_uwb.clear()
+                return
+            self.layout_stamp = key
+            self.match_uwb(key)
+
+    def uwb_callback(self, msg):
+        with self.lock:
+            stamp = msg.header.stamp
+            if (self.layout_changed or self.ekf_reference_lost or msg.header.frame_id != self.frame
+                    or not self.fresh(stamp.to_sec(), rospy.get_time())):
+                return
+            self.match_uwb(stamp.to_nsec(), msg)
+
+    def uwb_ranges_callback(self, msg):
+        with self.lock:
+            if (self.layout is None or self.layout_changed or self.ekf_reference_lost
+                    or msg.header.frame_id != self.frame
+                    or not self.fresh(msg.header.stamp.to_sec(), rospy.get_time())
+                    or not (self.uwb_airborne_aiding or self.disarmed())
+                    or len(msg.distances) != len(msg.anchor_ids)):
+                return
+            positions = [(p.x, p.y, p.z) for p in msg.positions]
+            if (anchor_outline(msg.anchor_ids, positions, allow_three=True) is not None
+                    and self.layout_matches(dict(zip(msg.anchor_ids, positions)))):
+                self.uwb_ranges_pub.publish(msg)
+                if self.flying:
+                    self.velocity_check.add_ranges(msg.header.stamp.to_sec(), msg.anchor_ids, msg.distances)
+
+    def match_uwb(self, stamp_ns, fix=None):
+        # A pose and its anchor report share the original serial receipt stamp.
+        # Their ROS subscriptions can deliver either half first.
+        if stamp_ns in self.pending_uwb:
+            pending = self.pending_uwb[stamp_ns]
+            if (pending is None) != (fix is None):
+                del self.pending_uwb[stamp_ns]
+                if self.uwb_airborne_aiding or self.disarmed():
+                    self.uwb_pub.publish(pending if fix is None else fix)
+        else:
+            self.pending_uwb[stamp_ns] = fix
+            if len(self.pending_uwb) > 16:
+                self.pending_uwb.popitem(last=False)
 
     def step(self):
         with self.lock:
@@ -144,6 +237,7 @@ class FusionLocalizationNode(object):
                 self.range_stamp = None
                 self.limited = self.limited_stamp = None
                 self.layout = self.layout_stamp = None
+                self.pending_uwb.clear()
             self.last_time = now
             ready_at = monotonic()
             odom_stamp = self.ekf_odom.header.stamp.to_sec() if self.ekf_odom is not None else None
@@ -161,24 +255,25 @@ class FusionLocalizationNode(object):
             else:
                 tilt_ok = False
             state_available = range_fresh and self.range_valid and odom_fresh and tilt_ok
+            velocity_conflict = self.velocity_check is not None and self.velocity_check.unreliable
             local_ready = bool(state_available and self.ekf_ready
-                               and self.fresh(self.ekf_ready_at, now, self.ekf_ready_timeout))
-            ready = bool(local_ready and odom_frame == self.frame
-                         and self.layout is not None and not self.layout_changed)
+                               and self.fresh(self.ekf_ready_at, now, self.ekf_ready_timeout)
+                               and not velocity_conflict)
+            ready = bool(local_ready and self.layout is not None and not self.layout_changed)
             reason = ('OK' if ready
                       else 'Clock changed; restart localization on the floor' if self.ekf_reference_lost
                       else 'ToF missing or stale' if not range_fresh
                       else 'ToF invalid' if not self.range_valid
                       else 'EKF odometry missing or stale' if not odom_fresh
                       else 'Excessive tilt for altitude control' if not tilt_ok
+                      else 'UWB anchor pairs disagree with EKF horizontal velocity' if velocity_conflict
                       else 'Waiting for EKF readiness' if not local_ready
-                      else 'Local XY only; restart on the floor with UWB for room positioning'
-                      if odom_frame == self.local_frame
                       else 'Anchor layout changed; restart localization on the floor' if self.layout_changed
                       else 'Four surveyed anchors required')
-            readiness = (local_ready, ready)
+            readiness = (local_ready, ready, velocity_conflict)
             # Send changes immediately and keep the dashboard's heartbeat fresh.
             if readiness != self.published_ready or ready_at - self.last_ready_at >= .1:
+                self.velocity_fault_pub.publish(Bool(data=velocity_conflict))
                 self.local_pub.publish(Bool(data=local_ready))
                 self.ready_pub.publish(Bool(data=ready))
                 self.published_ready, self.last_ready_at = readiness, ready_at
@@ -200,6 +295,7 @@ class FusionLocalizationNode(object):
                              KeyValue(key='local_ready', value=str(local_ready)),
                              KeyValue(key='height_source', value='EKF + ToF'),
                              KeyValue(key='frame_id', value=odom_frame),
+                             KeyValue(key='uwb_airborne_aiding', value=str(self.uwb_airborne_aiding)),
                              KeyValue(key='correction_gap_m', value='%.3f' % gap)]
             for name, stamp in (('raw_range', range_stamp), ('ekf_odometry', odom_stamp),
                                 ('controller_state', self.state_stamp)):
@@ -231,7 +327,7 @@ class FusionLocalizationNode(object):
     def publish_estimates(self, quaternion, local_ready, ready):
         odometry = self.ekf_odom
         stamp = odometry.header.stamp.to_sec()
-        body_to_map = quaternion_matrix(quaternion)
+        body_to_map = self.body_to_map
         pose = deepcopy(odometry.pose)
         (pose.pose.position.x, pose.pose.position.y), gap = self.limit(odometry, body_to_map)
         covariance = list(pose.covariance)
@@ -267,10 +363,9 @@ class FusionLocalizationNode(object):
         limited.pose = pose
         self.odom_pub.publish(limited)
         p = pose.pose.position
-        frame = odometry.header.frame_id
-        z = p.z + (self.floor_z if frame == self.frame else 0.)
+        z = p.z + self.floor_z
         self.broadcaster.sendTransform((p.x, p.y, z), quaternion, odometry.header.stamp,
-                                       self.body_frame, frame)
+                                       self.body_frame, self.frame)
         if ready:
             room = PoseWithCovarianceStamped()
             room.header = odometry.header
