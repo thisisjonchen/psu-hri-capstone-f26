@@ -36,8 +36,9 @@ Host drone1 drone2
 '''
 
 
-# Called as routine_started(drone, script, args) after a routine starts; set by the server.
-routine_started = None
+# Called as routine_starting(drone, script, args) just before a routine is typed into its
+# window; set by the server to start (and wait for) the run recording.
+routine_starting = None
 
 _setup_lock = threading.Lock()
 _clients = {}
@@ -325,14 +326,14 @@ def execute(drone, script, args):
         raise ValueError('%s does not have %s' % (drone, script))
     if routine_running(drone):
         raise RuntimeError('%s is already running a routine' % drone)
+    if routine_starting is not None:
+        routine_starting(drone, script, args)
     # ^U clears any partly typed line; ^M submits.
     stuff = 'docker exec %s screen -S %s -p routine -X stuff %s' % (
         CONTAINER, SESSION, shlex.quote('^U' + command + '^M'))
     status, _ = run(drone, stuff)
     if status:
         raise RuntimeError('%s nodes are not started' % drone)
-    if routine_started is not None:
-        routine_started(drone, script, args)
 
 
 def open_terminal(drone, cols, rows, start=False, active=lambda: True):

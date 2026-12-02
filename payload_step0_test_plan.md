@@ -1,97 +1,78 @@
-# Payload detection — Step 0 feasibility test plan
+# Payload detection — data collection guide
 
-Goal: decide from real flights whether (A) telemetry can tell the load states apart,
-(B) the pair can carry the payload within controller authority, (C) the payload tag
-(tag 0) rises with the drones in the camera view, and (D) a payload in view degrades EKF
-camera tracking.
-No new flight logic is used: payload states are set up **by hand on the ground before
-takeoff**; drones fly the existing `hover_routine.py`.
+Collects the flights used to train the onboard telemetry classifier (does *this drone's*
+hook carry the payload?) and to set the AprilTag check thresholds. Payload states are set
+up **by hand on the ground before takeoff**; the drones fly the existing `routines/hover.py`.
+Every run is recorded automatically.
 
-## Setup
+## Before the first loaded flight
 
-- Mechanism: one thread runs drone1 → payload hook 1 → payload hook 2 → drone2. When
-  both hooks are caught, each drone's thread segment hangs vertically above its hook.
-- Hook spacing must equal the flown drone spacing (`nominal_separation_m`, currently
-  1.0 m in `params/coordination.yaml`). Measure the hook spacing; if it differs, note it
-  and set the nominal separation to match before the loaded runs.
-- Measure and record: each drone's mass, payload mass, thread mass and length, vertical
-  segment length `L_v` (drone attachment point to hook when caught).
-- Hover height must exceed `L_v` + hook height above the floor by ≥ 0.15 m so the payload
-  is clearly lifted. Use one fixed `--height` for every run (e.g. 0.914 m if it satisfies
-  this; otherwise the lowest value that does).
-- Deploy this revision (it adds `/pidrone/controller/trim`) to both drones and the
-  laptop. Python-only change: switch branch, then **Restart** the nodes; no rebuild needed.
-- Use the same Separation Guard setting for every run (the one you will use for carrying).
+1. **Measure and note:** each drone's mass, payload mass, thread length, and `L_v` (drone
+   attachment point down to the hook when caught). Hook spacing must equal the drone
+   spacing flown.
+2. **Props-off ToF check.** Each caught hook hangs directly below its drone, inside the
+   downward ToF sensor's 27° cone. Hold each drone at hover height with the payload hanging
+   at the real drop and watch `/pidrone/range` (`rostopic echo /pidrone/range`): it must read
+   the floor distance, not the hook. If it reads the hook, the EKF loses its height and the
+   drone can disarm in the air: move the thread's attachment point off the sensor axis first.
+3. **Pick one hover height `H`** and use it for every run: at least `L_v` + hook height
+   above the floor + 0.15 m (so the payload is clearly off the floor), and at least 0.4 m
+   (lower windows are not used). Example: `L_v` = 0.5 m, hook 0.05 m → `H` = 0.7 m.
 
-## Bench check before any loaded flight (props off)
+## Each run
 
-Each caught hook hangs directly below its drone, inside the downward ToF sensor's 27°
-cone. If the sensor ranges to the hook or payload instead of the floor, the EKF rejects
-its height and stops publishing, the PID heartbeat stops and the flight controller
-disarms. Hold each drone at hover height with the payload hanging at the real drop and
-watch `/pidrone/range`: it must read the floor distance, not the hook. If it does not,
-move the thread's attachment point off the sensor axis before flying runs 3–7.
+1. Drones on the floor, disarmed, facing +Y, dashboard connected. After any hand-carrying
+   or after landing somewhere else, click **Restart** first (props off).
+2. Set up the condition by hand (table below).
+3. In the dashboard, select **both** drones, routine `hover.py`, arguments
+   `--fly --height H --seconds 20`, **Run**, then confirm the synchronized start.
+4. After landing, add one `runs.csv` row **per drone** (below).
 
-## Runs
+The dashboard records each drone from routine start until about 2 s after it exits, into
+`recordings/runs/<YYYYmmdd_HHMMSS>_hover_<drone>/` on the laptop (gitignored, not uploaded).
+About 15–20 MB per drone per run; a full collection is roughly 1–2 GB. Recording only runs
+with the dashboard restarted on the current code and only for routines started with `--fly`.
 
-Each run: both drones, dashboard synchronized start, `hover_routine.py --fly --height H
---seconds 20`. Start the recordings just before **Run**; 60 s covers takeoff, hover and
-landing.
+## Conditions and amounts
 
-| # | Condition | Repeats | Recording |
-|---|-----------|---------|-----------|
-| 1 | No thread (baseline) | 3 | telemetry |
-| 2 | Thread attached, no payload | 3 | telemetry |
-| 3 | Thread + payload, both hooks caught | 3 | telemetry |
-| 4 | Repeat 1 and 3 near the low-battery end (~15.2–15.5 V at start) | 2 each | telemetry |
-| 5 | Thread + payload, both hooks caught | 1 per drone | ekf (images) |
-| 6 | Thread + payload, both hooks caught, drone held ~0.3 m above lift-off height | 1 | telemetry |
-| 7 | Optional, only if 3 is stable: one hook caught, other end resting on the floor | 2 | telemetry |
+| Condition | `own_hook` | Per session |
+|---|---|---|
+| No thread | 0 (both drones) | 2 runs |
+| Thread attached, no payload | 0 (both) | 2 runs |
+| Payload, **both hooks caught** | 1 (both) | 3 runs |
+| One hook caught, other payload end on the floor (optional, fly low, be ready to disarm) | 1 for the caught side, 0 for the other | 1–2 runs |
 
-- Spread conditions across sessions/batteries (do not run all repeats of one condition
-  back to back). The classifier is validated across sessions, so this matters.
-- Run 7 is the hard negative ("hooked on one side"). Fly it low and be ready to disarm.
-- Image captures buffer JPEGs on the Pi during flight; record images on **one drone per
-  run** and keep those runs short.
-- Tag check data needs climbs: in each session, include runs that climb with the payload
-  hanging (both hooks), with one hook caught (run 7, if flown), and with no payload hooked.
-  `telemetry` recordings already include the per-frame tag reports (`/pidrone/apriltag/relative`).
+- **Sessions:** at least **3**, ideally 4 (different times or days, fresh battery sets). The
+  model is validated on whole held-out sessions, so more sessions matter more than more runs.
+- **Battery:** in each session fly some runs with full batteries and some near the low end
+  (about 15.2–15.5 V at start). Mix conditions; do not fly all of one condition in a row.
+- **Minimum to train:** 3 sessions × the first three rows ≈ 21 runs (42 drone recordings).
 
-## Commands (laptop, repository root, one terminal per drone)
+## runs.csv
 
-```sh
-python3 tools/diagnostics/capture.py telemetry --drone drone1 --seconds 60 --out recordings/step0/r03_payload_d1
-python3 tools/diagnostics/capture.py telemetry --drone drone2 --seconds 60 --out recordings/step0/r03_payload_d2
-# image runs (condition 5), one drone at a time:
-python3 tools/diagnostics/capture.py ekf --drone drone1 --seconds 40 --out recordings/step0/r05_images_d1
-```
-
-Name folders `r<run>_<condition>_<drone>`. Keep a run log at `recordings/step0/runs.csv`,
-one row per drone recording (the model training scripts read it):
+`recordings/runs/runs.csv`, one row per drone recording; `folder` is the run folder name:
 
 ```
 folder,session,drone,condition,own_hook,battery_start_v,height_m,notes
-r03_payload_d1,s1,drone1,payload,1,16.1,0.914,slight swing after lift-off
-r07_onehook_d2,s2,drone2,one_hook,0,15.8,0.914,drone1 side caught only
+20261202_031500_hover_drone1,s1,drone1,payload,1,16.1,0.7,slight swing
+20261202_031500_hover_drone2,s1,drone2,payload,1,16.0,0.7,
+20261202_032010_hover_drone1,s1,drone1,one_hook,1,15.9,0.7,drone1 side caught
+20261202_032010_hover_drone2,s1,drone2,one_hook,0,15.9,0.7,
 ```
 
-- `own_hook`: 1 only if **this drone's** hook was caught for the whole flight; 0 for no
-  thread, thread only, or when only the other drone's hook was caught.
+- `own_hook`: 1 only if **this drone's** hook carried the payload for the whole flight.
 - `session`: same value for recordings made together (same day and battery set).
-  Models are validated on whole held-out sessions, so record at least three sessions.
+- Drop failed runs (no recording, routine aborted before hovering) or note them; a run
+  whose drone never reached a steady hover contributes no training windows.
 
-## What we look at afterwards
+## What happens with the data
 
-- **A (telemetry):** altitude trim z = `/pidrone/controller/trim` vector.z over the steady
-  hover. Viable if the payload-vs-thread-only gap is > 3× the run-to-run spread, at both
-  battery levels. Also compare hover throttle (`/pidrone/fly_commands`).
-- **B (capacity):** with the payload, trim z must stay well under its 0.71 m/s² limit
-  (`rate_i_limit`) and height must hold the target; the velocity trim (x, y) must stay
-  under its 3° lean limit. Failing this means retuning before any detection work.
-- **C (tag):** in climbing runs, the fraction of frames that saw tag 0 and its height gain
-  relative to the drone's (about 1 lifted, 0.5 one hook, 0 not lifted); sets the tag thresholds.
-- **D (EKF):** compare camera correction acceptance and readiness (`/pidrone/ekf/status`,
-  `/pidrone/localization/fusion_status`) between runs 3 and 5 vs 1.
-
-Hand back `recordings/step0/` (all run folders + `runs.csv`) for analysis and the
-classifier training pipeline.
+- **Telemetry classifier:** `python3 tools/payload/train_telemetry.py recordings/runs --report-only`
+  (after `python -m pip install -r tools/payload/requirements.txt`) reports, per recording,
+  how many 2 s steady-hover windows were usable and the held-out-session accuracy; without
+  `--report-only` it writes `src/params/payload_classifier.json` for both drones.
+- **Capacity:** with the payload, altitude trim (`/pidrone/controller/trim` z) must stay well
+  under its 1.2 m/s² limit (`rate_i_limit`) and the drone must hold `H`; otherwise retune before relying on detection.
+- **AprilTag check:** each takeoff with the payload hooked is a climb; the per-frame tag
+  reports (`/pidrone/apriltag/relative`) set the lifted ratio and trust thresholds.
+- **EKF:** camera tracking and readiness with the payload in view vs without.

@@ -29,10 +29,17 @@ import peer_relay
 
 RUN_RECORDINGS = ROOT.parents[1] / 'recordings' / 'runs'
 MAX_RUN_RECORDING_S = 1800
+# The routine starts once the recorder is subscribed, or after this long regardless.
+RECORDER_START_TIMEOUT_S = 15.0
+RECORDER_READY = b'Recording sensor callbacks'
 
 
 def record_run(drone, script, args):
-    """Record telemetry for each flight routine until it exits, in recordings/runs/."""
+    """Record telemetry for a flight routine until it exits, in recordings/runs/.
+
+    Called before the routine is launched; returns once the drone-side recorder is
+    subscribed so the takeoff is captured (or after RECORDER_START_TIMEOUT_S).
+    """
     if '--fly' not in args.split():
         return
     sys.path.insert(0, str(ROOT.parent / 'diagnostics'))
@@ -45,7 +52,20 @@ def record_run(drone, script, args):
         except (OSError, RuntimeError, ValueError) as error:
             logging.warning('Run recording %s failed: %s', name, error)
     logging.info('Recording %s to %s', drone, RUN_RECORDINGS / name)
-    threading.Thread(target=worker, daemon=True).start()
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    stderr = RUN_RECORDINGS / name / 'capture.stderr'
+    deadline = time.monotonic() + RECORDER_START_TIMEOUT_S
+    while time.monotonic() < deadline and thread.is_alive():
+        try:
+            if RECORDER_READY in stderr.read_bytes():
+                time.sleep(.5)  # Let the subscriptions connect to their publishers.
+                return
+        except OSError:
+            pass
+        time.sleep(.2)
+    logging.warning('Recorder for %s %s; starting the routine anyway', drone,
+                    'not ready after %.0f s' % RECORDER_START_TIMEOUT_S if thread.is_alive() else 'failed')
 
 
 def release_dashboard_ports(port):
@@ -307,7 +327,7 @@ def main():
         parser.exit(1, 'dashboard: %s\n' % error)
     logging.basicConfig(level=logging.INFO)
     handler = partial(DashboardHandler, directory=str(ROOT))
-    drones.routine_started = record_run
+    drones.routine_starting = record_run
     with ThreadingHTTPServer(('127.0.0.1', args.port), handler) as server:
         server.calibration = AnchorCalibration(args.state)
         origins = ['http://localhost:%d' % args.port, 'http://127.0.0.1:%d' % args.port]
