@@ -192,8 +192,7 @@ class PIDController(object):
             rospy.logwarn('Ignoring invalid relative pose target')
             return
         self.cancel_room_target()
-        # A target during the takeoff ramp moves where the ramp ends (the ramp
-        # stops by itself at a lower target); landing still cancels the ramp.
+        self.altitude.cancel_takeoff()
         self.altitude.cancel_landing()
         if msg.position.x or msg.position.y or not self.position_control:
             # A relative altitude-only command must not move an active X/Y hold

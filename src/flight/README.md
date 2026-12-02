@@ -9,7 +9,7 @@ roadmap for the leader–follower work: `LEADER_FOLLOWER_HANDOFF.md` at the repo
 | Layer | File | Owns | Never |
 |---|---|---|---|
 | 1. Physics | `altitude_controller.py` (rates in `../params/flight.yaml`) | Takeoff ramp (`takeoff_rate`), landing descent rates (`landing_rate`, `landing_final_rate`, `landing_slow_height_m`), throttle | Knows about routines or pairing |
-| 2. Control node | `pid_controller.py` | Topics → physics: FLYING starts the ramp, `/pidrone/desired/land` starts the descent, height targets retarget the ramp | Sequences steps |
+| 2. Control node | `pid_controller.py` | Topics → physics: FLYING starts the ramp, `/pidrone/desired/takeoff_height` sets the ramp end, `/pidrone/desired/land` starts the descent, a relative height target cancels the ramp | Sequences steps |
 | 3. Drone | `drone_controller.py` | One drone's flight behaviour **and how long it takes**: `takeoff`, `takeoff_at`, `land`, `finish`, holds, moves, `move_to_at`, `move_to_altitude_at`, `takeoff_seconds`, `landing_seconds` | Knows about the peer or plans |
 | 4. Protocol | `coordination.py` | Handshake: `Leader`, `Follower`, shared start and end, peer watch, hold window; the `Action` contract and registry | Contains blocks or flight control |
 | 5. Blocks | `actions.py` | Paired actions (`Takeoff`, `MoveTo`, `MoveToAltitude`, `Land`, …): plan params, validation, shared duration, one `Drone` call each | Re-derives physics or commands topics directly |
@@ -38,7 +38,7 @@ routine (drone1)   pair.takeoff(0.5)                → Leader.run('takeoff', [0
 coordination.py    plan, follower acceptance, wait for start, peer watch, hold window
 actions.py         Takeoff.run(drone, start, end, params, check)
 drone_controller   Drone.takeoff_at(height, start, end, check)
-pid_controller     FLYING → AltitudeController.start_takeoff(); height target retargets the ramp
+pid_controller     FLYING → AltitudeController.start_takeoff() toward /pidrone/desired/takeoff_height
 ```
 drone2 runs `Follower(drone).run()`, which executes the same block from the plan.
 

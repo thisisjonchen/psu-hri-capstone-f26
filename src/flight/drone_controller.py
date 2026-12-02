@@ -42,9 +42,6 @@ class Drone(object):
 
     # Control Variables
     ARM_SECONDS = 1.0 # Motors idle this long after arming before flying
-    # Send a timed takeoff's height this long after FLYING, after the PID's mode reset;
-    # the ramp is still below takeoff_height then, so the climb is unchanged.
-    TAKEOFF_RETARGET_SECONDS = 0.5
     TOUCHDOWN_HEIGHT_M = 0.10 # Below this far above the ground, a stalled descent is touchdown
     TOUCHDOWN_PROGRESS_M = 0.01 # A new lowest height must be this much lower to count as descending
     TOUCHDOWN_STALL_SECONDS = 1.0 # Disarm after this long without descending below the threshold
@@ -505,13 +502,15 @@ class Drone(object):
     def takeoff_at(self, height, start, end, check):
         """Timed takeoff for paired plans: arm at start, fly at start + ARM_SECONDS
         holding X/Y, ramp to height at takeoff_rate, and be settled within altitude_tolerance_m for
-        the last altitude_settle_s before end. check() is called every cycle."""
+        the last altitude_settle_s before end. check() is called every cycle. Like takeoff(),
+        the height goes to the PID before arming, so its mode resets keep it as the ramp end."""
         self._check_ground_start()
         self._hold_pose()            # EKF room estimate ready and fresh
         self._hold_pose(local=True)  # EKF local estimate ready and fresh
         fly_at = start + self.ARM_SECONDS
+        self.takeoff_pub.publish(Float32(data=height))
         self._set_mode('ARMED', timeout=fly_at - time.time())
-        self.target_height = self.takeoff_height
+        self.target_height = height
         self.twist_pub.publish(Twist())
         while time.time() < fly_at:
             check()
@@ -520,16 +519,12 @@ class Drone(object):
             rospy.sleep(min(0.05, fly_at - time.time()))
         self.lock_xy()
         self._set_mode('FLYING')
-        retarget_at = fly_at + self.TAKEOFF_RETARGET_SECONDS
         settled_since = None
         while True:
             check()
             self._check_flight('takeoff')
             self.twist_pub.publish(self._xy_hold_command())
             now = time.time()
-            if retarget_at is not None and now >= retarget_at:
-                self._set_altitude(height)
-                retarget_at = None
             settled_since = self._settled_since(height, settled_since, now)
             if now >= end:
                 break

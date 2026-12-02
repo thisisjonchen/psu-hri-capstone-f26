@@ -672,7 +672,7 @@ class RoutineControlTest(unittest.TestCase):
                         drone.height = final if self.fusion.now > start + 4 else .2
 
                 drone.mode_pub.publish = mode
-                drone.pose_pub.publish = lambda msg: events.setdefault('height', (self.fusion.now, msg.position.z))
+                drone.takeoff_pub.publish = lambda msg: events.setdefault('height', (self.fusion.now, msg.data))
                 self.ros.sleep = tick
                 check = mock.Mock()
                 if error:
@@ -683,9 +683,9 @@ class RoutineControlTest(unittest.TestCase):
                 drone.takeoff_at(.5, start, start + 8.5, check)
                 self.assertEqual(events['ARMED'], start)
                 self.assertAlmostEqual(events['FLYING'], start + 1)
-                when, relative = events['height']
-                self.assertGreaterEqual(when, start + 1.5, 'height sent after the PID mode reset')
-                self.assertAlmostEqual(relative, .25)
+                when, height = events['height']
+                self.assertLessEqual(when, events['ARMED'], 'height reaches the PID before arming')
+                self.assertEqual(height, .5)
                 self.assertAlmostEqual(self.fusion.now, start + 8.5)
                 self.assertEqual(drone.xy_anchor, (1, 2))
                 self.assertTrue(check.called)

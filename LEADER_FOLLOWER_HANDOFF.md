@@ -295,26 +295,20 @@ Keep flight control in `Drone`, and have actions call it.
 ### `Drone.takeoff_at(height, start, end, check)` in `drone_controller.py`
 | Time | Behaviour |
 |---|---|
-| `start` | `_check_ground_start()`: ready() called, DISARMED, sensors and battery fresh, within 2 cm of the measured ground, ≥ 15.2 V. EKF poses fresh. Request ARMED, which must be confirmed before `start + 1`. |
+| `start` | `_check_ground_start()`: ready() called, DISARMED, sensors and battery fresh, within 2 cm of the measured ground, ≥ 15.2 V. EKF poses fresh. Publish the plan height on `/pidrone/desired/takeoff_height` (as solo `takeoff()` does, so the PID's mode resets keep it), then request ARMED, which must be confirmed before `start + 1`. |
 | → `start + 1` | Motors idle; `check()` and sensor/battery checks every 50 ms. |
-| `start + 1` | `lock_xy()`, then FLYING. The PID starts its takeoff ramp from the current height. |
-| `start + 1.5` | Send the plan height (`TAKEOFF_RETARGET_SECONDS`). It's delayed so it lands after the PID's FLYING mode reset, which sets the target back to 0.25 m. The ramp is still below 0.25 m at that point, so the climb is unchanged. |
+| `start + 1` | `lock_xy()`, then FLYING. The PID ramps from the current height to the plan height. |
 | climb → `end` | Each cycle: `check()`, `_check_flight`, publish the X/Y hold command, and track whether the height is within ±5 cm. |
-| `end` | Must have been within ±5 cm for ≥ 1 s (`ALTITUDE_SETTLE_SECONDS`), otherwise it raises. Returns FLYING with X/Y locked. |
+| `end` | Must have been within ±5 cm for ≥ 1 s (`altitude_settle_s`), otherwise it raises. Returns FLYING with X/Y locked. |
 
 `Drone.takeoff()` (solo) is unchanged in behaviour. It now shares `_check_ground_start()`
 and `ARM_SECONDS`. `_set_mode(name, timeout=5.0)` gained the timeout argument.
 `Drone.takeoff_rate` is read from `/pidrone/altitude/controller` (`takeoff_rate`, default 0.10).
 
-### PID change (`pid_controller.py`, `desired_pose_callback`)
-A height target that arrives during the takeoff ramp no longer calls
-`altitude.cancel_takeoff()`. The ramp logic in `AltitudeController.step` uses
-`min(desired, ramp)` and ends itself when it reaches the target:
-- a **higher** target extends the 0.10 m/s climb;
-- a **lower** one snaps the target down and ends the ramp.
-
-Landing, mode changes and reset still cancel the ramp. One side effect: the dashboard's
-±5 cm keys during a takeoff now retarget the ramp instead of aborting it.
+### PID takeoff ramp (`pid_controller.py`)
+Same as `main` and `ai-int`: the ramp ends at `/pidrone/desired/takeoff_height`, and a
+relative height target (`desired_pose_callback`, e.g. the dashboard's ±5 cm keys) during
+the ramp cancels it.
 
 ### What is and isn't identical between drones
 - **Identical:** the arm time, the FLYING time, the ramp target trajectory and the end time.

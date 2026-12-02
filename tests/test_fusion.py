@@ -645,27 +645,25 @@ class FusionNodeTest(unittest.TestCase):
         self.assertAlmostEqual(controller.altitude.target, .35)
         self.assertLess(command[3], controller.altitude.hover_throttle)
 
-    def test_altitude_target_during_takeoff_moves_the_ramp_end(self):
+    def test_takeoff_height_survives_the_flying_reset_and_a_relative_target_cancels_the_ramp(self):
         controller = self.controller()
         current = state()
         current.header.stamp = Stamp(self.ros_now)
         current.pose_with_covariance.pose.orientation.w = 1
         current.pose_with_covariance.pose.position.z = .05
         controller.current_state_callback(current)
+        controller.takeoff_height_callback(NS(data=.75))  # sent before arming
         controller.current_mode = 'ARMED'
         controller.current_mode_callback(NS(mode='FLYING'))
-        controller.desired_pose_callback(NS(position=NS(x=0, y=0, z=.25)))  # 0.25 -> 0.5 m
+        self.assertAlmostEqual(controller.desired_position.z, .75, msg='the FLYING reset keeps the takeoff height')
         self.ros_now += 1
         controller.step()
         self.assertAlmostEqual(controller.altitude.target, .05 + controller.altitude.takeoff_rate,
-                               msg='keeps climbing on the takeoff ramp toward the new end')
-        self.assertIsNotNone(controller.altitude.takeoff, 'the new target does not cancel the ramp')
-        controller.desired_pose_callback(NS(position=NS(x=0, y=0, z=-.45)))  # below the ramp
+                               msg='climbs on the takeoff ramp toward the takeoff height')
+        controller.desired_pose_callback(NS(position=NS(x=0, y=0, z=-.25)))
+        self.assertIsNone(controller.altitude.takeoff, 'a relative target cancels the ramp')
         controller.step()
-        self.assertAlmostEqual(controller.altitude.target, .05)
-        self.ros_now += controller.altitude.takeoff_throttle_ramp_s
-        controller.step()
-        self.assertIsNone(controller.altitude.takeoff, 'the climb ends once the throttle ramp finishes')
+        self.assertAlmostEqual(controller.altitude.target, .5)
 
     def test_manual_velocity_expires_before_output_and_reset_clears_yaw(self):
         controller = self.controller()
