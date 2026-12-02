@@ -163,7 +163,9 @@ class HandshakeTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'failed'):
                     follower.run()
                 self.assertEqual(self.states(follower)[-1], 'failed')
-                limit = start + .5 if case == 'never_started' else start + 1.5
+                # Leader silent after start + 1: lost once its status is PEER_TIMEOUT_S old.
+                limit = (start + self.module['START_CONFIRM_S'] if case == 'never_started'
+                         else start + 1 + self.module['PEER_TIMEOUT_S'])
                 self.assertLessEqual(self.now, limit + .06)
 
     def test_follower_lands_when_no_plan_starts_within_the_hold(self):

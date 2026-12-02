@@ -127,7 +127,7 @@ rebuild this from scratch.
 | Roles | drone1 = leader, drone2 = follower, from the `ROS_MASTER_URI` hostname. |
 | Routine split | Only the leader's routine lists the steps. The follower runs a generic loop that validates and executes whatever plans arrive. |
 | Commit rule | The follower acks only with **≥ 1.0 s** before the start. The leader executes only if it holds the ack **≥ 0.5 s** before the start; otherwise it cancels. |
-| Leader cancels after the follower acked | The leader publishes its status continuously. If the follower doesn't see the leader `executing` within **0.5 s** after the start, it fails. The leader watches the follower the same way. |
+| Leader cancels after the follower acked | The leader publishes its status continuously. If the follower doesn't see the leader `executing` within **1.5 s** after the start, it fails. The leader watches the follower the same way. |
 | Any failure | Both drones **land immediately** (or stay disarmed if on the ground) via the routine's `finally: drone.finish()`. No new automatic disarm trigger was added. |
 | When handshakes happen | Only while held: DISARMED on the ground, or FLYING with the `lock_xy()` hold. |
 | Hold between plans | Every plan carries `hold_s`, set by the routine. After the action, both drones hold X/Y until `end + hold_s`. If no next plan has started by then, both land. Both compute that deadline from the same shared times. |
@@ -234,9 +234,9 @@ Follower(drone).run()                          # on drone2: executes plans until
    4. Fail if the action overran by more than 0.5 s; otherwise hold until `end`.
    5. Set `deadline = end + hold_s` and status `done`.
 5. **Peer check** (`_check_peer`) fails if any of these hold:
-   - the peer status is missing or stale (> 0.5 s);
+   - the peer status is missing or stale (> 1.5 s);
    - the peer reports a failure state for this plan;
-   - more than 0.5 s after the start, the peer is neither `executing`, `done` nor
+   - more than 1.5 s after the start, the peer is neither `executing`, `done` nor
      `finished` for this plan. A higher `plan_id` from the peer counts as done, because
      the peer may finish a few milliseconds earlier and move on.
 6. **Between plans:** the follower holds, and fails when the hold deadline passes or the peer
@@ -279,9 +279,9 @@ Keep flight control in `Drone`, and have actions call it.
 ## 5. Takeoff action (done)
 
 ### `Takeoff` in `actions.py`
-- The routine passes `[height]`. `prepare` returns `[height, drone.takeoff_seconds(height) + 3.0]`, where
-  `Drone.takeoff_seconds` = `ARM_SECONDS + (height − ground) / takeoff_rate`.
-  Example: 0.5 m from a 0.05 m ground gives 1 + 4.5 + 3 = 8.5 s.
+- The routine passes `[height]`. `prepare` returns `[height, drone.ARM_SECONDS + drone.TAKEOFF_TIMEOUT_SECONDS]`
+  (1 + 20 = 21 s, the solo takeoff's window). `validate` still requires at least
+  `Drone.takeoff_seconds(height)` (`ARM_SECONDS + (height − ground) / takeoff_rate`) + 1 s settle.
 - `validate` rejects if:
   - the params aren't 2 finite values;
   - the height is outside 0.25–1.0 m;
@@ -384,8 +384,7 @@ checked by reading the code only.
 2. **Merged onto `coordination-stability`** as branch `leader_follower_stability`: kept Jon's
    EKF, altitude, restart and branch-panel work and his `takeoff(height=)` /
    `/pidrone/desired/takeoff_height`; dropped his optional guard, guard toggle and
-   `payload_carry.py`. `takeoff_at` still sends its height 0.5 s after FLYING; it could use
-   `/pidrone/desired/takeoff_height` before arming instead.
+   `payload_carry.py`. `takeoff_at` sends its height on `/pidrone/desired/takeoff_height` before arming.
 
 ## 10. Roadmap (next steps, in order)
 
@@ -402,12 +401,12 @@ checked by reading the code only.
 4. **Synchronized `land` action** (done, not flown). `Drone.land(hold_xy, check, deadline)` disarms
    at ground + 5 cm, or when stalled below ground + 10 cm with no new 1 cm of progress for 1 s; the
    default timeout floor is 10 s. `Drone.landing_seconds()` reads `AltitudeController`'s descent
-   rates. The `Land` block (`actions.py`) sends `[landing_seconds + 3 s]` and runs
+   rates. The `Land` block (`actions.py`) sends `[landing_seconds + 10 s]` and runs
    `drone.land(hold_xy=True, check=check, deadline=end)`. Routines call it as `pair.land()`:
    every registered block is a `Leader` method.
 5. **`move_to` action** (done, not flown). `pair.move_to(x, y[, d])`, D default 0.762 m
    (`nominal_separation_m`). The leader picks sides by X order (peer pose from the relay) and
-   T = its distance / 0.05 m/s + 3 s; each drone follows an eased straight path on the room pose
+   T = its distance / 0.05 m/s + 10 s; each drone follows an eased straight path on the room pose
    (`Drone.move_to_at`), must be within 6 cm for the last 1 s, then locks X/Y. Each drone rejects
    paths over 0.06 m/s, targets outside the anchor outline, or a changed X order.
    Test routine: `paired_move.py`. Build the separation check (item 6) before flying it with props.

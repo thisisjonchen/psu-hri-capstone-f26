@@ -75,7 +75,7 @@ class Land(Action):
     adds a pad to its own descent time; each drone checks its own descent fits.
     """
     name = 'land'
-    PAD_S = 3.0
+    PAD_S = 10.0         # generous: a payload can slow the descent
     MAX_SECONDS = 30.0
 
     def prepare(self, drone, params):
@@ -113,7 +113,7 @@ class MoveTo(Action):
     name = 'move_to'
     SPEED = 0.05         # default leader's average path speed (m/s)
     MAX_SPEED = 0.06     # fastest average speed a drone accepts for its own path
-    SETTLE_PAD_S = 3.0
+    SETTLE_PAD_S = 10.0  # generous: a carried payload can swing while settling
     MIN_SPACING = 0.5
     MIN_ORDER_M = 0.25   # drones closer than this along X have no clear side order
     MAX_SECONDS = 300.0
@@ -185,7 +185,7 @@ class MoveToAltitude(Action):
     name = 'move_to_altitude'
     SPEED = 0.10         # leader's average vertical speed (m/s), the takeoff climb rate
     MAX_SPEED = 0.12     # eased peak ~1.6x this stays under the 0.2 m/s descent limit
-    SETTLE_PAD_S = 3.0
+    SETTLE_PAD_S = 15.0  # generous: lifting the payload needs time for the thrust integral to build
     MIN_HEIGHT, MAX_HEIGHT = Takeoff.MIN_HEIGHT, Takeoff.MAX_HEIGHT
     MAX_SECONDS = 60.0
 

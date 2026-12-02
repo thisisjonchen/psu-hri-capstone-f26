@@ -42,9 +42,9 @@ class ActionsTest(unittest.TestCase):
         land = self.actions['Land']()
         drone = fake_drone(mode='FLYING', landing_seconds=lambda: 4.)
         params = land.prepare(drone, [])
-        self.assertEqual(params, [7.])
+        self.assertEqual(params, [4. + land.PAD_S])
         land.validate(drone, params)
-        self.assertEqual(land.duration(params), 7.)
+        self.assertEqual(land.duration(params), params[0])
         for change, bad, reason in [({}, [3.], 'needs'), ({'mode': 'DISARMED'}, params, 'in flight')]:
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(ValueError, reason):
@@ -57,12 +57,12 @@ class ActionsTest(unittest.TestCase):
                     check_in_room=room.append)
         params = move.prepare(leader, [2.381, 2, .762])  # lower X: leader goes 1 m to x - d/2
         self.assertEqual(params[:4], [2.381, 2, .762, -1.])
-        self.assertAlmostEqual(params[4], 1 / .05 + 3)
+        self.assertAlmostEqual(params[4], 1 / .05 + move.SETTLE_PAD_S)
         move.validate(leader, params)
         self.assertEqual([tuple(round(v, 6) for v in p) for p in room[-1]], [(2., 2), (2.762, 2)])
         self.assertEqual(move.duration(params), params[4])
         slow = move.prepare(leader, [2.381, 2, .762, .025])  # 1 m at 0.025 m/s
-        self.assertAlmostEqual(slow[4], 40 + 3)
+        self.assertAlmostEqual(slow[4], 40 + move.SETTLE_PAD_S)
         self.assertEqual(slow[:4], params[:4])
         for speed in (0., -.05, .061, float('nan'), float('inf')):
             with self.subTest(speed=speed):
@@ -99,7 +99,7 @@ class ActionsTest(unittest.TestCase):
         leader = fake_drone(mode='FLYING', target_height=.75)
         params = alt.prepare(leader, [.4])
         self.assertEqual(params[0], .4)
-        self.assertAlmostEqual(params[1], .35 / .10 + 3)
+        self.assertAlmostEqual(params[1], .35 / .10 + alt.SETTLE_PAD_S)
         alt.validate(leader, params)
         self.assertEqual(alt.duration(params), params[1])
         alt.validate(fake_drone(mode='FLYING', target_height=.80), params)  # 0.40 m in 3.5 s = 0.114 m/s

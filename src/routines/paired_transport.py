@@ -25,12 +25,12 @@ from flight.coordination import LEADER, Follower, Leader, identity
 from flight.drone_controller import Drone
 
 # Between steps
-STEP_LEAD_S = 3.0  # notice before each step starts (2-60 s); the drones hover meanwhile
-HOLD_PAD_S = 5.0   # slack for proposing the next step before the hold expires
+STEP_LEAD_S = 5.0  # notice before each step starts (2-60 s); the drones hover meanwhile
+HOLD_PAD_S = 15.0  # slack for proposing the next step before the hold expires
 
 # Step 1: paired lift-off and hover
 LIFTOFF_HEIGHT_M = 0.75  # 0.25-1.0 m; tune with the payload's +Y distance for the camera view
-PAYLOAD_SEARCH_S = 30.0  # longest hover for either drone's camera to locate the payload tag
+PAYLOAD_SEARCH_S = 60.0  # longest hover for either drone's camera to locate the payload tag
 
 # Step 2: center the pair on the payload in X
 CENTER_TOLERANCE_M = 0.10  # done when the pair's midpoint is this close to the payload X
