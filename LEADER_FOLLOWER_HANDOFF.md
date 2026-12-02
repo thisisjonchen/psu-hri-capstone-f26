@@ -30,8 +30,7 @@ synchronized start, `prototype-2.py`, `payload_carry.py`, `takeoff(continue_abov
    - After each move, repeats while the payload is tracked (reading observed within 1 s) and
      still more than 10 cm off; no repeat cap. A move outside the anchor outline lands both.
    - `CENTER_SPEED` 0.05 m/s, passed as `move_to`'s new optional 4th param (cap stays 0.06).
-   - D comes from `spacing()` in the routine (yaml for now); the ground measurement of D is
-     being built separately and plugs in there.
+   - D is measured once on the ground at startup (`actions.measure_spacing`) and passed to every move.
 3. Pick up by flying through the payload (`pick_up_payload`): **built, unit-tested, not flown.**
    - Locks the newest payload reading at the start as ground truth; hooks sit left/right of the tag.
    - `move_to_altitude(SWEEP_HEIGHT_M 0.4)`, `move_to(x, y + SWEEP_PAST_M 0.25, D, SWEEP_SPEED 0.05)`,
@@ -41,12 +40,16 @@ synchronized start, `prototype-2.py`, `payload_carry.py`, `takeoff(continue_abov
    - New block `move_to_altitude` (`actions.py`) and `Drone.move_to_altitude_at`: eased timed height
      change, 0.10 m/s average, each drone rejects over 0.12 m/s.
 4. Search for the drop-off zone (`search_for_drop_off`): **built, unit-tested, not flown.**
-   - Until either drone has seen tag `DROP_OFF_TAG_ID`, hop forward (+Y) `SEARCH_HOP_M` 0.25 m at
-     `SEARCH_SPEED` 0.05 m/s from the pair's current midpoint (formation and carry height kept);
-     checks before each hop, so an already-seen drop-off needs no hop. A paired move can't stop
-     mid-plan in sync, hence hops. Gives up when a hop would leave the anchor outline (both land).
-5. Land (`land`): **built, not flown.** The synchronized `pair.land()` where the search ended; no
-   placement move yet.
+   - Skipped if the drop-off is already in the tag table. Otherwise move to the room center
+     (`Drone.room_center()`, center of the anchor outline), then hop forward (+Y) `SEARCH_HOP_M`
+     0.25 m at `CARRY_SPEED` 0.05 m/s from the pair's current midpoint until either drone sees tag
+     `DROP_OFF_TAG_ID` (formation and carry height kept). A paired move can't stop mid-plan in sync,
+     hence hops. Gives up when a hop would leave the anchor outline (both land).
+5. Deliver (`deliver_to_drop_off`): **built, unit-tested, not flown.** Move the pair's midpoint
+   halfway to the drop-off reading; if a fresher reading arrived, fly over it, else over the
+   original; then `pair.land()` so the payload rests on the marker. Tag-table entries never expire
+   in a run, so the covered tag keeps its location. Each drone lands straight down above its hook.
+   The separation check was dropped (2026-12-01): moves never send both drones to one spot.
 
 **Merged `main` (`17bb23f`, reorganized layout).** Files now live in `src/flight/` (`drone_controller.py`,
 `coordination.py`, `actions.py`, architecture `README.md`), `src/routines/` (paired routines and their
@@ -54,15 +57,16 @@ README), `src/localization/state_checks.py`, `tests/` and `tools/dashboard/peer_
 the sections below predate the move. Decisions:
 - The separation guard, the dashboard paired/solo selection (arming gate) and the synchronized start
   stay removed; `main`'s `payload_carry.py` and `prototype-2.py` (which needed them) are dropped.
-- D = `nominal_separation_m` 0.762 in `params/coordination.yaml` (with the two-hook payload notes);
-  `payload_geometry.yaml` is gone.
+- D is no longer configured: paired routines measure it on the ground at startup
+  (`actions.measure_spacing`, distance between the drones averaged over 1 s). The hook spacing
+  (0.762 m) stays as a note in `params/coordination.yaml`; `payload_geometry.yaml` is gone.
 - `Drone` reads `main`'s settings (`flight.yaml`, `position.yaml`); its timed plans use the PID's
   altitude rates from `flight.yaml` (`takeoff_rate` is now 0.15 m/s, landing 0.15/0.10). `main`'s
   `move()`, anchor-outline check and position correction are used.
 - `main` re-enables UWB EKF corrections after startup and lets the EKF start without UWB: verify room
   alignment before room moves.
 
-Still unbuilt: the separation check (unless the guard is kept).
+The separation check is not planned (dropped 2026-12-01).
 
 **Merged `ai-int` (`01dd656`, 2026-11-30).** ai-int is `main` plus Jon's UWB/EKF work (uwb-se) and
 Shiv's payload AI work. Decisions:
@@ -132,7 +136,7 @@ rebuild this from scratch.
 | Takeoff end | A shared end time = arm (1 s) + climb from the leader's ground height + 3 s settle pad, computed by the leader and sent in the plan. Must be within ±5 cm for the last 1 s. |
 | Takeoff X/Y | `lock_xy()` on the existing EKF odometry (rate-limited EKF position). Requires the EKF local and room estimates to be fresh before acceptance. |
 | Code layout | Layers and conventions are in `src/scripts/PALS/README.md`: flight behaviour and its timing in `Drone`, the protocol in `coordination.py`, thin blocks in `actions.py`. |
-| Formation | Move targets `(X ± D/2, Y)`, D = `nominal_separation_m` from `src/params/payload_geometry.yaml` (0.762 m). The move is built (`move_to`); follower coupling of Y and D is deferred. |
+| Formation | Move targets `(X ± D/2, Y)`, D measured between the drones at routine start (formerly `nominal_separation_m`). The move is built (`move_to`); follower coupling of Y and D is deferred. |
 
 Owner workflow preference: implement in **small, reviewed steps**, explain each one
 before building it, delete obsolete code instead of leaving it dormant, and keep

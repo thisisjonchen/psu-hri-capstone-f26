@@ -471,6 +471,19 @@ class RoutineControlTest(unittest.TestCase):
                 callback(None)
         drone.heartbeat.shutdown.assert_not_called()
 
+    def test_peer_distance_averages_the_horizontal_distance_for_one_second(self):
+        drone, clock = self.drone, [0.]
+        self.globals['time'] = NS(time=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+        drone.room_xy = lambda: (1., 2.)
+        readings = []
+        drone.peer_xy = lambda: readings.append(clock[0]) or (1.6 + .02 * (len(readings) % 2), 2.8)
+        self.assertAlmostEqual(drone.peer_distance(), 1., delta=.01)  # 0.6-0.62 m in X, 0.8 m in Y
+        self.assertGreaterEqual(len(readings), 10)
+        self.assertAlmostEqual(readings[-1], 1., delta=.11)
+        drone.peer_xy = mock.Mock(side_effect=RuntimeError('Peer position is missing/stale'))
+        with self.assertRaisesRegex(RuntimeError, 'stale'):
+            drone.peer_distance()
+
     def test_solo_takeoff_refuses_while_the_peer_is_connected(self):
         drone = self.drone
         drone.mode, drone.height, drone.ground_height, drone.voltage = 'DISARMED', .05, .05, 16.
@@ -876,6 +889,7 @@ class RoutineControlTest(unittest.TestCase):
         drone.check_in_room([(1.4, 2)])
         with self.assertRaisesRegex(ValueError, 'outside the anchor outline'):
             drone.check_in_room([(4.5, 2)])
+        self.assertEqual(drone.room_center(), (2., 3.))
         poses = [(copy.deepcopy(drone.fused_pose), drone._fused_received),
                  (copy.deepcopy(drone.local_pose), drone._local_received)]
         speeds, moving = [], [True]

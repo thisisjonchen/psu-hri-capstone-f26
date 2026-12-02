@@ -15,9 +15,7 @@ class ActionsTest(unittest.TestCase):
         coordination = ModuleType('coordination')
         coordination.Action, coordination.register = object, lambda cls: cls
         coordination.LEADER, coordination.identity = 'drone1', lambda: self.role
-        settings = ModuleType('flight.settings')
-        settings.load_coordination_settings = lambda: {'nominal_separation_m': .762}
-        with mock.patch.dict(sys.modules, {'flight.coordination': coordination, 'flight.settings': settings}):
+        with mock.patch.dict(sys.modules, {'flight.coordination': coordination}):
             self.actions = runpy.run_path(SCRIPT)
         self.drone = NS(mode='DISARMED', voltage=16., ALTITUDE_SETTLE_SECONDS=1., MIN_START_V=15.2,
                         takeoff_seconds=lambda height: 1 + (height - .05) / .1,
@@ -51,11 +49,10 @@ class ActionsTest(unittest.TestCase):
 
     def test_move_plan_assigns_sides_by_x_order_and_each_drone_checks_its_own_path(self):
         move = self.actions['MoveTo']()
-        move.prepare.__globals__['nominal_separation'] = lambda: .762
         room = []
         leader = NS(mode='FLYING', room_xy=lambda: (1., 2.), peer_xy=lambda: (1.762, 2.),
                     check_in_room=room.append)
-        params = move.prepare(leader, [2.381, 2])  # lower X: leader goes 1 m to x - d/2
+        params = move.prepare(leader, [2.381, 2, .762])  # lower X: leader goes 1 m to x - d/2
         self.assertEqual(params[:4], [2.381, 2, .762, -1.])
         self.assertAlmostEqual(params[4], 1 / .05 + 3)
         move.validate(leader, params)
@@ -84,6 +81,15 @@ class ActionsTest(unittest.TestCase):
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(ValueError, reason):
                     move.validate(drone, bad)
+
+    def test_spacing_is_measured_on_the_ground_and_must_allow_move_to(self):
+        measure = self.actions['measure_spacing']
+        self.assertEqual(measure(NS(mode='DISARMED', peer_distance=lambda: .762)), .762)
+        for drone, reason in [(NS(mode='FLYING', peer_distance=lambda: .762), 'ground'),
+                              (NS(mode='DISARMED', peer_distance=lambda: .45), 'at least 0.5')]:
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex((ValueError, RuntimeError), reason):
+                    measure(drone)
 
     def test_altitude_plan_times_the_leader_change_and_each_drone_checks_its_own(self):
         alt = self.actions['MoveToAltitude']()

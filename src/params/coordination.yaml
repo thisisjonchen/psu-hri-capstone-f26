@@ -1,7 +1,7 @@
 # Paired flight. Distances in meters.
-# Spacing between the two hooks on the payload board (2.5 ft); each drone hovers above
-# one hook, so this is also the drone spacing D (default for paired move_to).
-nominal_separation_m: 0.762
+# The drone spacing D is measured when a paired routine starts (actions.measure_spacing).
+# For a pickup, place the drones the hook spacing apart: 0.762 m (2.5 ft) on the board,
+# since each drone hovers above one hook.
 # Vertical cord drop from each drone's attachment point to its hook, for planning only;
 # it does not set altitude.
 payload_drop_m: 0.5
@@ -9,7 +9,7 @@ payload_drop_m: 0.5
 # legs carry equal tension and each drone lifts half the board. With the drones directly
 # above the hooks the legs are vertical: no lateral pull. A spacing error e tilts each
 # leg by about atan(e / 2 / payload_drop_m) and pulls the drones together (too wide) or
-# apart (too narrow). Cord length = 2 * payload_drop_m + nominal_separation_m, about
+# apart (too narrow). Cord length = 2 * payload_drop_m + hook spacing, about
 # 1.762 m; allow extra for knots and fittings. The board is mounted out of the downward
 # range sensor's beam.
 

@@ -1,9 +1,12 @@
 #!/usr/bin/env python
-"""Paired payload transport: lift off, center on the payload, pick it up, find the drop-off, land.
+"""Paired payload transport: lift off, center on the payload, pick it up, find the drop-off,
+set the payload down on it.
 
 Select both drones and run this once with --fly; drone1 leads the plan handshake and
-drone2 follows. Place the drones on the same Y about D apart along X, facing +Y,
-with the payload tag ahead of them. Each step's parameters are set below.
+drone2 follows. Place the drones side by side along X on the same Y, facing +Y, with the
+payload tag ahead of them; for a pickup, place them the hook spacing (0.762 m) apart. The
+leader measures their spacing D at startup and keeps it for every move. Each step's
+parameters are set below.
 
 To test without the real payload or drop-off, add --sim-payload X Y and/or
 --sim-drop-off X Y (room meters); the leader then acts as if it sees those tags.
@@ -40,9 +43,9 @@ SWEEP_PAST_M = 0.25    # sweep forward (+Y) at least this far past the payload Y
 SWEEP_SPEED = 0.05     # average sweep speed (m/s); move_to accepts at most 0.06
 CARRY_HEIGHT_M = 0.75  # climb in place to this height (0.25-1.0 m) after the sweep
 
-# Step 4: search forward (+Y) for the drop-off zone tag
+# Steps 4-5: find the drop-off zone tag, then set the payload down on it
 SEARCH_HOP_M = 0.25  # forward hop while the drop-off is not seen
-SEARCH_SPEED = 0.05  # average hop speed (m/s); move_to accepts at most 0.06
+CARRY_SPEED = 0.05   # average speed carrying the payload (m/s); move_to accepts at most 0.06
 
 # Testing without a payload or drop-off: --sim-payload X Y and --sim-drop-off X Y
 SIM_VIEW_M = 0.6  # a simulated tag counts as seen while this close to the pair's midpoint (m)
@@ -81,12 +84,7 @@ def lift_off_and_hover(pair, drone):
     rospy.loginfo('Payload tag at (%.2f, %.2f)', *drone.tag_xy(Drone.PAYLOAD_TAG_ID))
 
 
-def spacing():
-    """Drone spacing D along X for every move."""
-    return actions.nominal_separation()
-
-
-def center_on_payload(pair, drone):
+def center_on_payload(pair, drone, spacing):
     """Step 2 (CENTER_TOLERANCE_M, CENTER_SPEED, TRACKED_S): move the pair along X, keeping
     its Y, until its midpoint is within the tolerance of the payload X. After each move,
     repeat while the payload is still tracked and off; an untracked payload ends the step
@@ -104,12 +102,12 @@ def center_on_payload(pair, drone):
             rospy.loginfo('Centered on the payload: midpoint X %.2f, payload X %.2f', mid_x, payload[0])
             return
         rospy.loginfo('Payload is %.2f m off in X; centering', offset)
-        pair.move_to(payload[0], mid_y, spacing(), CENTER_SPEED,
+        pair.move_to(payload[0], mid_y, spacing, CENTER_SPEED,
                      lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)
         moved = True
 
 
-def pick_up_payload(pair, drone):
+def pick_up_payload(pair, drone, spacing):
     """Step 3 (SWEEP_HEIGHT_M, SWEEP_PAST_M, SWEEP_SPEED, CARRY_HEIGHT_M): lower, fly
     forward through the payload so the cord catches both hooks, stop SWEEP_PAST_M past
     it, then climb in place. The newest payload reading at the start is the ground
@@ -118,7 +116,7 @@ def pick_up_payload(pair, drone):
     rospy.loginfo('Picking up the payload at (%.2f, %.2f)', x, y)
     timing = dict(lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)
     pair.move_to_altitude(SWEEP_HEIGHT_M, **timing)
-    pair.move_to(x, y + SWEEP_PAST_M, spacing(), SWEEP_SPEED, **timing)
+    pair.move_to(x, y + SWEEP_PAST_M, spacing, SWEEP_SPEED, **timing)
     pair.move_to_altitude(CARRY_HEIGHT_M, **timing)
     # Pickup success is assumed for now. A neural-net check of the pickup goes here:
     # mark the payload attached only if it passes, otherwise handle the failed pickup.
@@ -126,20 +124,42 @@ def pick_up_payload(pair, drone):
     rospy.loginfo('Payload marked as picked up')
 
 
-def search_for_drop_off(pair, drone):
-    """Step 4 (SEARCH_HOP_M, SEARCH_SPEED): until either drone has seen the drop-off tag,
-    hop forward (+Y) from the pair's midpoint, keeping formation and height. A hop that
-    would leave the anchor outline is refused and both drones land."""
+def search_for_drop_off(pair, drone, spacing):
+    """Step 4 (SEARCH_HOP_M, CARRY_SPEED): done if either drone has already located the
+    drop-off tag. Otherwise move the pair's midpoint to the center of the anchor outline,
+    then hop forward (+Y) from the pair's midpoint until either drone sees the tag, keeping
+    formation and height. A hop that would leave the anchor outline is refused and both land."""
+    if Drone.DROP_OFF_TAG_ID in drone.tags:
+        rospy.loginfo('Drop-off zone already located at (%.2f, %.2f)', *drone.tag_xy(Drone.DROP_OFF_TAG_ID))
+        return
     timing = dict(lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)
+    x, y = drone.room_center()
+    rospy.loginfo('Drop-off not located; moving to the room center (%.2f, %.2f)', x, y)
+    pair.move_to(x, y, spacing, CARRY_SPEED, **timing)
     while Drone.DROP_OFF_TAG_ID not in drone.tags:
         (ax, ay), (bx, by) = drone.room_xy(), drone.peer_xy()
         rospy.loginfo('Drop-off not seen; moving forward %.2f m', SEARCH_HOP_M)
-        pair.move_to((ax + bx) / 2, (ay + by) / 2 + SEARCH_HOP_M, spacing(), SEARCH_SPEED, **timing)
+        pair.move_to((ax + bx) / 2, (ay + by) / 2 + SEARCH_HOP_M, spacing, CARRY_SPEED, **timing)
     rospy.loginfo('Drop-off zone at (%.2f, %.2f)', *drone.tag_xy(Drone.DROP_OFF_TAG_ID))
 
 
-def land(pair):
-    """Step 5: the synchronized paired landing where the search ended."""
+def deliver_to_drop_off(pair, drone, spacing):
+    """Step 5 (CARRY_SPEED): fly the pair's midpoint, under which the payload hangs, halfway
+    to the drop-off tag and look for a fresher reading; then fly over the fresher reading, or
+    the original one if none arrived, and land so the payload rests on the marker. The tag
+    table keeps the location once the tag is out of view or covered."""
+    timing = dict(lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)
+    x, y, observed = drone.tags[Drone.DROP_OFF_TAG_ID]
+    (ax, ay), (bx, by) = drone.room_xy(), drone.peer_xy()
+    rospy.loginfo('Delivering to the drop-off at (%.2f, %.2f); halfway first', x, y)
+    pair.move_to(((ax + bx) / 2 + x) / 2, ((ay + by) / 2 + y) / 2, spacing, CARRY_SPEED, **timing)
+    newest = drone.tags[Drone.DROP_OFF_TAG_ID]
+    if newest[2] > observed:
+        x, y = newest[:2]
+        rospy.loginfo('Fresher drop-off reading at (%.2f, %.2f)', x, y)
+    else:
+        rospy.loginfo('No fresher drop-off reading; using the original')
+    pair.move_to(x, y, spacing, CARRY_SPEED, **timing)
     pair.land(lead_s=STEP_LEAD_S, hold_s=HOLD_PAD_S)
 
 
@@ -162,14 +182,16 @@ def main():
     try:
         if identity() == LEADER:
             pair = Leader(drone)
+            spacing = actions.measure_spacing(drone)
+            rospy.loginfo('Drone spacing D = %.3f m', spacing)
             if simulated:
                 rospy.logwarn('Simulated tags (id: x, y): %s', simulated)
                 simulate_tags(drone, simulated)
             lift_off_and_hover(pair, drone)
-            center_on_payload(pair, drone)
-            pick_up_payload(pair, drone)
-            search_for_drop_off(pair, drone)
-            land(pair)
+            center_on_payload(pair, drone, spacing)
+            pick_up_payload(pair, drone, spacing)
+            search_for_drop_off(pair, drone, spacing)
+            deliver_to_drop_off(pair, drone, spacing)
             pair.finish()
         else:
             Follower(drone).run()

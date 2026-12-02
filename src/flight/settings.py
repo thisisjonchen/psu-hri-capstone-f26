@@ -28,7 +28,7 @@ def load_flight_settings():
 def load_coordination_settings():
     settings = _load_settings('coordination.yaml')
     _validate_positive({name: settings[name]
-                        for name in ('nominal_separation_m', 'payload_drop_m', 'state_timeout_s')})
+                        for name in ('payload_drop_m', 'state_timeout_s')})
     return settings
 
 

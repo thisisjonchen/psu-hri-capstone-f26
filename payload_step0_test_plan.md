@@ -10,9 +10,9 @@ takeoff**; drones fly the existing `hover_routine.py`.
 
 - Mechanism: one thread runs drone1 → payload hook 1 → payload hook 2 → drone2. When
   both hooks are caught, each drone's thread segment hangs vertically above its hook.
-- Hook spacing must equal the flown drone spacing (`nominal_separation_m`, currently
-  1.0 m in `params/coordination.yaml`). Measure the hook spacing; if it differs, note it
-  and set the nominal separation to match before the loaded runs.
+- Hook spacing must equal the flown drone spacing D, which paired routines measure
+  between the drones at startup. Measure the hook spacing and place the drones that far
+  apart before the loaded runs.
 - Measure and record: each drone's mass, payload mass, thread mass and length, vertical
   segment length `L_v` (drone attachment point to hook when caught).
 - Hover height must exceed `L_v` + hook height above the floor by ≥ 0.15 m so the payload

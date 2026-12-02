@@ -49,6 +49,7 @@ class Drone(object):
     TOUCHDOWN_PROGRESS_M = 0.01 # A new lowest height must be this much lower to count as descending
     TOUCHDOWN_STALL_SECONDS = 1.0 # Disarm after this long without descending below the threshold
     PEER_ATTACHED_SECONDS = 1.0 # Peer telemetry this recent means both drones are connected
+    PEER_DISTANCE_SECONDS = 1.0 # Average the distance to the peer over this long
     YAW_GAIN = 2.0 # RC microseconds of yaw stick per degree of heading error
     YAW_COMMAND_LIMIT = 50.0 # Same stick deflection as the dashboard yaw keys
     YAW_SETTLE_SECONDS = 0.5 # How long heading must stay within tolerance
@@ -270,14 +271,33 @@ class Drone(object):
         p = self.peer.pose.pose.position
         return p.x, p.y
 
-    def check_in_room(self, points):
-        """Raise unless every room point lies inside the four-anchor outline."""
+    def peer_distance(self):
+        """Horizontal distance to the peer drone (m), averaged over PEER_DISTANCE_SECONDS."""
+        samples, end = [], time.time() + self.PEER_DISTANCE_SECONDS
+        while True:
+            (ax, ay), (bx, by) = self.room_xy(), self.peer_xy()
+            samples.append(math.hypot(bx - ax, by - ay))
+            if time.time() >= end:
+                return sum(samples) / len(samples)
+            time.sleep(0.1)
+
+    def _outline(self):
         anchors, frame = self.anchors, self._hold_pose().header.frame_id
         outline = None
         if anchors is not None and anchors.header.frame_id == frame:
             outline = anchor_outline(anchors.anchor_ids, [(p.x, p.y) for p in anchors.positions])
         if outline is None:
             raise RuntimeError('Anchor layout is missing or invalid')
+        return outline
+
+    def room_center(self):
+        """Room (x, y) at the center of the four-anchor outline."""
+        x, y = self._outline().mean(axis=0)
+        return float(x), float(y)
+
+    def check_in_room(self, points):
+        """Raise unless every room point lies inside the four-anchor outline."""
+        outline = self._outline()
         for point in points:
             if not inside_outline(np.asarray(point, dtype=float), outline):
                 raise ValueError('({:.2f}, {:.2f}) is outside the anchor outline'.format(*point))

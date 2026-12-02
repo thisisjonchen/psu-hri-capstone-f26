@@ -2,7 +2,8 @@
 """Paired move: take off together, move to a room midpoint D apart along X, land together.
 
 Select both drones and run this once; drone1 leads the plan handshake and
-drone2 follows. Start the drones on the same Y, about D apart along X.
+drone2 follows. Start the drones side by side along X on the same Y, at least 0.5 m
+apart; the leader measures their spacing D at startup and keeps it for the move.
 """
 
 import argparse
@@ -23,15 +24,11 @@ def main():
     parser.add_argument('--fly', action='store_true', help='run the flight')
     parser.add_argument('--x', type=float, required=True, help='room midpoint X in meters')
     parser.add_argument('--y', type=float, required=True, help='room midpoint Y in meters')
-    parser.add_argument('--d', type=float,
-                        help='spacing along X in meters, at least 0.5 (default: payload_geometry.yaml)')
     parser.add_argument('--height', type=float, default=0.5,
                         help='flight height in meters, 0.25-1.0 (default: 0.5)')
     args = parser.parse_args()
     if any(math.isnan(v) or math.isinf(v) for v in (args.x, args.y)):
         parser.error('--x and --y must be finite')
-    if args.d is not None and not args.d >= 0.5:
-        parser.error('--d must be at least 0.5')
     if math.isnan(args.height) or not 0.25 <= args.height <= 1.0:
         parser.error('--height must be 0.25-1.0 m')
     if not args.fly:
@@ -44,8 +41,10 @@ def main():
     try:
         if identity() == LEADER:
             pair = Leader(drone)
+            spacing = actions.measure_spacing(drone)
+            rospy.loginfo('Drone spacing D = %.3f m', spacing)
             pair.takeoff(args.height)
-            pair.move_to(*([args.x, args.y] + ([args.d] if args.d is not None else [])))
+            pair.move_to(args.x, args.y, spacing)
             pair.land()
             pair.finish()
         else:

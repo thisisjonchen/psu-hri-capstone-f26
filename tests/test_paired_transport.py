@@ -51,7 +51,6 @@ def load(name, now=lambda: 100.0):
     rospy.get_time = now
     rospy.loginfo = mock.Mock()
     actions = ModuleType('actions')
-    actions.nominal_separation = lambda: D
     coordination = ModuleType('coordination')
     coordination.LEADER, coordination.identity = 'drone1', lambda: 'drone1'
     coordination.Leader = coordination.Follower = object
@@ -80,12 +79,12 @@ class PickUpPayloadTest(unittest.TestCase):
         self.pair.move_to.side_effect = block('move')
 
     def test_lowers_sweeps_past_the_locked_payload_climbs_in_place_then_marks_attached(self):
-        self.step(self.pair, self.drone)
+        self.step(self.pair, self.drone, D)
         self.assertEqual(self.calls, [('altitude', .4), ('move', 2.0, 3.25, D, .05),
                                       ('altitude', .75), ('attached',)])
 
     def test_sweep_target_is_ahead_in_y_and_heights_are_inside_the_paired_limits(self):
-        self.step(self.pair, self.drone)
+        self.step(self.pair, self.drone, D)
         sweep = self.calls[1]
         self.assertGreaterEqual(sweep[2] - 3.0, .25, 'at least 0.25 m past the payload')
         for call in (self.calls[0], self.calls[2]):
@@ -99,14 +98,14 @@ class PickUpPayloadTest(unittest.TestCase):
                 self.tags[PAYLOAD] = (2.0, 3.0)
                 getattr(self.pair, failing).side_effect = RuntimeError('Peer plan status is stale')
                 with self.assertRaisesRegex(RuntimeError, 'stale'):
-                    self.step(self.pair, self.drone)
+                    self.step(self.pair, self.drone, D)
                 self.assertNotIn(('attached',), self.calls)
 
     def test_unlocated_payload_fails_before_any_motion(self):
         self.tags.clear()
         self.drone.tag_xy = mock.Mock(side_effect=RuntimeError('Tag 0 has not been located in this run'))
         with self.assertRaisesRegex(RuntimeError, 'not been located'):
-            self.step(self.pair, self.drone)
+            self.step(self.pair, self.drone, D)
         self.assertEqual(self.calls, [])
 
 
@@ -116,11 +115,12 @@ class SearchForDropOffTest(unittest.TestCase):
 
     def setUp(self):
         self.step = load('search_for_drop_off')[0]
-        self.leader, self.follower = [1.62, 3.25], [2.38, 3.27]
+        self.leader, self.follower = [1.62, 3.25], [2.38, 3.27]  # where the pickup ended
         self.tags, self.moves = {}, []
         self.drone = mock.Mock(tags=self.tags, room_xy=lambda: tuple(self.leader),
                                peer_xy=lambda: tuple(self.follower),
-                               tag_xy=lambda tag_id: self.tags[tag_id][:2])
+                               tag_xy=lambda tag_id: self.tags[tag_id][:2],
+                               room_center=lambda: (1.5, 2.0))
         self.pair = mock.Mock()
         self.pair.move_to.side_effect = self.move
 
@@ -135,20 +135,22 @@ class SearchForDropOffTest(unittest.TestCase):
         if self.drop_off[1] - (self.leader[1] + self.follower[1]) / 2 <= self.VIEW_M:
             self.tags[DROP_OFF] = self.drop_off + (0.0,)
 
-    def test_already_seen_drop_off_needs_no_hop(self):
+    def test_already_located_drop_off_needs_no_move(self):
         self.drop_off = (2.0, 3.5)
         self.see()
-        self.step(self.pair, self.drone)
+        self.step(self.pair, self.drone, D)
         self.assertEqual(self.moves, [])
 
-    def test_hops_forward_keeping_formation_until_seen_then_stops(self):
-        self.drop_off = (2.4, 4.55)  # 1.29 m ahead: in view (0.6 m) after 3 hops, not after 2
-        self.step(self.pair, self.drone)
-        self.assertEqual(len(self.moves), 3, 'no extra hop after the tag is seen')
-        ys = [3.26] + [m[1] for m in self.moves]
-        for before, (x, y, d, speed) in zip(ys, self.moves):
+    def test_unlocated_drop_off_moves_to_the_room_center_then_hops_forward_until_seen(self):
+        self.drop_off = (1.9, 3.3)  # 1.3 m ahead of the center: in view (0.6 m) after 3 hops
+        self.step(self.pair, self.drone, D)
+        self.assertEqual(self.moves[0], (1.5, 2.0, D, .05), 'first to the room center')
+        hops = self.moves[1:]
+        self.assertEqual(len(hops), 3, 'no extra hop after the tag is seen')
+        ys = [2.0] + [m[1] for m in hops]
+        for before, (x, y, d, speed) in zip(ys, hops):
             self.assertAlmostEqual(y - before, .25, delta=.03, msg='each hop is forward by about 0.25 m')
-            self.assertAlmostEqual(x, 2.0, delta=.1, msg='stays on the formation X, not the drop-off X')
+            self.assertAlmostEqual(x, 1.5, delta=.1, msg='stays on the formation X, not the drop-off X')
             self.assertEqual((d, speed), (D, .05))
 
     def test_hops_are_measured_from_where_the_pair_is_not_accumulated(self):
@@ -162,8 +164,8 @@ class SearchForDropOffTest(unittest.TestCase):
                 raise ValueError('(1.62, 4.00) is outside the anchor outline')
         self.pair.move_to.side_effect = drifting
         with self.assertRaisesRegex(ValueError, 'outside'):
-            self.step(self.pair, self.drone)
-        self.assertAlmostEqual(targets[1] - targets[0], .20)  # from the 5 cm-short position
+            self.step(self.pair, self.drone, D)
+        self.assertAlmostEqual(targets[2] - targets[1], .20)  # from the 5 cm-short position
 
     def test_unseen_drop_off_ends_at_the_anchor_outline_and_both_land(self):
         self.drop_off = (2.0, 9.0)
@@ -175,8 +177,47 @@ class SearchForDropOffTest(unittest.TestCase):
             original(*args, **kwargs)
         self.pair.move_to.side_effect = until_wall
         with self.assertRaisesRegex(ValueError, 'outside'):
-            self.step(self.pair, self.drone)
+            self.step(self.pair, self.drone, D)
         self.assertNotIn(DROP_OFF, self.tags)
+
+
+class DeliverToDropOffTest(unittest.TestCase):
+    """Pair at carry height after the search, the drop-off located 0.6 m ahead at time 99."""
+
+    def setUp(self):
+        self.step = load('deliver_to_drop_off')[0]
+        self.leader, self.follower = [1.62, 2.0], [2.38, 2.0]
+        self.tags, self.calls = {DROP_OFF: (2.2, 2.6, 99.0)}, []
+        self.fresher = None  # reading that arrives during the halfway move
+        self.drone = mock.Mock(tags=self.tags, room_xy=lambda: tuple(self.leader),
+                               peer_xy=lambda: tuple(self.follower))
+        self.pair = mock.Mock()
+        self.pair.move_to.side_effect = self.move
+        self.pair.land.side_effect = lambda **timing: self.calls.append(('land', timing))
+
+    def move(self, x, y, d, speed, lead_s, hold_s):
+        self.assertGreaterEqual(hold_s, lead_s)
+        self.calls.append(('move', round(x, 3), round(y, 3), d, speed))
+        self.leader[:], self.follower[:] = [x - d / 2, y], [x + d / 2, y]
+        if self.fresher:
+            self.tags[DROP_OFF], self.fresher = self.fresher, None
+
+    def test_stops_halfway_then_lands_on_a_fresher_reading(self):
+        self.fresher = (2.25, 2.68, 105.0)
+        self.step(self.pair, self.drone, D)
+        self.assertEqual(self.calls, [('move', 2.1, 2.3, D, .05), ('move', 2.25, 2.68, D, .05),
+                                      ('land', {'lead_s': 3.0, 'hold_s': 5.0})])
+
+    def test_without_a_fresher_reading_lands_on_the_original_location(self):
+        self.step(self.pair, self.drone, D)
+        self.assertEqual(self.calls[1:], [('move', 2.2, 2.6, D, .05),
+                                          ('land', {'lead_s': 3.0, 'hold_s': 5.0})])
+
+    def test_failed_move_does_not_start_the_paired_landing(self):
+        self.pair.move_to.side_effect = RuntimeError('Peer plan status is stale')
+        with self.assertRaisesRegex(RuntimeError, 'stale'):
+            self.step(self.pair, self.drone, D)
+        self.assertEqual(self.calls, [], 'each drone lands itself through the routine finally')
 
 
 class CenterOnPayloadTest(unittest.TestCase):
@@ -184,7 +225,7 @@ class CenterOnPayloadTest(unittest.TestCase):
         step, log = load('center_on_payload', lambda: world.now)
         drone = mock.Mock(tags=world.tags, room_xy=lambda: tuple(world.leader),
                           peer_xy=lambda: tuple(world.follower))
-        step(world, drone)
+        step(world, drone, D)
         return log
 
     def midpoint(self, world):
@@ -349,17 +390,22 @@ class WholeRoutineTest(unittest.TestCase):
         drone = mock.Mock()
         drone.finish.side_effect = lambda **kwargs: calls.append('drone finish')
         controller.Drone = mock.Mock(return_value=drone, PAYLOAD_TAG_ID=PAYLOAD, DROP_OFF_TAG_ID=DROP_OFF)
-        modules = flight_modules(ModuleType('flight.actions'), coordination, controller)
+        actions = ModuleType('flight.actions')
+        actions.measure_spacing = lambda drone: calls.append('measure spacing') or D
+        modules = flight_modules(actions, coordination, controller)
         for patch in (mock.patch.dict(sys.modules, dict(modules, rospy=rospy)),
                       mock.patch.object(sys, 'argv', [SCRIPT, '--fly'] + list(argv))):
             patch.start()
             self.addCleanup(patch.stop)
         module = runpy.run_path(SCRIPT)
-        steps = ['lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off']
+        steps = ['lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off',
+                 'deliver_to_drop_off']
         main = module['main']
         def fake(name):
             def step(*args, **kwargs):
                 calls.append(name)
+                if name != 'lift_off_and_hover':
+                    self.assertEqual(args[2], D, 'every move uses the spacing measured at startup')
                 if name == fail_at:
                     raise RuntimeError('step failed')
             return step
@@ -376,8 +422,8 @@ class WholeRoutineTest(unittest.TestCase):
 
     def test_leader_runs_the_five_steps_in_order_then_finishes(self):
         self.assertEqual(self.run_main('drone1'), [
-            'lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off',
-            ('land', {'lead_s': 3.0, 'hold_s': 5.0}), 'pair finish', 'drone finish'])
+            'measure spacing', 'lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off',
+            'deliver_to_drop_off', 'pair finish', 'drone finish'])
 
     def test_follower_only_runs_the_plans(self):
         self.assertEqual(self.run_main('drone2'), ['follower run', 'drone finish'])
@@ -388,8 +434,8 @@ class WholeRoutineTest(unittest.TestCase):
 
     def test_sim_arguments_start_simulation_on_the_leader_only_and_steps_are_unchanged(self):
         argv = ['--sim-payload', '1.2', '3.0', '--sim-drop-off', '1.2', '-4.5']
-        self.assertEqual(self.run_main('drone1', argv=argv)[:4], [
-            'lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off'])
+        self.assertEqual(self.run_main('drone1', argv=argv)[:5], [
+            'measure spacing', 'lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off'])
         self.assertEqual(len(self.timers), 1)
         self.assertEqual(self.run_main('drone2', argv=argv), ['follower run', 'drone finish'])
         self.assertEqual(self.timers, [], 'the follower simulates nothing')
@@ -402,7 +448,7 @@ class WholeRoutineTest(unittest.TestCase):
                     self.run_main('drone1', argv=argv)
 
     def test_any_failed_step_skips_the_rest_and_still_lands(self):
-        for step in ('center_on_payload', 'pick_up_payload', 'search_for_drop_off'):
+        for step in ('center_on_payload', 'pick_up_payload', 'search_for_drop_off', 'deliver_to_drop_off'):
             with self.subTest(step=step):
                 calls = self.run_main('drone1', fail_at=step)
                 self.assertEqual(calls[-2:], [step, 'drone finish'])

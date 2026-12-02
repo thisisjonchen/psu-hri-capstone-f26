@@ -7,15 +7,22 @@ its timing belong to Drone; pads and limits here are mission policy.
 import math
 
 from flight.coordination import LEADER, Action, identity, register
-from flight.settings import load_coordination_settings
 
 
 def finite(params):
     return all(not math.isnan(v) and not math.isinf(v) for v in params)
 
 
-def nominal_separation():
-    return float(load_coordination_settings()['nominal_separation_m'])
+def measure_spacing(drone):
+    """The pair's spacing D for move_to: the distance between the drones, measured
+    on the ground when a paired routine starts."""
+    if drone.mode != 'DISARMED':
+        raise RuntimeError('Measure the drone spacing on the ground')
+    d = drone.peer_distance()
+    if d < MoveTo.MIN_SPACING:
+        raise ValueError('Drones are {:.2f} m apart; place them at least {} m apart'.format(
+            d, MoveTo.MIN_SPACING))
+    return d
 
 
 @register
@@ -95,7 +102,8 @@ class Land(Action):
 
 @register
 class MoveTo(Action):
-    """Routine params [x, y], [x, y, d] or [x, y, d, speed]; plan params [x, y, d, drone1 side, seconds].
+    """Routine params [x, y, d] or [x, y, d, speed]; plan params [x, y, d, drone1 side, seconds].
+    Routines pass d = measure_spacing(drone) from their start.
 
     The pair moves to the room midpoint (x, y), d apart along room X: the drone
     with the lower X takes x - d/2, so they never cross. Both follow eased timed
@@ -124,10 +132,9 @@ class MoveTo(Action):
         return -1.0 if own < peer else 1.0
 
     def prepare(self, drone, params):
-        if len(params) not in (2, 3, 4):
-            raise ValueError('move_to takes [x, y], [x, y, d] or [x, y, d, speed]')
-        x, y = params[:2]
-        d = params[2] if len(params) >= 3 else nominal_separation()
+        if len(params) not in (3, 4):
+            raise ValueError('move_to takes [x, y, d] or [x, y, d, speed]')
+        x, y, d = params[:3]
         speed = params[3] if len(params) == 4 else self.SPEED
         if not 0 < speed <= self.MAX_SPEED:
             raise ValueError('move_to speed must be above 0 and at most {} m/s'.format(self.MAX_SPEED))
