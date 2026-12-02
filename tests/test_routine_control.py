@@ -500,6 +500,9 @@ class RoutineControlTest(unittest.TestCase):
                                    positions=[NS(x=x + dx, y=y + dy) for dx, dy in ((-3, -3), (3, -3), (3, 3), (-3, 3))]))
         drone._peer_received(self.peer_state(xy=(x + .762, y)))
         drone.mode, drone.height, drone.ground_height, drone.voltage = 'DISARMED', .05, .05, 16.
+        snapshot = json.loads(json.dumps(drone.snapshot()))  # the --log snapshot of the real Drone
+        self.assertEqual((snapshot['peer']['id'], round(snapshot['peer']['x'] - snapshot['room']['x'], 3)),
+                         ('drone2', .762))
         drone.battery_at = drone.mode_at = drone.height_at = now
         drone.PEER_DISTANCE_SECONDS = 0  # one sample: time does not advance here
         self.assertAlmostEqual(actions['measure_spacing'](drone), .762)

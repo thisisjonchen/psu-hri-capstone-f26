@@ -39,6 +39,9 @@ STATUS_TOPIC = '/pidrone/coordination/plan_status'
 CLOCK_TOPIC = '/pidrone/coordination/clock_offset'
 CLOCK_WINDOW_S = 5.0
 CLOCK_MIN_SAMPLES = 10
+# Called with (wall time, status) on each relay status change; the server saves them with --log runs.
+status_listeners = []
+last_status = None
 STATE_TIMEOUT = load_coordination_settings()['state_timeout_s']
 
 
@@ -203,10 +206,13 @@ async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:90
     previous = None
 
     def report(status):
+        global last_status
         nonlocal previous
         if status != previous:
             print(status, flush=True)
-            previous = status
+            previous = last_status = status
+            for listener in list(status_listeners):
+                listener(time.time(), status)
 
     while not stop.is_set():
         try:

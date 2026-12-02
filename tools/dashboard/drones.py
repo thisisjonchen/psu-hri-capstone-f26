@@ -18,6 +18,7 @@ CONTAINER = 'pidrone_pkg'
 SESSION = 'pidrone'
 PACKAGE = '~/catkin_ws/src/pidrone_pkg'
 ROUTINES = PACKAGE + '/routines'
+LOGS = PACKAGE + '/logs'  # routines write --log files here (flight/run_log.py)
 START = 'bash ' + PACKAGE + '/boot/pals-start.sh'
 LIST_ROUTINES = 'ls -1 ' + ROUTINES
 CHECK_ROUTINE = 'docker exec %s pgrep -f "(^|[ /])[r]outines/[A-Za-z0-9_-]+[.]py([[:space:]]|$)"' % CONTAINER
@@ -300,6 +301,23 @@ def node_action(drone, action, on_progress=None):
     if code:
         raise RuntimeError(lines[-1])
     return lines[-1]
+
+
+def fetch_routine_log(drone, script, since):
+    """Text of the newest --log file `script` wrote on `drone` since `since` (laptop
+    epoch seconds; the clocks are chrony-synced), or None if there is none."""
+    host(drone)
+    if not SCRIPT.match(script):
+        raise ValueError('Invalid script name')
+    pattern = '%s/*_%s_%s.jsonl' % (LOGS, script[:-3], drone)
+    code, output = run(drone, 'f=$(ls -1t %s 2>/dev/null | head -1); [ -n "$f" ] && stat -c "%%Y %%n" "$f"' % pattern)
+    parts = output.strip().split(' ', 1)
+    if code or len(parts) != 2 or not parts[0].isdigit() or int(parts[0]) < since - 60:
+        return None
+    code, text = run(drone, 'cat ' + shlex.quote(parts[1]), timeout=120)
+    if code:
+        raise RuntimeError('%s: could not read %s' % (drone, parts[1]))
+    return text
 
 
 def routine_command(script, args):

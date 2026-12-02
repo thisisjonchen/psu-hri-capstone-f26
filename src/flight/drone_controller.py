@@ -85,6 +85,7 @@ class Drone(object):
         self.min_start_v = flight['min_start_v']
         self.low_flight_v = flight['low_flight_v']
         self.land_disarm_clearance = flight['land_disarm_clearance_m']
+        self.log = None  # run_log.RunLog when the routine runs with --log
         self.mode = None
         self.mode_at = 0
         self.height = None
@@ -151,19 +152,19 @@ class Drone(object):
         if not self._tag_frame(msg.header.frame_id):
             return
         for entry in zip(table.tag_ids, table.tag_x, table.tag_y, table.tag_observed):
-            self._merge_tag(entry[0], entry[1], entry[2], entry[3].to_sec(), leader)
+            self._merge_tag(entry[0], entry[1], entry[2], entry[3].to_sec(), leader, 'peer')
 
     def _tag_map_received(self, msg):
         if not self._tag_frame(msg.header.frame_id):
             return
         for tag_id, p, observed in zip(msg.tag_ids, msg.positions, msg.observed):
             if observed.to_sec() >= self.started:
-                self._merge_tag(tag_id, p.x, p.y, observed.to_sec(), False)
+                self._merge_tag(tag_id, p.x, p.y, observed.to_sec(), False, 'camera')
 
     def _tag_frame(self, frame):
         return self.fused_pose is not None and frame == self.fused_pose.header.frame_id
 
-    def _merge_tag(self, tag_id, x, y, observed, authoritative):
+    def _merge_tag(self, tag_id, x, y, observed, authoritative, source):
         if any(math.isnan(v) or math.isinf(v) for v in (x, y, observed)):
             return
         if tag_id == self.PAYLOAD_TAG_ID and self.payload_attached:
@@ -174,6 +175,7 @@ class Drone(object):
         old = self.tags.get(tag_id)
         if old is None or observed > old[2]:
             self.tags[tag_id] = (x, y, observed)
+            self.record('tag', id=tag_id, x=x, y=y, observed=observed, source=source)
 
     def _publish_tags(self, event):
         if rospy.is_shutdown():
@@ -181,7 +183,8 @@ class Drone(object):
         if self.carrying:
             try:
                 (ax, ay), (bx, by) = self.room_xy(), self.peer_xy()
-                self._merge_tag(self.PAYLOAD_TAG_ID, (ax + bx) / 2, (ay + by) / 2, rospy.get_time(), True)
+                self._merge_tag(self.PAYLOAD_TAG_ID, (ax + bx) / 2, (ay + by) / 2, rospy.get_time(), True,
+                                'carried')
             except RuntimeError as error:
                 rospy.logwarn_throttle(5, 'Payload position not updated: %s', error)
         msg = TagTable()
@@ -210,19 +213,46 @@ class Drone(object):
         if any(math.isnan(v) or math.isinf(v) for v in (x, y)):
             raise ValueError('Tag position must be finite')
         self.tags[tag_id] = (x, y, rospy.get_time())
+        self.record('tag', id=tag_id, x=x, y=y, observed=self.tags[tag_id][2], source='set')
 
     def set_payload_attached(self, attached=True):
         """Leader only: the payload follows the pair's midpoint until set False or disarm."""
         self.payload_attached = self.carrying = bool(attached)
+        self.record('payload_attached', attached=self.payload_attached)
         if attached:
             (ax, ay), (bx, by) = self.room_xy(), self.peer_xy()
             self.set_tag(self.PAYLOAD_TAG_ID, (ax + bx) / 2, (ay + by) / 2)
+
+    def record(self, kind, **fields):
+        """Add an event to the routine's --log file, if it has one."""
+        if self.log is not None:
+            self.log.write(kind, **fields)
+
+    def snapshot(self):
+        """This drone's state for the --log snapshot; never raises on missing data."""
+        now = time.time()
+        state = dict(mode=self.mode, height=self.height, height_age=now - self.height_at if self.height_at else None,
+                     target_height=self.target_height, ground_height=self.ground_height, voltage=self.voltage,
+                     xy_anchor=self.xy_anchor, xy_local=self.xy_local, payload_attached=self.payload_attached,
+                     carrying=self.carrying, tags=dict(self.tags))
+        for name, msg in (('room', self.fused_pose), ('local', self.local_pose)):
+            if msg is not None:
+                p, q = msg.pose.pose.position, msg.pose.pose.orientation
+                state[name] = dict(x=p.x, y=p.y, z=p.z, frame=msg.header.frame_id,
+                                   yaw=math.degrees(tf.transformations.euler_from_quaternion((q.x, q.y, q.z, q.w))[2]),
+                                   age=rospy.get_time() - msg.header.stamp.to_sec())
+        if self.peer is not None:
+            p = self.peer.pose.pose.position
+            state['peer'] = dict(id=self.peer.drone_id, x=p.x, y=p.y, z=p.z, age=now - self.peer_at)
+        return state
 
     def _anchors_received(self, msg):
         if len(msg.positions) == 4:  # partial reports do not replace the layout
             self.anchors = msg
 
     def _mode_received(self, msg):
+        if msg.mode != self.mode:
+            self.record('mode', mode=msg.mode, previous=self.mode)
         self.mode = msg.mode
         self.mode_at = time.time()
         if msg.mode == 'DISARMED':

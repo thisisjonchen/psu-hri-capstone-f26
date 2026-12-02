@@ -40,12 +40,14 @@ class World(object):
             self.tags[PAYLOAD] = (seen, 3.0, self.now - 0.1)
 
 
-def flight_modules(actions, coordination, controller):
+def flight_modules(actions, coordination, controller, run_log=None):
     """Stub the flight package modules the routine imports."""
+    run_log = run_log or ModuleType('run_log')
     package = ModuleType('flight')
     package.actions, package.coordination, package.drone_controller = actions, coordination, controller
+    package.run_log = run_log
     return {'flight': package, 'flight.actions': actions, 'flight.coordination': coordination,
-            'flight.drone_controller': controller}
+            'flight.drone_controller': controller, 'flight.run_log': run_log}
 
 
 def load(name, now=lambda: 100.0):
@@ -390,7 +392,11 @@ class WholeRoutineTest(unittest.TestCase):
         controller.Drone = mock.Mock(return_value=drone, PAYLOAD_TAG_ID=PAYLOAD, DROP_OFF_TAG_ID=DROP_OFF)
         actions = ModuleType('flight.actions')
         actions.measure_spacing = lambda drone: calls.append('measure spacing') or D
-        modules = flight_modules(actions, coordination, controller)
+        run_log = ModuleType('flight.run_log')
+        self.log = mock.Mock()
+        self.log.close.side_effect = lambda: calls.append('log close')
+        run_log.start = lambda drone, routine_file, namespace: calls.append('log start') or self.log
+        modules = flight_modules(actions, coordination, controller, run_log)
         for patch in (mock.patch.dict(sys.modules, dict(modules, rospy=rospy)),
                       mock.patch.object(sys, 'argv', [SCRIPT, '--fly'] + list(argv))):
             patch.start()
@@ -444,6 +450,15 @@ class WholeRoutineTest(unittest.TestCase):
             with self.subTest(argv=argv), mock.patch('sys.stderr'):
                 with self.assertRaises(SystemExit):
                     self.run_main('drone1', argv=argv)
+
+    def test_log_starts_before_flight_and_closes_after_landing_even_on_failure(self):
+        for role, fail_at in (('drone1', None), ('drone1', 'pick_up_payload'), ('drone2', None)):
+            with self.subTest(role=role, fail_at=fail_at):
+                calls = self.run_main(role, fail_at=fail_at, argv=['--log'])
+                self.assertEqual(calls[0], 'log start')
+                self.assertEqual(calls[-2:], ['drone finish', 'log close'])
+                self.assertEqual(len(self.log.add_source.call_args_list), 1, 'the handshake joins the snapshot')
+        self.assertNotIn('log start', self.run_main('drone1'))
 
     def test_any_failed_step_skips_the_rest_and_still_lands(self):
         for step in ('center_on_payload', 'pick_up_payload', 'search_for_drop_off', 'deliver_to_drop_off'):

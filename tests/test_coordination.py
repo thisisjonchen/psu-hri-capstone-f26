@@ -36,7 +36,9 @@ class HandshakeTest(unittest.TestCase):
                                            'std_msgs': NS(), 'std_msgs.msg': NS(Float64=object)}):
             self.module = runpy.run_path(SCRIPT)
         self.module['Handshake']._hold.__globals__['time'] = NS(time=lambda: self.now, sleep=self.sleep)
+        self.events = []  # --log records
         self.drone = fake_drone(mode='DISARMED', xy_anchor=None, hover=self.sleep,
+                                record=lambda kind, **fields: self.events.append((kind, fields)),
                         _check_sensors=lambda: None, _check_flight=lambda operation: None)
         self.started = []
         test = self
@@ -93,6 +95,18 @@ class HandshakeTest(unittest.TestCase):
         self.assertAlmostEqual(self.started[0], start)
         self.assertAlmostEqual(self.now, start + 2)
         self.assertEqual(self.states(leader)[-3:], ['proposed', 'executing', 'done'])
+        kinds = [kind for kind, _ in self.events]
+        for kind in ('plan', 'peer_status', 'action_start', 'action_end'):
+            self.assertIn(kind, kinds)
+        plan = dict(self.events)['plan']
+        self.assertEqual((plan['action'], plan['params'], plan['start']), ('wait', [2.], start))
+        self.assertEqual([f['state'] for k, f in self.events if k == 'plan_status'][-3:],
+                         ['proposed', 'executing', 'done'])
+        self.assertIn('peer_status', leader.snapshot())
+        self.now += .4  # the follower's status arrives late
+        leader._peer_received(NS(drone_id='drone2', plan_id=1, state='done', reason=''))
+        self.assertEqual([kind for kind, _ in self.events[-2:]], ['peer_gap', 'peer_status'])
+        self.assertAlmostEqual(self.events[-2][1]['seconds'], .4, delta=.06)
 
     def test_leader_waits_between_plans_until_found_or_fails_on_timeout(self):
         leader = self.handshake('drone1')
@@ -163,6 +177,7 @@ class HandshakeTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'failed'):
                     follower.run()
                 self.assertEqual(self.states(follower)[-1], 'failed')
+                self.assertEqual([k for k, _ in self.events].count('plan_received'), 1)
                 # Leader silent after start + 1: lost once its status is PEER_TIMEOUT_S old.
                 limit = (start + self.module['START_CONFIRM_S'] if case == 'never_started'
                          else start + 1 + self.module['PEER_TIMEOUT_S'])

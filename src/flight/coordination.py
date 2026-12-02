@@ -31,6 +31,7 @@ PEER_TIMEOUT_S = 1.5    # peer status (10 Hz via the laptop relay) older than th
 PEER_WAIT_S = 60.0      # wait this long for the peer's routine to appear
 OVERRUN_S = 0.5         # an action may finish this late before it fails
 CLOCK_OFFSET_LIMIT_S = 0.05  # largest peer clock offset for proposing or accepting a plan
+PEER_GAP_LOG_S = 0.3    # --log records peer status gaps longer than this
 STEP_S = 0.05
 LEADER, FOLLOWER = 'drone1', 'drone2'
 FAILED_STATES = ('rejected', 'cancelled', 'failed')
@@ -102,7 +103,24 @@ class Handshake(object):
 
     def _peer_received(self, msg):
         if msg.drone_id == self.peer_id:
-            self.peer = (msg, time.time())
+            previous, now = self.peer, time.time()
+            self.peer = (msg, now)
+            if previous is not None and now - previous[1] > PEER_GAP_LOG_S:
+                self.drone.record('peer_gap', seconds=now - previous[1])
+            if previous is None or (previous[0].plan_id, previous[0].state) != (msg.plan_id, msg.state):
+                self.drone.record('peer_status', plan_id=msg.plan_id, state=msg.state, reason=msg.reason)
+
+    def snapshot(self):
+        """Coordination state for the --log snapshot."""
+        now = time.time()
+        state = dict(plan_status=list(self.status),
+                     hold_left=self.deadline - now if self.deadline is not None else None)
+        if self.peer is not None:
+            msg, received = self.peer
+            state['peer_status'] = dict(plan_id=msg.plan_id, state=msg.state, reason=msg.reason, age=now - received)
+        if self.clock is not None:
+            state['clock_offset'], state['clock_age'] = self.clock[0], now - self.clock[1]
+        return state
 
     def _clock_received(self, msg):
         self.clock = (msg.data, time.time())
@@ -126,6 +144,7 @@ class Handshake(object):
 
     def _set(self, plan_id, state, reason=''):
         self.status = (plan_id, state, reason)
+        self.drone.record('plan_status', plan_id=plan_id, state=state, reason=reason)
         self._publish()
         if state in FAILED_STATES:
             rospy.logwarn('Plan %d %s: %s', plan_id, state, reason)
@@ -212,9 +231,12 @@ class Handshake(object):
         try:
             self._hold_until(start, check)
             self._set(plan_id, 'executing')
+            self.drone.record('action_start', plan_id=plan_id, action=action.name, params=params,
+                              start=start, end=end, late=time.time() - start)
             rospy.loginfo('Plan %d %s started %.3f s after %.3f', plan_id, action.name,
                           time.time() - start, start)
             action.run(self.drone, start, end, params, check)
+            self.drone.record('action_end', plan_id=plan_id, action=action.name, overrun=time.time() - end)
             if time.time() > end + OVERRUN_S:
                 raise RuntimeError('{} overran by {:.2f} s'.format(action.name, time.time() - end))
             self._hold_until(end, check)
@@ -273,6 +295,8 @@ class Leader(Handshake):
         self._check_hold(start)
         plan.start_time = rospy.Time.from_sec(start)
         self._set(plan.plan_id, 'proposed')
+        self.drone.record('plan', plan_id=plan.plan_id, action=name, params=params, start=start,
+                          hold_s=plan.hold_s, clock_offset=offset)
         rospy.loginfo('Proposed plan %d: %s %s at %.3f (peer clock %+.1f ms)',
                       plan.plan_id, name, params, start, offset * 1e3)
         while True:
@@ -316,6 +340,9 @@ class Follower(Handshake):
         rospy.Subscriber('/pidrone/coordination/peer_plan', Plan, self._plan_received, queue_size=1)
 
     def _plan_received(self, msg):
+        if self.plan is None or self.plan.plan_id != msg.plan_id:
+            self.drone.record('plan_received', plan_id=msg.plan_id, action=msg.action, params=list(msg.params),
+                              start=msg.start_time.to_sec(), hold_s=msg.hold_s)
         self.plan = msg
 
     def run(self):
