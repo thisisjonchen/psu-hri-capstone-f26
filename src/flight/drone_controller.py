@@ -542,7 +542,7 @@ class Drone(object):
     def move_to_at(self, x, y, start, arrive, end, check):
         """Timed room move for paired plans: from start, follow an eased straight path
         to (x, y) arriving at `arrive`, be within move_tolerance_m for the last
-        ALTITUDE_SETTLE_SECONDS before end, then lock X/Y. check() is called every cycle."""
+        altitude_settle_s before end, then lock X/Y. check() is called every cycle."""
         msg = self._hold_pose()
         frame = msg.header.frame_id
         x0, y0 = msg.pose.pose.position.x, msg.pose.pose.position.y

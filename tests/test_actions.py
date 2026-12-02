@@ -17,7 +17,7 @@ class ActionsTest(unittest.TestCase):
         coordination.LEADER, coordination.identity = 'drone1', lambda: self.role
         with mock.patch.dict(sys.modules, {'flight.coordination': coordination}):
             self.actions = runpy.run_path(SCRIPT)
-        self.drone = NS(mode='DISARMED', voltage=16., ALTITUDE_SETTLE_SECONDS=1., MIN_START_V=15.2,
+        self.drone = NS(mode='DISARMED', voltage=16., altitude_settle=1., min_start_v=15.2,
                         takeoff_seconds=lambda height: 1 + (height - .05) / .1,
                         _check_battery=lambda: None, _hold_pose=lambda local=False: None)
 

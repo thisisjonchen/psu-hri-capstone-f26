@@ -50,12 +50,12 @@ class Takeoff(Action):
             raise ValueError('takeoff height must be {}-{} m'.format(self.MIN_HEIGHT, self.MAX_HEIGHT))
         if drone.mode != 'DISARMED':
             raise ValueError('takeoff starts disarmed on the ground')
-        needed = drone.takeoff_seconds(height) + drone.ALTITUDE_SETTLE_SECONDS
+        needed = drone.takeoff_seconds(height) + drone.altitude_settle
         if not needed <= seconds <= self.MAX_SECONDS:
             raise ValueError('takeoff needs {:.1f}-{:.0f} s, plan gives {:.1f} s'.format(
                 needed, self.MAX_SECONDS, seconds))
         drone._check_battery()
-        if drone.voltage < drone.MIN_START_V:
+        if drone.voltage < drone.min_start_v:
             raise ValueError('battery {:.1f} V is too low to start'.format(drone.voltage))
         drone._hold_pose()            # EKF room estimate ready and fresh
         drone._hold_pose(local=True)  # EKF local estimate ready and fresh
