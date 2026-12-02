@@ -1,6 +1,7 @@
 """Hardware-free checks for optical-to-UWB geometry and mapper publication."""
 import math
 import copy
+import json
 import os
 import runpy
 import sys
@@ -51,14 +52,14 @@ class AprilTagGeometryTests(unittest.TestCase):
 class AprilTagMappingTests(unittest.TestCase):
     def setUp(self):
         self.now = 100.0
-        self.maps = []
+        self.maps, self.relative = [], []
         ros = ModuleType('rospy')
         # Exercise the mapper's default 45 degree camera mounting.
         params = {}
         ros.get_param = lambda name, default: params.get(name, default)
         ros.Time = NS(now=lambda: Stamp(self.now))
         ros.Subscriber = ros.loginfo = ros.logwarn = ros.logwarn_throttle = mock.Mock()
-        reports = {'/pidrone/apriltag/map': self.maps}
+        reports = {'/pidrone/apriltag/map': self.maps, '/pidrone/apriltag/relative': self.relative}
         ros.Publisher = lambda topic, *args, **kwargs: NS(
             publish=lambda msg: reports[topic].append(copy.deepcopy(msg)))
         modules = {'rospy': ros}
@@ -66,8 +67,9 @@ class AprilTagMappingTests(unittest.TestCase):
                 ('geometry_msgs', {'Point': NS, 'PoseWithCovarianceStamped': Pose}),
                 ('pidrone_pkg', {'TagDetection': NS, 'TagMap': lambda: NS(
                     header=NS(), tag_ids=[], zones=[], positions=[], sample_counts=[])}),
+                ('nav_msgs', {'Odometry': NS}),
                 ('sensor_msgs', {'CameraInfo': NS}),
-                ('std_msgs', {'Bool': NS, 'UInt32': NS})]:
+                ('std_msgs', {'Bool': NS, 'String': NS, 'UInt32': NS})]:
             modules[package] = ModuleType(package)
             modules[package + '.msg'] = ModuleType(package + '.msg')
             for name, value in messages.items():
@@ -94,7 +96,7 @@ class AprilTagMappingTests(unittest.TestCase):
         self.set_pose(pose_stamp)
         message = NS(header=NS(stamp=Stamp(image_stamp)), camera_online=True,
                      image_width=size[0], image_height=size[1], tag_ids=[0], zones=['PAYLOAD'],
-                     center_x=[pixel[0]], center_y=[pixel[1]])
+                     center_x=[pixel[0]], center_y=[pixel[1]], corner_x=[], corner_y=[])
         self.node.detection_callback(message)
         return message
 
@@ -244,6 +246,46 @@ class AprilTagMappingTests(unittest.TestCase):
                 corner_x=[190, 250, 250, 190], corner_y=[150, 150, 90, 90]))
         point, = self.maps[-1].positions
         np.testing.assert_allclose((point.x, point.y, point.z), (1.1, 2, .5), atol=1e-7)
+
+
+    def test_relative_report_uses_local_odometry_without_uwb(self):
+        self.node.ready_callback(NS(data=False))  # No room positioning.
+        self.node.rotation = camera_rotation(90)
+        self.node.tag_sizes[0] = .1
+
+        def frame(stamp, height, tags=True):
+            odometry = Pose()
+            odometry.header.frame_id, odometry.header.stamp = 'odom', Stamp(stamp - .02)
+            odometry.pose.pose.position = NS(x=0, y=0, z=height)
+            odometry.pose.pose.orientation = NS(x=0, y=0, z=0, w=1)
+            self.node.odometry_callback(odometry)
+            later = copy.deepcopy(odometry)
+            later.header.stamp = Stamp(stamp)  # Exact image time.
+            self.node.odometry_callback(later)
+            # The 60 px tag from test_measured_square_recovers_tag_center_above_floor: 0.5 m below.
+            message = NS(header=NS(stamp=Stamp(stamp)), camera_online=True, image_width=320,
+                         image_height=240, tag_ids=[0] if tags else [], zones=['PAYLOAD'] if tags else [],
+                         center_x=[220] if tags else [], center_y=[120] if tags else [],
+                         corner_x=[190, 250, 250, 190] if tags else [],
+                         corner_y=[150, 150, 90, 90] if tags else [])
+            self.node.detection_callback(message)
+            return message
+
+        self.now = 100.
+        message = frame(100., 1.2)
+        report = json.loads(self.relative[-1].data)
+        self.assertEqual((report['stamp'], report['drone_height']), (100., 1.2))
+        tag, = report['tags']
+        self.assertEqual((tag['id'], tag['zone']), (0, 'PAYLOAD'))
+        np.testing.assert_allclose(tag['camera'], (.1, 0, .5), atol=1e-7)
+        np.testing.assert_allclose((tag['range'], tag['depth_below'], tag['tag_height']),
+                                   (math.hypot(.1, .5), .5, .7), atol=1e-7)
+        self.node.detection_callback(message)  # The same image is reported once.
+        self.assertEqual(len(self.relative), 1)
+        self.now = 100.1
+        frame(100.1, 1.3, tags=False)  # Frames without tags still count toward visibility.
+        self.assertEqual(json.loads(self.relative[-1].data)['tags'], [])
+        self.assertEqual(self.maps[-1].tag_ids, [])  # The room map still needs UWB.
 
 
 if __name__ == '__main__':

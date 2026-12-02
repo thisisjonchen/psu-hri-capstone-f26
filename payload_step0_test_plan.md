@@ -1,8 +1,9 @@
 # Payload detection — Step 0 feasibility test plan
 
 Goal: decide from real flights whether (A) telemetry can tell the load states apart,
-(B) the pair can carry the payload within controller authority, (C) the cameras can
-see the payload/hooks, and (D) a payload in view degrades EKF camera tracking.
+(B) the pair can carry the payload within controller authority, (C) the payload tag
+(tag 0) rises with the drones in the camera view, and (D) a payload in view degrades EKF
+camera tracking.
 No new flight logic is used: payload states are set up **by hand on the ground before
 takeoff**; drones fly the existing `hover_routine.py`.
 
@@ -52,8 +53,9 @@ landing.
 - Run 7 is the hard negative ("hooked on one side"). Fly it low and be ready to disarm.
 - Image captures buffer JPEGs on the Pi during flight; record images on **one drone per
   run** and keep those runs short.
-- The CNN needs images of both classes in every session: in each session, also record
-  images (`ekf`) for one thread-only run and, if flown, one run-7 flight per drone.
+- Tag check data needs climbs: in each session, include runs that climb with the payload
+  hanging (both hooks), with one hook caught (run 7, if flown), and with no payload hooked.
+  `telemetry` recordings already include the per-frame tag reports (`/pidrone/apriltag/relative`).
 
 ## Commands (laptop, repository root, one terminal per drone)
 
@@ -86,7 +88,8 @@ r07_onehook_d2,s2,drone2,one_hook,0,15.8,0.914,drone1 side caught only
 - **B (capacity):** with the payload, trim z must stay well under its 0.71 m/s² limit
   (`rate_i_limit`) and height must hold the target; the velocity trim (x, y) must stay
   under its 3° lean limit. Failing this means retuning before any detection work.
-- **C (vision):** fraction of frames in run 5 where the payload or hooks are visible, per drone.
+- **C (tag):** in climbing runs, the fraction of frames that saw tag 0 and its height gain
+  relative to the drone's (about 1 lifted, 0.5 one hook, 0 not lifted); sets the tag thresholds.
 - **D (EKF):** compare camera correction acceptance and readiness (`/pidrone/ekf/status`,
   `/pidrone/localization/fusion_status`) between runs 3 and 5 vs 1.
 

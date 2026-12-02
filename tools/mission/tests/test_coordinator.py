@@ -51,10 +51,13 @@ class FakeBridge(object):
             '/pidrone/apriltag/map': {'header': {'frame_id': 'map'}, 'tag_ids': [],
                                       'positions': []}}
         self.commands = []
-        self.probabilities = []
+        self.probabilities, self.frames = [], []
 
     def estimates(self, since):
         return self.probabilities
+
+    def tag_frames(self, since):
+        return self.frames
 
     def get(self, topic):
         if topic == '/pidrone/routine/start':
@@ -91,24 +94,47 @@ class CoordinatorTest(unittest.TestCase):
         phases, _ = self.run_mission([])
         self.assertEqual(phases, ['LAND'])
 
-    def test_verify_combines_both_drones_and_sources(self):
+    def test_telemetry_decides_and_a_trusted_tag_can_only_veto(self):
         bridges = {'drone1': FakeBridge(0.), 'drone2': FakeBridge(1.)}
-        cnn = []
-        coordinator = mission.Coordinator(bridges, mission.parse_args([]),
-                                          cnn={'drone2': mock.Mock(since=lambda start: cnn)})
-        for telemetry, images, expected in [
-                (([.9, .8], [.7]), [.9, .8], 'transit'),
-                (([.9], [.1]), [.2], 'land'),        # only drone1's hook caught
-                (([.1, .05], [.1]), [.15], 'retry'),
-                (([.9], []), [.9], 'transit'),       # drone2 on its CNN alone
-                (([.9], [.1]), [.9], 'land'),        # drone2's sources disagree
-                (([], [.9]), [], 'land')]:           # drone1 has no estimate
+        coordinator = mission.Coordinator(bridges, mission.parse_args([]))
+        lifted, one_hook, still = climb(1.), climb(.5), climb(0.)
+        glimpses = [f if i % 5 == 0 else dict(f, tags=[]) for i, f in enumerate(still)]
+        for telemetry, frames, expected in [
+                (([.9, .8], [.7]), lifted, 'transit'),
+                (([.1, .05], [.1]), lifted, 'retry'),    # telemetry no: the tag is ignored
+                (([.9], [.1]), lifted, 'land'),          # mixed telemetry: one hook
+                (([], [.9]), lifted, 'land'),            # drone1 has no estimate
+                (([.9], [.9]), still, 'retry'),          # trusted tag stayed on the floor
+                (([.9], [.9]), one_hook, 'retry'),       # trusted tag rose at half rate
+                (([.9], [.9]), glimpses, 'transit'),     # tag mostly out of view: not trusted
+                (([.9], [.9]), [], 'transit')]:          # tag never seen
             bridges['drone1'].probabilities, bridges['drone2'].probabilities = telemetry
-            cnn[:] = images
-            with self.subTest(telemetry=telemetry, cnn=images), contextlib.redirect_stdout(io.StringIO()):
+            bridges['drone1'].frames = bridges['drone2'].frames = frames
+            with self.subTest(telemetry=telemetry, case=expected), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(coordinator.decide(), expected)
-        # Two moderately confident independent sources agree more strongly than either alone.
-        self.assertGreater(mission.combine({'telemetry': [.7], 'cnn': [.7]}), .8)
+
+    def test_tag_ratio_cancels_drone_offsets_and_trust_tracks_visibility(self):
+        # Each drone's tag height carries its own constant offset (camera mounting, height bias).
+        tag = mission.assess_tag({'drone1': climb(1., offset=.1), 'drone2': climb(1., offset=-.1)},
+                                 min_climb=.2, lifted_ratio=.75)
+        self.assertAlmostEqual(tag['ratio'], 1.)
+        self.assertAlmostEqual(tag['trust'], 1.)
+        self.assertTrue(tag['lifted'])
+        half = [f if i % 2 else dict(f, tags=[]) for i, f in enumerate(climb(0., steps=12))]
+        tag = mission.assess_tag({'drone1': half}, min_climb=.2, lifted_ratio=.75)
+        self.assertAlmostEqual(tag['ratio'], 0.)
+        self.assertAlmostEqual(tag['seen_fraction'], .5)
+        self.assertAlmostEqual(tag['trust'], .5)
+        self.assertFalse(tag['lifted'])
+        tag = mission.assess_tag({'drone1': climb(1., top=.35)}, min_climb=.2, lifted_ratio=.75)
+        self.assertAlmostEqual(tag['trust'], .25)  # only 5 cm of climb seen
+
+
+def climb(ratio, offset=0., bottom=.3, top=.9, steps=13):
+    """Hand-set reports: the tag rises `ratio` times as fast as the drone climbs."""
+    heights = [bottom + (top - bottom) * i / (steps - 1) for i in range(steps)]
+    return [{'drone_height': h, 'tags': [{'id': 0, 'tag_height': .05 + offset + ratio * (h - bottom)}]}
+            for h in heights]
 
 
 if __name__ == '__main__':

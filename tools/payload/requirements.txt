@@ -1,5 +1,4 @@
-# Laptop-only payload model tools (training the telemetry classifier, live CNN inference).
+# Laptop-only payload tools (training the telemetry classifier).
 # Install into the existing .venv: python -m pip install -r tools/payload/requirements.txt
 -r ../../requirements.txt
 scikit-learn>=1.3
-onnxruntime>=1.17

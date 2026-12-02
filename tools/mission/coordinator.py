@@ -3,22 +3,23 @@
 
 Run before starting routines/payload_mission.py on both drones:
 
-  python3 tools/mission/coordinator.py [--cnn models/payload_cnn.onnx]
+  python3 tools/mission/coordinator.py
 
 It connects to both drones' rosbridge, waits for the dashboard's synchronized
 start, plans the mission from the averaged AprilTag map (tag 0 PAYLOAD, tag 1
 DROP_OFF; --payload/--dropoff override them) and each drone's room position, then
 sends one phase at a time. Phases advance on time limits only; the coordinator never
-waits for a drone. At the end of VERIFY it combines each drone's onboard telemetry
-estimate and, with --cnn, the laptop CNN on its camera feed, then delivers, retries
-or lands. Watch both drones and disarm manually if they fall out of step.
+waits for a drone. At the end of VERIFY, each drone's onboard telemetry estimate
+decides: both drones not loaded -> retry, mixed or unclear -> land, both loaded -> the
+payload tag (tag 0) is checked. Over LIFT and VERIFY the tag must rise with the drones;
+a trusted tag that does not (not lifted, or one hook) turns delivery into a retry.
+Watch both drones and disarm manually if they fall out of step.
 Ctrl-C sends LAND; the drones also land if commands stop.
 """
 import argparse
 from collections import deque
 import json
 import math
-from pathlib import Path
 import sys
 import threading
 import time
@@ -28,7 +29,11 @@ DRONES = ('drone1', 'drone2')
 COMMAND_TOPIC = '/pidrone/mission/command'
 STATUS_TOPIC = '/pidrone/mission/status'
 ESTIMATE_TOPIC = '/pidrone/payload/estimate'
-IMAGE_TOPIC = '/raspicam_node/image/compressed'
+RELATIVE_TOPIC = '/pidrone/apriltag/relative'
+PAYLOAD_TAG = 0
+# Tag height residual (m) at which the climb fit stops being trusted at all.
+TAG_NOISE_M = 0.10
+MIN_TAG_FRAMES = 5
 TAKEOFF_HEIGHT_M = 0.25  # params/flight.yaml takeoff_height_m
 
 # Time limits. Horizontal: 1.5x the speed-limited travel time plus 5 s for
@@ -113,20 +118,20 @@ class Bridge(object):
               '/pidrone/localization/fused': 'geometry_msgs/PoseWithCovarianceStamped',
               '/pidrone/apriltag/map': 'pidrone_pkg/TagMap',
               STATUS_TOPIC: 'std_msgs/String',
-              ESTIMATE_TOPIC: 'std_msgs/String'}
+              ESTIMATE_TOPIC: 'std_msgs/String',
+              RELATIVE_TOPIC: 'std_msgs/String'}
+    # Every message of these is kept (about a minute), not just the latest.
+    HISTORY = (ESTIMATE_TOPIC, RELATIVE_TOPIC)
 
-    def __init__(self, url, images=False):
+    def __init__(self, url):
         from websockets.sync.client import connect
-        self.socket = connect(url, open_timeout=5, close_timeout=1, max_size=2**22)
+        self.socket = connect(url, open_timeout=5, close_timeout=1)
         self.lock = threading.Lock()
         self.latest, self.received = {}, {}
-        self.estimate_history = deque(maxlen=600)
+        self.history = dict((topic, deque(maxlen=1200)) for topic in self.HISTORY)
         for topic, kind in self.TOPICS.items():
-            self.send({'op': 'subscribe', 'topic': topic, 'type': kind, 'queue_length': 1})
-        if images:
-            # 5 Hz is enough for the CNN and keeps the Wi-Fi load small.
-            self.send({'op': 'subscribe', 'topic': IMAGE_TOPIC, 'type': 'sensor_msgs/CompressedImage',
-                       'queue_length': 1, 'throttle_rate': 200})
+            self.send({'op': 'subscribe', 'topic': topic, 'type': kind,
+                       'queue_length': 20 if topic in self.HISTORY else 1})
         self.send({'op': 'advertise', 'topic': COMMAND_TOPIC, 'type': 'std_msgs/String'})
         threading.Thread(target=self.receive, daemon=True).start()
 
@@ -141,26 +146,35 @@ class Bridge(object):
                 with self.lock:
                     self.latest[message['topic']] = message['msg']
                     self.received[message['topic']] = now
-                    if message['topic'] == ESTIMATE_TOPIC:
-                        self.estimate_history.append((now, message['msg']))
+                    if message['topic'] in self.history:
+                        self.history[message['topic']].append((now, message['msg']))
 
     def get(self, topic):
         with self.lock:
             return self.latest.get(topic), self.received.get(topic)
 
-    def estimates(self, since):
-        """Valid onboard telemetry probabilities received since a monotonic time."""
+    def _since(self, topic, since):
         with self.lock:
-            history = [message for received, message in self.estimate_history if received >= since]
-        values = []
-        for message in history:
+            messages = [message for received, message in self.history[topic] if received >= since]
+        reports = []
+        for message in messages:
             try:
-                estimate = json.loads(message['data'])
-                if estimate.get('valid') and 0 <= estimate['p'] <= 1:
-                    values.append(float(estimate['p']))
+                reports.append(json.loads(message['data']))
             except (ValueError, KeyError, TypeError):
                 continue
-        return values
+        return reports
+
+    def estimates(self, since):
+        """Valid onboard telemetry probabilities received since a monotonic time."""
+        return [float(e['p']) for e in self._since(ESTIMATE_TOPIC, since)
+                if isinstance(e, dict) and e.get('valid') and isinstance(e.get('p'), (int, float))
+                and 0 <= e['p'] <= 1]
+
+    def tag_frames(self, since):
+        """Per-frame camera reports (with or without tags) received since a monotonic time."""
+        return [r for r in self._since(RELATIVE_TOPIC, since)
+                if isinstance(r, dict) and isinstance(r.get('tags'), list)
+                and isinstance(r.get('drone_height'), (int, float))]
 
     def command(self, command):
         self.send({'op': 'publish', 'topic': COMMAND_TOPIC, 'msg': {'data': json.dumps(command)}})
@@ -171,10 +185,46 @@ def mean_logit(probabilities):
     return sum(math.log(p / (1 - p)) for p in clipped) / len(clipped)
 
 
-def combine(sources):
-    """Naive-Bayes belief from independent sources, each averaged over VERIFY (prior 0.5)."""
-    logits = [mean_logit(values) for values in sources.values() if values]
-    return None if not logits else 1 / (1 + math.exp(-sum(logits)))
+def telemetry_belief(probabilities):
+    """One drone's P(hook caught) over VERIFY, averaged in log-odds; None without estimates."""
+    return None if not probabilities else 1 / (1 + math.exp(-mean_logit(probabilities)))
+
+
+def assess_tag(frames_by_drone, min_climb, lifted_ratio, tag_id=PAYLOAD_TAG):
+    """Does the payload tag rise with the drones over LIFT and VERIFY?
+
+    ratio: tag height gained / drone height gained (about 1 lifted, about 0.5 one hook,
+    about 0 not lifted), fit per drone and pooled so each drone's offsets cancel.
+    trust (0..1) = fraction of frames that saw the tag x climb covered / min_climb
+    (capped at 1) x fit consistency. A tag that swings out of view earns little trust.
+    """
+    total, pairs = 0, []
+    for frames in frames_by_drone.values():
+        total += len(frames)
+        points = [(f['drone_height'], t['tag_height']) for f in frames for t in f['tags']
+                  if t.get('id') == tag_id and isinstance(t.get('tag_height'), (int, float))]
+        if len(points) >= 2:
+            pairs.append(points)
+    seen = sum(len(points) for points in pairs)
+    result = dict(frames=total, seen=seen, seen_fraction=seen / total if total else 0.,
+                  climb=0., ratio=None, residual=None, trust=0., lifted=False)
+    if seen < MIN_TAG_FRAMES:
+        return result
+    centered = []
+    for points in pairs:
+        mean_x = sum(x for x, _ in points) / len(points)
+        mean_y = sum(y for _, y in points) / len(points)
+        centered += [(x - mean_x, y - mean_y) for x, y in points]
+        result['climb'] = max(result['climb'], max(x for x, _ in points) - min(x for x, _ in points))
+    spread = sum(x * x for x, _ in centered)
+    if spread < 1e-6:
+        return result
+    ratio = sum(x * y for x, y in centered) / spread
+    residual = math.sqrt(sum((y - ratio * x) ** 2 for x, y in centered) / len(centered))
+    trust = (result['seen_fraction'] * min(1., result['climb'] / min_climb)
+             * max(0., 1 - residual / TAG_NOISE_M))
+    result.update(ratio=ratio, residual=residual, trust=trust, lifted=ratio >= lifted_ratio)
+    return result
 
 
 def tag_position(bridges, tag_id, frame):
@@ -205,10 +255,9 @@ def room_positions(bridges, max_age=1.0):
 
 
 class Coordinator(object):
-    def __init__(self, bridges, args, cnn=None):
+    def __init__(self, bridges, args):
         self.bridges, self.args = bridges, args
-        self.cnn = cnn or {}
-        self.verify_started = None
+        self.lift_started = self.verify_started = None
         self.mission = uuid.uuid4().hex
         self.seq = 0
         self.current = dict((drone, dict(phase='WAITING', action='HOLD', window_s=600.))
@@ -224,6 +273,8 @@ class Coordinator(object):
         self.seq += 1
         self.current = commands
         phase = next(iter(commands.values()))['phase']
+        if phase == 'LIFT':
+            self.lift_started = time.monotonic()
         if phase == 'VERIFY':
             self.verify_started = time.monotonic()
         print('[%6.1f s] %s (%s), limit %.1f s' % (
@@ -269,28 +320,32 @@ class Coordinator(object):
             time.sleep(.2)
 
     def decide(self):
-        """VERIFY outcome: transit if both hooks are caught, retry if neither, else land."""
+        """VERIFY outcome. Telemetry decides; the tag can only confirm or veto a 'yes'."""
         a = self.args
         if a.verify != 'estimate':
             return a.verify
         beliefs = {}
         for drone, bridge in sorted(self.bridges.items()):
-            sources = {'telemetry': bridge.estimates(self.verify_started)}
-            if drone in self.cnn:
-                sources['cnn'] = self.cnn[drone].since(self.verify_started)
-            beliefs[drone] = combine(sources)
-            summary = ', '.join('%s %d samples%s' % (
-                name, len(values), ' mean %.2f' % (sum(values) / len(values)) if values else '')
-                for name, values in sorted(sources.items()))
-            print('           %s: %s -> %s' % (drone, summary, 'no estimate' if beliefs[drone] is None
-                                               else 'P(caught) %.2f' % beliefs[drone]), flush=True)
+            values = bridge.estimates(self.verify_started)
+            beliefs[drone] = telemetry_belief(values)
+            print('           %s telemetry: %d estimates -> %s' % (
+                drone, len(values), 'none' if beliefs[drone] is None
+                else 'P(caught) %.2f' % beliefs[drone]), flush=True)
         if any(belief is None for belief in beliefs.values()):
             return 'land'
-        if all(belief >= a.attach_threshold for belief in beliefs.values()):
-            return 'transit'
         if all(belief <= a.retry_threshold for belief in beliefs.values()):
             return 'retry'
-        return 'land'
+        if not all(belief >= a.attach_threshold for belief in beliefs.values()):
+            return 'land'
+        tag = assess_tag(dict((drone, bridge.tag_frames(self.lift_started))
+                              for drone, bridge in self.bridges.items()),
+                         a.tag_min_climb, a.tag_lifted_ratio)
+        print('           tag %d: seen %d/%d frames, climb %.2f m, ratio %s, trust %.2f' % (
+            PAYLOAD_TAG, tag['seen'], tag['frames'], tag['climb'],
+            'n/a' if tag['ratio'] is None else '%.2f' % tag['ratio'], tag['trust']), flush=True)
+        if tag['ratio'] is None or tag['lifted'] or tag['trust'] < a.tag_trust:
+            return 'transit'
+        return 'retry'
 
     def run(self):
         self.wait_for_start()
@@ -330,11 +385,17 @@ def parse_args(argv=None):
     parser.add_argument('--dropoff', type=point, help='drop-off center X,Y (default: tag 1)')
     parser.add_argument('--verify', choices=('estimate', 'land', 'transit', 'retry'), default='estimate',
                         help='VERIFY outcome: from the payload estimates (default), or forced for testing')
-    parser.add_argument('--cnn', type=Path, help='ONNX hook model from train_cnn.ipynb (with its .json)')
     parser.add_argument('--attach-threshold', type=float, default=0.6,
                         help='deliver when every drone is at least this sure its hook is caught')
     parser.add_argument('--retry-threshold', type=float, default=0.2,
                         help='retry when every drone is at most this sure; otherwise land')
+    # Tag check placeholders until recorded climbs set them.
+    parser.add_argument('--tag-lifted-ratio', type=float, default=0.75,
+                        help='tag height gain / drone height gain that counts as lifted (default: 0.75)')
+    parser.add_argument('--tag-trust', type=float, default=0.6,
+                        help='trust (0-1) a non-lifted tag needs to veto delivery (default: 0.6)')
+    parser.add_argument('--tag-min-climb', type=float, default=0.2,
+                        help='climb (m) the tag must be seen over for full trust (default: 0.2)')
     parser.add_argument('--attempts', type=int, default=3, help='pickup attempts before landing (default: 3)')
     # Geometry defaults are placeholders until the hand sweep test sets them.
     parser.add_argument('--hook-spacing', type=float, default=1.0, help='payload hook spacing in X (m)')
@@ -361,23 +422,16 @@ def parse_args(argv=None):
         parser.error('--attempts must be between 1 and 5')
     if not 0 < args.retry_threshold < args.attach_threshold < 1:
         parser.error('thresholds must satisfy 0 < retry < attach < 1')
+    if not (0 < args.tag_lifted_ratio and 0 < args.tag_trust <= 1 and 0 < args.tag_min_climb
+            and all(math.isfinite(v) for v in (args.tag_lifted_ratio, args.tag_trust, args.tag_min_climb))):
+        parser.error('tag thresholds must be positive and finite, with --tag-trust at most 1')
     return args
 
 
 def main():
     args = parse_args()
-    estimator = None
-    if args.cnn:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'payload'))
-        from cnn import CnnEstimator, LiveCnn
-        estimator = CnnEstimator(args.cnn)
-    bridges = dict((drone, Bridge('ws://%s.local:9090' % drone, images=estimator is not None))
-                   for drone in DRONES)
-    cnn = {}
-    if estimator is not None:
-        cnn = dict((drone, LiveCnn(estimator, lambda bridge=bridge: bridge.get(IMAGE_TOPIC)))
-                   for drone, bridge in bridges.items())
-    coordinator = Coordinator(bridges, args, cnn)
+    bridges = dict((drone, Bridge('ws://%s.local:9090' % drone)) for drone in DRONES)
+    coordinator = Coordinator(bridges, args)
     try:
         coordinator.run()
     except KeyboardInterrupt:

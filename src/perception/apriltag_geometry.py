@@ -29,10 +29,9 @@ def undistort_pixels(pixels, k, d, model):
         raise ValueError('Cannot undistort tag: {}'.format(exc))
 
 
-def estimate_tag_center(corners, size, camera_matrix, distortion, drone_position,
-                        drone_quaternion, camera_offset_body, rotation_body_camera,
-                        max_distance, distortion_model):
-    """Solve the tag-to-camera pose and return its center in map meters."""
+def tag_in_camera(corners, size, camera_matrix, distortion, max_distance, distortion_model):
+    """Solve the tag-to-camera pose from its four corners; return its center in optical
+    camera axes (x image right, y image down, z forward), meters."""
     half = size / 2.
     # Any cyclic start or winding describes the same square center.
     square = np.array([[-half, half, 0], [half, half, 0],
@@ -51,6 +50,14 @@ def estimate_tag_center(corners, size, camera_matrix, distortion, drone_position
         raise ValueError('Cannot solve tag pose: {}'.format(exc))
     if np.any(camera_corners[:, 2] <= 0) or np.linalg.norm(center) > max_distance:
         raise ValueError('Tag pose is behind the camera or out of range')
+    return center
+
+
+def estimate_tag_center(corners, size, camera_matrix, distortion, drone_position,
+                        drone_quaternion, camera_offset_body, rotation_body_camera,
+                        max_distance, distortion_model):
+    """Solve the tag-to-camera pose and return its center in map meters."""
+    center = tag_in_camera(corners, size, camera_matrix, distortion, max_distance, distortion_model)
     body_to_map = quaternion_matrix(drone_quaternion)
     return drone_position + body_to_map.dot(camera_offset_body + rotation_body_camera.dot(center))
 
