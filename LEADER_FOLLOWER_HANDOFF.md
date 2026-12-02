@@ -133,7 +133,7 @@ rebuild this from scratch.
 | Hold between plans | Every plan carries `hold_s`, set by the routine. After the action, both drones hold X/Y until `end + hold_s`. If no next plan has started by then, both land. Both compute that deadline from the same shared times. |
 | Dashboard start | Removed. Solo `takeoff()` starts when the routine runs and is **refused while both drones are connected** (peer telemetry on `/pidrone/coordination/peer` within 1 s). Paired routines (`paired_*.py`) run on both drones with one Run; the leader proposes once the follower's status appears. |
 | Takeoff height | Given in the plan (0.25–1.0 m), climbed directly on the existing 0.10 m/s takeoff ramp. |
-| Takeoff end | A shared end time = arm (1 s) + climb from the leader's ground height + 3 s settle pad, computed by the leader and sent in the plan. Must be within ±5 cm for the last 1 s. |
+| Takeoff end | A shared end time = arm (1 s) + 20 s (`Drone.TAKEOFF_TIMEOUT_SECONDS`, the solo takeoff's window), sent in the plan. Must be within ±5 cm for the last 1 s. |
 | Takeoff X/Y | `lock_xy()` on the existing EKF odometry (rate-limited EKF position). Requires the EKF local and room estimates to be fresh before acceptance. |
 | Code layout | Layers and conventions are in `src/scripts/PALS/README.md`: flight behaviour and its timing in `Drone`, the protocol in `coordination.py`, thin blocks in `actions.py`. |
 | Formation | Move targets `(X ± D/2, Y)`, D measured between the drones at routine start (formerly `nominal_separation_m`). The move is built (`move_to`); follower coupling of Y and D is deferred. |

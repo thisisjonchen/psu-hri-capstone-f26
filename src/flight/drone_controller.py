@@ -42,6 +42,7 @@ class Drone(object):
 
     # Control Variables
     ARM_SECONDS = 1.0 # Motors idle this long after arming before flying
+    TAKEOFF_TIMEOUT_SECONDS = 20.0 # Longest climb and settle after FLYING, solo or paired
     TOUCHDOWN_HEIGHT_M = 0.10 # Below this far above the ground, a stalled descent is touchdown
     TOUCHDOWN_PROGRESS_M = 0.01 # A new lowest height must be this much lower to count as descending
     TOUCHDOWN_STALL_SECONDS = 1.0 # Disarm after this long without descending below the threshold
@@ -632,7 +633,7 @@ class Drone(object):
         self._check_ground_start()
         if hold_xy:
             self._hold_pose(local=True)
-        timeout = 10.0 if continue_after is not None else 20.0
+        timeout = 10.0 if continue_after is not None else self.TAKEOFF_TIMEOUT_SECONDS
         self.takeoff_pub.publish(Float32(data=height))
         rospy.loginfo('Taking off to %.2f m', height)
         self._set_mode('ARMED')

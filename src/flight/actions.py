@@ -30,17 +30,17 @@ class Takeoff(Action):
     """Plan params [height m, action seconds]; the routine passes only [height].
 
     Arm at the start, fly one second later, ramp to the height and be settled
-    by the shared end. The leader adds a settle pad to its own climb time.
+    by the shared end. The plan allows the solo takeoff's window after arming
+    (Drone.TAKEOFF_TIMEOUT_SECONDS), so a lifted payload has time to come up.
     """
     name = 'takeoff'
     MIN_HEIGHT, MAX_HEIGHT = 0.25, 1.0
-    SETTLE_PAD_S = 3.0
     MAX_SECONDS = 60.0
 
     def prepare(self, drone, params):
         if len(params) != 1:
             raise ValueError('takeoff takes [height]')
-        return [params[0], drone.takeoff_seconds(params[0]) + self.SETTLE_PAD_S]
+        return [params[0], drone.ARM_SECONDS + drone.TAKEOFF_TIMEOUT_SECONDS]
 
     def validate(self, drone, params):
         if len(params) != 2 or not finite(params):

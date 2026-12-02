@@ -20,13 +20,14 @@ class ActionsTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'flight.coordination': coordination}):
             self.actions = runpy.run_path(SCRIPT)
         self.drone = fake_drone(mode='DISARMED', voltage=16., altitude_settle=1., min_start_v=15.2,
+                               ARM_SECONDS=1., TAKEOFF_TIMEOUT_SECONDS=20.,
                         takeoff_seconds=lambda height: 1 + (height - .05) / .1,
                         _check_battery=lambda: None, _hold_pose=lambda local=False: None)
 
-    def test_takeoff_plan_adds_a_settle_pad_and_rejects_unsafe_starts(self):
+    def test_takeoff_plan_allows_the_solo_takeoff_window_and_rejects_unsafe_starts(self):
         takeoff = self.actions['Takeoff']()
         params = takeoff.prepare(self.drone, [.5])
-        self.assertAlmostEqual(params[1], 1 + 4.5 + 3)
+        self.assertEqual(params[1], 1 + 20)
         takeoff.validate(self.drone, params)
         self.assertEqual(takeoff.duration(params), params[1])
         stale = mock.Mock(side_effect=RuntimeError('Fused position is missing/stale'))
