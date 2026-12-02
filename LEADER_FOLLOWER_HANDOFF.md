@@ -61,7 +61,7 @@ the sections below predate the move. Decisions:
   (`actions.measure_spacing`, distance between the drones averaged over 1 s). The hook spacing
   (0.762 m) stays as a note in `params/coordination.yaml`; `payload_geometry.yaml` is gone.
 - `Drone` reads `main`'s settings (`flight.yaml`, `position.yaml`); its timed plans use the PID's
-  altitude rates from `flight.yaml` (`takeoff_rate` is now 0.15 m/s, landing 0.15/0.10). `main`'s
+  altitude rates from `flight.yaml` (`takeoff_rate` 0.25 m/s, landing 0.15/0.10). `main`'s
   `move()`, anchor-outline check and position correction are used.
 - `main` re-enables UWB EKF corrections after startup and lets the EKF start without UWB: verify room
   alignment before room moves.
