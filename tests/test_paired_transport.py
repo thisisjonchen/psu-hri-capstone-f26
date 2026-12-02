@@ -7,6 +7,8 @@ import unittest
 from types import ModuleType
 from unittest import mock
 
+from contracts import drone_mock, pair_mock
+
 SCRIPT = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'paired_transport.py')
 PAYLOAD = 0
 DROP_OFF = 1
@@ -65,8 +67,8 @@ class PickUpPayloadTest(unittest.TestCase):
         self.step = load('pick_up_payload')[0]
         self.calls = []
         self.tags = {PAYLOAD: (2.0, 3.0)}
-        self.pair = mock.Mock()
-        self.drone = mock.Mock(tag_xy=lambda tag_id: self.tags[tag_id])
+        self.pair = pair_mock()
+        self.drone = drone_mock(tag_xy=lambda tag_id: self.tags[tag_id])
         self.drone.set_payload_attached.side_effect = lambda: self.calls.append(('attached',))
 
         def block(name):
@@ -117,11 +119,11 @@ class SearchForDropOffTest(unittest.TestCase):
         self.step = load('search_for_drop_off')[0]
         self.leader, self.follower = [1.62, 3.25], [2.38, 3.27]  # where the pickup ended
         self.tags, self.moves = {}, []
-        self.drone = mock.Mock(tags=self.tags, room_xy=lambda: tuple(self.leader),
+        self.drone = drone_mock(tags=self.tags, room_xy=lambda: tuple(self.leader),
                                peer_xy=lambda: tuple(self.follower),
                                tag_xy=lambda tag_id: self.tags[tag_id][:2],
                                room_center=lambda: (1.5, 2.0))
-        self.pair = mock.Mock()
+        self.pair = pair_mock()
         self.pair.move_to.side_effect = self.move
 
     def move(self, x, y, d, speed, lead_s, hold_s):
@@ -189,9 +191,9 @@ class DeliverToDropOffTest(unittest.TestCase):
         self.leader, self.follower = [1.62, 2.0], [2.38, 2.0]
         self.tags, self.calls = {DROP_OFF: (2.2, 2.6, 99.0)}, []
         self.fresher = None  # reading that arrives during the halfway move
-        self.drone = mock.Mock(tags=self.tags, room_xy=lambda: tuple(self.leader),
+        self.drone = drone_mock(tags=self.tags, room_xy=lambda: tuple(self.leader),
                                peer_xy=lambda: tuple(self.follower))
-        self.pair = mock.Mock()
+        self.pair = pair_mock()
         self.pair.move_to.side_effect = self.move
         self.pair.land.side_effect = lambda **timing: self.calls.append(('land', timing))
 
@@ -223,7 +225,7 @@ class DeliverToDropOffTest(unittest.TestCase):
 class CenterOnPayloadTest(unittest.TestCase):
     def run_step(self, world):
         step, log = load('center_on_payload', lambda: world.now)
-        drone = mock.Mock(tags=world.tags, room_xy=lambda: tuple(world.leader),
+        drone = drone_mock(tags=world.tags, room_xy=lambda: tuple(world.leader),
                           peer_xy=lambda: tuple(world.follower))
         step(world, drone, D)
         return log
@@ -302,10 +304,6 @@ class CenterOnPayloadTest(unittest.TestCase):
         self.assertTrue(world.moves)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class SimulatedTagsTest(unittest.TestCase):
     """--sim-payload / --sim-drop-off: fake sightings only while the tag is in view."""
 
@@ -327,7 +325,7 @@ class SimulatedTagsTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, dict(flight_modules(actions, coordination, controller), rospy=rospy)):
             self.module = runpy.run_path(SCRIPT)
         self.view = self.module['SIM_VIEW_M']
-        self.drone = mock.Mock(payload_attached=False, tags={})
+        self.drone = drone_mock(payload_attached=False, tags={})
         self.drone.set_tag.side_effect = lambda tag, x, y: self.drone.tags.__setitem__(tag, (x, y, self.now))
         self.place(0.0, 0.0)
 
@@ -383,11 +381,11 @@ class WholeRoutineTest(unittest.TestCase):
         rospy.Timer = lambda period, callback: self.timers.append(callback)
         coordination = ModuleType('coordination')
         coordination.LEADER, coordination.identity = 'drone1', lambda: role
-        pair = mock.Mock()
+        pair = pair_mock()
         coordination.Leader = lambda drone: pair
         coordination.Follower = lambda drone: mock.Mock(run=lambda: calls.append('follower run'))
         controller = ModuleType('drone_controller')
-        drone = mock.Mock()
+        drone = drone_mock()
         drone.finish.side_effect = lambda **kwargs: calls.append('drone finish')
         controller.Drone = mock.Mock(return_value=drone, PAYLOAD_TAG_ID=PAYLOAD, DROP_OFF_TAG_ID=DROP_OFF)
         actions = ModuleType('flight.actions')
@@ -453,3 +451,7 @@ class WholeRoutineTest(unittest.TestCase):
                 calls = self.run_main('drone1', fail_at=step)
                 self.assertEqual(calls[-2:], [step, 'drone finish'])
                 self.assertNotIn('pair finish', calls, 'the follower is not told the routine ended normally')
+
+
+if __name__ == '__main__':
+    unittest.main()

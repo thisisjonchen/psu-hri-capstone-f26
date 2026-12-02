@@ -3,8 +3,10 @@ import os
 import runpy
 import sys
 import unittest
-from types import ModuleType, SimpleNamespace as NS
+from types import ModuleType
 from unittest import mock
+
+from contracts import drone as fake_drone
 
 SCRIPT = os.path.join(os.path.dirname(__file__), '..', 'src', 'flight', 'actions.py')
 
@@ -17,7 +19,7 @@ class ActionsTest(unittest.TestCase):
         coordination.LEADER, coordination.identity = 'drone1', lambda: self.role
         with mock.patch.dict(sys.modules, {'flight.coordination': coordination}):
             self.actions = runpy.run_path(SCRIPT)
-        self.drone = NS(mode='DISARMED', voltage=16., altitude_settle=1., min_start_v=15.2,
+        self.drone = fake_drone(mode='DISARMED', voltage=16., altitude_settle=1., min_start_v=15.2,
                         takeoff_seconds=lambda height: 1 + (height - .05) / .1,
                         _check_battery=lambda: None, _hold_pose=lambda local=False: None)
 
@@ -33,11 +35,11 @@ class ActionsTest(unittest.TestCase):
                 ({'voltage': 15.}, params, 'battery'), ({'_hold_pose': stale}, params, 'stale')]:
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex((ValueError, RuntimeError), reason):
-                    takeoff.validate(NS(**dict(vars(self.drone), **change)), bad)
+                    takeoff.validate(fake_drone(**dict(vars(self.drone), **change)), bad)
 
     def test_land_plan_adds_a_pad_and_rejects_unsafe_starts(self):
         land = self.actions['Land']()
-        drone = NS(mode='FLYING', landing_seconds=lambda: 4.)
+        drone = fake_drone(mode='FLYING', landing_seconds=lambda: 4.)
         params = land.prepare(drone, [])
         self.assertEqual(params, [7.])
         land.validate(drone, params)
@@ -45,12 +47,12 @@ class ActionsTest(unittest.TestCase):
         for change, bad, reason in [({}, [3.], 'needs'), ({'mode': 'DISARMED'}, params, 'in flight')]:
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(ValueError, reason):
-                    land.validate(NS(**dict(vars(drone), **change)), bad)
+                    land.validate(fake_drone(**dict(vars(drone), **change)), bad)
 
     def test_move_plan_assigns_sides_by_x_order_and_each_drone_checks_its_own_path(self):
         move = self.actions['MoveTo']()
         room = []
-        leader = NS(mode='FLYING', room_xy=lambda: (1., 2.), peer_xy=lambda: (1.762, 2.),
+        leader = fake_drone(mode='FLYING', room_xy=lambda: (1., 2.), peer_xy=lambda: (1.762, 2.),
                     check_in_room=room.append)
         params = move.prepare(leader, [2.381, 2, .762])  # lower X: leader goes 1 m to x - d/2
         self.assertEqual(params[:4], [2.381, 2, .762, -1.])
@@ -66,46 +68,46 @@ class ActionsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'speed'):
                     move.prepare(leader, [2.381, 2, .762, speed])
         self.role = 'drone2'
-        follower = NS(mode='FLYING', room_xy=lambda: (1.762, 2.), peer_xy=lambda: (1., 2.),
+        follower = fake_drone(mode='FLYING', room_xy=lambda: (1.762, 2.), peer_xy=lambda: (1., 2.),
                       check_in_room=room.append)
         move.validate(follower, params)  # same distance on the +D/2 side
         self.assertEqual(tuple(round(v, 6) for v in move._target(params)), (2.762, 2))
-        far = NS(**dict(vars(follower), room_xy=lambda: (1.762, 1.)))
+        far = fake_drone(**dict(vars(follower), room_xy=lambda: (1.762, 1.)))
         outside = mock.Mock(side_effect=ValueError('(2.76, 2.00) is outside the anchor outline'))
         for drone, bad, reason in [
                 (far, params, 'needs'), (follower, params[:2] + [.4] + params[3:], 'at least'),
-                (NS(**dict(vars(follower), mode='HOVER')), params, 'in flight'),
-                (NS(**dict(vars(follower), peer_xy=lambda: (2.5, 2.))), params, 'X order'),
-                (NS(**dict(vars(follower), peer_xy=lambda: (1.7, 2.))), params, 'side by side'),
-                (NS(**dict(vars(follower), check_in_room=outside)), params, 'outside')]:
+                (fake_drone(**dict(vars(follower), mode='HOVER')), params, 'in flight'),
+                (fake_drone(**dict(vars(follower), peer_xy=lambda: (2.5, 2.))), params, 'X order'),
+                (fake_drone(**dict(vars(follower), peer_xy=lambda: (1.7, 2.))), params, 'side by side'),
+                (fake_drone(**dict(vars(follower), check_in_room=outside)), params, 'outside')]:
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(ValueError, reason):
                     move.validate(drone, bad)
 
     def test_spacing_is_measured_on_the_ground_and_must_allow_move_to(self):
         measure = self.actions['measure_spacing']
-        self.assertEqual(measure(NS(mode='DISARMED', peer_distance=lambda: .762)), .762)
-        for drone, reason in [(NS(mode='FLYING', peer_distance=lambda: .762), 'ground'),
-                              (NS(mode='DISARMED', peer_distance=lambda: .45), 'at least 0.5')]:
+        self.assertEqual(measure(fake_drone(mode='DISARMED', peer_distance=lambda: .762)), .762)
+        for drone, reason in [(fake_drone(mode='FLYING', peer_distance=lambda: .762), 'ground'),
+                              (fake_drone(mode='DISARMED', peer_distance=lambda: .45), 'at least 0.5')]:
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex((ValueError, RuntimeError), reason):
                     measure(drone)
 
     def test_altitude_plan_times_the_leader_change_and_each_drone_checks_its_own(self):
         alt = self.actions['MoveToAltitude']()
-        leader = NS(mode='FLYING', target_height=.75)
+        leader = fake_drone(mode='FLYING', target_height=.75)
         params = alt.prepare(leader, [.4])
         self.assertEqual(params[0], .4)
         self.assertAlmostEqual(params[1], .35 / .10 + 3)
         alt.validate(leader, params)
         self.assertEqual(alt.duration(params), params[1])
-        alt.validate(NS(mode='FLYING', target_height=.80), params)  # 0.40 m in 3.5 s = 0.114 m/s
+        alt.validate(fake_drone(mode='FLYING', target_height=.80), params)  # 0.40 m in 3.5 s = 0.114 m/s
         for drone, bad, reason in [
-                (NS(mode='FLYING', target_height=.85), params, 'needs'),  # 0.45 m in 3.5 s
+                (fake_drone(mode='FLYING', target_height=.85), params, 'needs'),  # 0.45 m in 3.5 s
                 (leader, [.2, 10], 'height'), (leader, [1.1, 10], 'height'),
                 (leader, [.4, 2.9], 'time'), (leader, [.4, 61], 'time'),
                 (leader, [float('nan'), 10], 'params'), (leader, [.4], 'params'),
-                (NS(mode='HOVER', target_height=.75), params, 'in flight')]:
+                (fake_drone(mode='HOVER', target_height=.75), params, 'in flight')]:
             with self.subTest(reason=reason, bad=bad):
                 with self.assertRaisesRegex(ValueError, reason):
                     alt.validate(drone, bad)

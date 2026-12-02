@@ -39,7 +39,7 @@ def main():
     parser.add_argument('--forward', type=float, required=True,
                         help='forward distance at that height in meters (more than 0.06)')
     parser.add_argument('--seconds', type=float, required=True,
-                        help='time from the synchronized start until landing begins, in seconds')
+                        help='time from the takeoff command until landing begins, in seconds')
     args = parser.parse_args()
     if any(math.isnan(v) or math.isinf(v) for v in (args.height, args.forward, args.seconds)):
         parser.error('arguments must be finite')
@@ -59,11 +59,12 @@ def main():
     drone = Drone()
     drone.ready()
     try:
+        start = time.time()
         # One takeoff ramp to --height, without stopping at the default 0.25 m. Continue
         # once within 0.5 m of it; the climb to --height carries on during the move.
         drone.takeoff(hold_xy=True, height=args.height, continue_above=continue_above)
         forward(drone, args.forward)
-        remaining = drone.start_at + args.seconds - time.time()
+        remaining = start + args.seconds - time.time()
         if remaining > 0:
             rospy.loginfo('Hovering %.1f s until %.1f s after the start', remaining, args.seconds)
             drone.hover(remaining)

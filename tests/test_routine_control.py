@@ -12,6 +12,8 @@ import unittest
 from types import ModuleType, SimpleNamespace as NS
 from unittest import mock
 
+from contracts import drone_mock
+
 import test_fusion as fusion_helpers
 from test_fusion import quaternion, twist
 from localization.fusion import rotate
@@ -484,6 +486,45 @@ class RoutineControlTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'stale'):
             drone.peer_distance()
 
+    def test_paired_blocks_plan_and_check_against_the_real_drone(self):
+        """The action blocks on the real Drone, not a double: a renamed attribute fails here."""
+        sys.modules['pidrone_pkg.msg'].Plan = sys.modules['pidrone_pkg.msg'].PlanStatus = NS
+        sys.modules['std_msgs.msg'].Float64 = NS
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'flight', 'actions.py')
+        with mock.patch.dict(sys.modules), \
+                mock.patch.dict(os.environ, {'ROS_MASTER_URI': 'http://drone1.local:11311'}):
+            actions = runpy.run_path(script)
+        drone, now = self.drone, self.fusion.now
+        x, y = drone.room_xy()
+        drone._anchors_received(NS(header=NS(frame_id=drone.fused_pose.header.frame_id), anchor_ids=['1', '2', '3', '4'],
+                                   positions=[NS(x=x + dx, y=y + dy) for dx, dy in ((-3, -3), (3, -3), (3, 3), (-3, 3))]))
+        drone._peer_received(self.peer_state(xy=(x + .762, y)))
+        drone.mode, drone.height, drone.ground_height, drone.voltage = 'DISARMED', .05, .05, 16.
+        drone.battery_at = drone.mode_at = drone.height_at = now
+        drone.PEER_DISTANCE_SECONDS = 0  # one sample: time does not advance here
+        self.assertAlmostEqual(actions['measure_spacing'](drone), .762)
+
+        takeoff = actions['Takeoff']()
+        params = takeoff.prepare(drone, [.75])
+        takeoff.validate(drone, params)
+        for bad, change, reason in [([.75, drone.takeoff_seconds(.75) + .5], {}, 'needs'),
+                                    (params, {'voltage': 15.}, 'battery')]:
+            with self.subTest(reason=reason):
+                for name, value in change.items():
+                    setattr(drone, name, value)
+                with self.assertRaisesRegex(ValueError, reason):
+                    takeoff.validate(drone, bad)
+        drone.voltage = 16.
+
+        drone.mode, drone.height, drone.target_height = 'FLYING', .75, .75
+        with mock.patch.dict(os.environ, {'ROS_MASTER_URI': 'http://drone1.local:11311'}):
+            for block, request in (('MoveTo', [x + .381, y + .5, .762, .05]), ('MoveToAltitude', [.4]), ('Land', [])):
+                with self.subTest(block=block):
+                    action = actions[block]()
+                    params = action.prepare(drone, request)
+                    action.validate(drone, params)
+                    self.assertGreater(action.duration(params), 0)
+
     def test_solo_takeoff_refuses_while_the_peer_is_connected(self):
         drone = self.drone
         drone.mode, drone.height, drone.ground_height, drone.voltage = 'DISARMED', .05, .05, 16.
@@ -701,7 +742,7 @@ class RoutineControlTest(unittest.TestCase):
 
     def test_prototype_moves_after_timed_takeoff_and_lands_on_completion_or_failure(self):
         module = ModuleType('flight.drone_controller')
-        module.Drone = mock.Mock()
+        module.Drone = mock.Mock(return_value=drone_mock())
         drone = module.Drone.return_value
         drone.mode = 'FLYING'
         drone.finish = type(self.drone).finish.__get__(drone)
@@ -727,7 +768,7 @@ class RoutineControlTest(unittest.TestCase):
         script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'hover.py')
         for height, failed in [(None, False), (.5, False), (.5, True)]:
             with self.subTest(height=height, failed=failed):
-                drone = mock.Mock(mode='FLYING', takeoff_height=.3)
+                drone = drone_mock(mode='FLYING', takeoff_height=.3)
                 drone.finish = type(self.drone).finish.__get__(drone)
                 if failed:
                     drone.takeoff.side_effect = RuntimeError('altitude did not settle')
@@ -776,7 +817,7 @@ class RoutineControlTest(unittest.TestCase):
                                           (True, .45, 'inside the surveyed anchors')):
             with self.subTest(continuous=continuous, home_x=home_x):
                 self.ros.Timer.reset_mock()
-                drone = mock.Mock(mode='DISARMED')
+                drone = drone_mock(mode='DISARMED')
                 drone.room_position.return_value = (home_x, 2., 'map')
 
                 def takeoff(hold_xy, height, before_arm):

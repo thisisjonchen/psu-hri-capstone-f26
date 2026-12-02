@@ -88,6 +88,9 @@ can lag behind the code; verify the actual launch configuration and data path.
 - Retain useful coverage of control direction, output limits, sensor validity,
   communication failures, and explicit disarm behavior. Do not weaken assertions
   simply to make a failure pass.
+- Build `Drone` and `Leader` doubles with `tests/contracts.py` (`drone`, `drone_mock`,
+  `pair_mock`), which refuse names the real classes lack. `tests/test_contracts.py`
+  statically checks cross-module attribute names, config keys, and Python 3.5 syntax.
 - Run the relevant existing checks once after a change. Broaden or repeat them only
   when the change, a failure, or unresolved uncertainty warrants it. Documentation-only
   edits do not require a test run.

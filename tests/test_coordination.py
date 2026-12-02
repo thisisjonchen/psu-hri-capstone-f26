@@ -6,6 +6,8 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest import mock
 
+from contracts import drone as fake_drone
+
 SCRIPT = os.path.join(os.path.dirname(__file__), '..', 'src', 'flight', 'coordination.py')
 
 
@@ -34,7 +36,7 @@ class HandshakeTest(unittest.TestCase):
                                            'std_msgs': NS(), 'std_msgs.msg': NS(Float64=object)}):
             self.module = runpy.run_path(SCRIPT)
         self.module['Handshake']._hold.__globals__['time'] = NS(time=lambda: self.now, sleep=self.sleep)
-        self.drone = NS(mode='DISARMED', xy_anchor=None, hover=self.sleep,
+        self.drone = fake_drone(mode='DISARMED', xy_anchor=None, hover=self.sleep,
                         _check_sensors=lambda: None, _check_flight=lambda operation: None)
         self.started = []
         test = self
