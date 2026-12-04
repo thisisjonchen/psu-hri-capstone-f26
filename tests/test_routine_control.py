@@ -579,7 +579,8 @@ class RoutineControlTest(unittest.TestCase):
                     self.assertEqual(drone.height, .10, 'do not wait for the old 0.20 m threshold')
                 else:
                     self.assertEqual(drone.height, target)
-                    self.assertGreaterEqual(observed.count(target), 11)
+                    settled = [h for h in observed if abs(h - target) <= drone.altitude_tolerance]
+                    self.assertGreaterEqual(len(settled), 11, 'hold the height band for the settle time')
 
     def test_takeoff_allows_climb_and_settling_but_still_times_out(self):
         drone = self.drone
@@ -651,7 +652,8 @@ class RoutineControlTest(unittest.TestCase):
     def test_timed_takeoff_flies_after_arming_and_must_settle_by_the_plan_end(self):
         drone = self.drone
         self.globals['Mode'] = lambda name: NS(mode=name)
-        for final, error in ((.5, None), (.4, 'not settled')):
+        outside = .5 - drone.altitude_tolerance - .05  # just outside the height band
+        for final, error in ((.5, None), (outside, 'not settled')):
             with self.subTest(final=final):
                 drone.mode, drone.height, drone.ground_height, drone.voltage = 'DISARMED', .05, .05, 16.
                 drone.xy_anchor, drone.target_height = None, .25

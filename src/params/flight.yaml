@@ -19,7 +19,7 @@ rc:
 
 altitude:
   # Throttle (us) at hover and takeoff, ramp time to hover (s), and limits (us).
-  hover_throttle: 1550.0
+  hover_throttle: 1570.0
   takeoff_throttle: 1490.0
   takeoff_throttle_ramp_s: 2.0
   throttle_range: [1200.0, 1900.0]
