@@ -532,13 +532,15 @@ class Drone(object):
 
     def takeoff_at(self, height, start, end, check):
         """Timed takeoff for paired plans: arm at start, fly at start + ARM_SECONDS
-        holding X/Y, ramp to height at takeoff_rate, and be settled within altitude_tolerance_m for
-        the last altitude_settle_s before end. check() is called every cycle. Like takeoff(),
+        holding X/Y, ramp to height at takeoff_rate, and return once the ramp is done and the
+        height has been within altitude_tolerance_m for the last altitude_settle_s; raise if
+        that has not happened by end. check() is called every cycle. Like takeoff(),
         the height goes to the PID before arming, so its mode resets keep it as the ramp end."""
         self._check_ground_start()
         self._hold_pose()            # EKF room estimate ready and fresh
         self._hold_pose(local=True)  # EKF local estimate ready and fresh
         fly_at = start + self.ARM_SECONDS
+        ramped = start + self.takeoff_seconds(height)
         self.takeoff_pub.publish(Float32(data=height))
         self._set_mode('ARMED', timeout=fly_at - time.time())
         self.target_height = height
@@ -557,10 +559,11 @@ class Drone(object):
             self.twist_pub.publish(self._xy_hold_command())
             now = time.time()
             settled_since = self._settled_since(height, settled_since, now)
-            if now >= end:
+            settled = settled_since is not None and now - settled_since >= self.altitude_settle
+            if (settled and now >= ramped) or now >= end:
                 break
             rospy.sleep(min(0.1, end - now))
-        if settled_since is None or end - settled_since < self.altitude_settle:
+        if not settled:
             raise RuntimeError('Takeoff was not settled within {:.2f} m of {:.2f} m by the plan end'.format(
                 self.altitude_tolerance, height))
         rospy.loginfo('Timed takeoff settled at %.2f m', self.height)

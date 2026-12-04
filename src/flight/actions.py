@@ -29,11 +29,14 @@ def measure_spacing(drone):
 class Takeoff(Action):
     """Plan params [height m, action seconds]; the routine passes only [height].
 
-    Arm at the start, fly one second later, ramp to the height and be settled
-    by the shared end. The plan allows the solo takeoff's window after arming
+    Arm at the start, fly one second later, ramp to the height and settle. Each
+    drone is done once it has held the height for the settle time after the ramp,
+    and the leader plans the next step as soon as both are done. The plan's
+    duration is only the deadline: the solo takeoff's window after arming
     (Drone.TAKEOFF_TIMEOUT_SECONDS), so a lifted payload has time to come up.
     """
     name = 'takeoff'
+    finishes_early = True
     MIN_HEIGHT, MAX_HEIGHT = 0.25, 1.0
     MAX_SECONDS = 60.0
 

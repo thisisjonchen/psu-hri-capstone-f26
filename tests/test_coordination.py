@@ -56,6 +56,21 @@ class HandshakeTest(unittest.TestCase):
                     test.sleep(min(.05, end - test.now))
         self.module['register'](Wait)
 
+        class Early(self.module['Action']):
+            """Done params[1] s after the start, within its params[0] s deadline."""
+            name = 'early'
+            finishes_early = True
+
+            def duration(self, params):
+                return params[0]
+
+            def run(self, drone, start, end, params, check):
+                test.started.append(test.now)
+                while test.now < start + params[1]:
+                    check()
+                    test.sleep(.05)
+        self.module['register'](Early)
+
     def sleep(self, seconds):
         self.now += seconds
         for tick in list(self.ticks):
@@ -107,6 +122,45 @@ class HandshakeTest(unittest.TestCase):
         leader._peer_received(NS(drone_id='drone2', plan_id=1, state='done', reason=''))
         self.assertEqual([kind for kind, _ in self.events[-2:]], ['peer_gap', 'peer_status'])
         self.assertAlmostEqual(self.events[-2][1]['seconds'], .4, delta=.06)
+
+    def test_early_action_reports_done_and_leader_waits_only_for_the_follower(self):
+        leader = self.handshake('drone1')
+        start = self.now + 3
+        follower_done = start + 6  # the follower settles 2 s after the leader
+        self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
+                       (1, 'accepted') if now < start else
+                       (1, 'executing') if now < follower_done else (1, 'done'))
+        done_at = []
+        self.ticks.append(lambda: done_at or self.states(leader)[-1] != 'done' or done_at.append(self.now))
+        leader.early(20, 4, lead_s=3, hold_s=10)
+        self.assertAlmostEqual(done_at[0], start + 4, delta=.11, msg='done as soon as its own run ends')
+        self.assertAlmostEqual(self.now, follower_done, delta=.06, msg='next plan waits for the follower only')
+        self.assertEqual(self.states(leader)[-1], 'done')
+        self.assertAlmostEqual(leader.deadline, start + 20 + 10, msg='the hold still counts from the deadline')
+
+    def test_leader_fails_when_the_follower_never_finishes_an_early_action(self):
+        leader = self.handshake('drone1')
+        start = self.now + 3
+        self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
+                       (1, 'accepted') if now < start else (1, 'executing'))
+        with self.assertRaisesRegex(RuntimeError, 'Peer did not finish plan 1'):
+            leader.early(6, 1, lead_s=3, hold_s=10)
+        m = self.module
+        self.assertGreater(self.now, start + 6 + m['OVERRUN_S'] + m['PEER_TIMEOUT_S'])
+        self.assertLess(self.now, start + 6 + m['OVERRUN_S'] + m['PEER_TIMEOUT_S'] + .1)
+        self.assertEqual(self.states(leader)[-1], 'failed', 'the follower is told to land')
+
+    def test_follower_reports_an_early_action_done_before_its_deadline(self):
+        follower = self.handshake('drone2')
+        start = self.now + 5
+        self.peer_says(follower, lambda now: (1, 'proposed') if now < start else
+                       (1, 'executing') if now < start + 4 else (1, 'finished'))
+        done_at = []
+        self.ticks.append(lambda: done_at or self.states(follower)[-1] != 'done' or done_at.append(self.now))
+        follower._plan_received(NS(plan_id=1, action='early', params=[20, 2], hold_s=10, start_time=Stamp(start)))
+        follower.run()
+        self.assertAlmostEqual(done_at[0], start + 2, delta=.11)
+        self.assertLess(self.now, start + 20, 'it does not hold to the deadline')
 
     def test_leader_waits_between_plans_until_found_or_fails_on_timeout(self):
         leader = self.handshake('drone1')

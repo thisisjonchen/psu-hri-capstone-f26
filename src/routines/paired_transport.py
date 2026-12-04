@@ -9,7 +9,8 @@ leader measures their spacing D at startup and keeps it for every move. Each ste
 parameters are set below.
 
 To test without the real payload or drop-off, add --sim-payload X Y and/or
---sim-drop-off X Y (room meters); the leader then acts as if it sees those tags.
+--sim-drop-off X Y (room meters); the leader then acts as if it sees those tags from
+takeoff, wherever they are, so a simulated drop-off skips the step 4 search.
 Add --log to record each drone's decisions, coordination and state for debugging
 (tools/diagnostics/ROUTINE_LOGS.md).
 """
@@ -49,25 +50,16 @@ CARRY_HEIGHT_M = 0.75  # climb in place to this height (0.25-1.0 m) after the sw
 SEARCH_HOP_M = 0.25  # forward hop while the drop-off is not seen
 CARRY_SPEED = 0.05   # average speed carrying the payload (m/s); move_to accepts at most 0.06
 
-# Testing without a payload or drop-off: --sim-payload X Y and --sim-drop-off X Y
-SIM_VIEW_M = 0.6  # a simulated tag counts as seen while this close to the pair's midpoint (m)
-
 
 def simulate_tags(drone, simulated):
-    """Leader only: 10 Hz, report each simulated tag {id: (x, y)} as a fresh sighting while it
-    is within SIM_VIEW_M of the pair's midpoint, as the camera would. The payload stops being
-    reported once attached, so it follows the pair as usual. Real sightings still merge."""
+    """Leader only: 10 Hz, report each simulated tag {id: (x, y)} as a fresh sighting wherever
+    the pair is, so both tags are known from takeoff. The payload stops being reported once
+    attached, so it follows the pair as usual. Real sightings still merge."""
     def look(event):
-        try:
-            (ax, ay), (bx, by) = drone.room_xy(), drone.peer_xy()
-        except RuntimeError as error:
-            rospy.logwarn_throttle(5, 'Simulated tags paused: %s', error)
-            return
         for tag_id, (x, y) in simulated.items():
             if tag_id == Drone.PAYLOAD_TAG_ID and drone.payload_attached:
                 continue
-            if math.hypot(x - (ax + bx) / 2, y - (ay + by) / 2) <= SIM_VIEW_M:
-                drone.set_tag(tag_id, x, y)
+            drone.set_tag(tag_id, x, y)
     return rospy.Timer(rospy.Duration(0.1), look)
 
 

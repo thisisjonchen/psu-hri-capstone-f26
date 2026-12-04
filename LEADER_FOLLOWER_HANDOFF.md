@@ -82,7 +82,7 @@ Shiv's payload AI work. Decisions:
 - Local odometry is now in the `map` frame (no separate `odom` frame). Moves take ai-int's `strict=`
   option; `lock_xy` can hold a room target.
 - `paired_transport.py --sim-payload X Y --sim-drop-off X Y` tests the routine without a payload or
-  drop-off (leader reports each while within `SIM_VIEW_M` 0.6 m of the pair's midpoint).
+  drop-off (leader reports each from takeoff wherever the pair is; a simulated drop-off skips the search).
 
 **Clock offset (built 2026-11-24, uncommitted, simulation only):** the relay estimates the
 drone-to-drone offset from `PlanStatus` stamps and publishes it on
@@ -282,6 +282,11 @@ Keep flight control in `Drone`, and have actions call it.
 - The routine passes `[height]`. `prepare` returns `[height, drone.ARM_SECONDS + drone.TAKEOFF_TIMEOUT_SECONDS]`
   (1 + 20 = 21 s, the solo takeoff's window). `validate` still requires at least
   `Drone.takeoff_seconds(height)` (`ARM_SECONDS + (height − ground) / takeoff_rate`) + 1 s settle.
+- The 21 s is a deadline, not a fixed length (`finishes_early`, 2026-12-03). Each drone reports
+  done once its ramp is finished and it has held within `altitude_tolerance_m` for
+  `altitude_settle_s`. The leader proposes the next plan as soon as the follower also reports
+  done, and lands both if the follower isn't done by the end + `OVERRUN_S` + `PEER_TIMEOUT_S`.
+  Other actions still hold until their end.
 - `validate` rejects if:
   - the params aren't 2 finite values;
   - the height is outside 0.25–1.0 m;

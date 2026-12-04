@@ -45,8 +45,12 @@ class Action(object):
     duration(params) must give the same seconds on both drones.
     run(drone, start, end, params, check) calls check() every cycle and must
     leave the drone held (X/Y locked if flying) by `end`.
+    finishes_early: run() may return before `end` once the action is done; the drone
+    then reports done at once, and the leader holds until the follower reports done
+    before proposing the next plan. Otherwise both hold until `end`.
     """
     name = None
+    finishes_early = False
 
     def prepare(self, drone, params):
         return params
@@ -239,7 +243,8 @@ class Handshake(object):
             self.drone.record('action_end', plan_id=plan_id, action=action.name, overrun=time.time() - end)
             if time.time() > end + OVERRUN_S:
                 raise RuntimeError('{} overran by {:.2f} s'.format(action.name, time.time() - end))
-            self._hold_until(end, check)
+            if not action.finishes_early:
+                self._hold_until(end, check)
         except Exception as error:
             self._fail(plan_id, 'failed', str(error))
         self.deadline = end + hold_s
@@ -312,6 +317,20 @@ class Leader(Handshake):
             self.plan_pub.publish(plan)
             self._hold(STEP_S)
         self._execute(plan.plan_id, action, params, start, plan.hold_s)
+        if action.finishes_early:
+            self._wait_for_peer_done(plan.plan_id, start, start + action.duration(params))
+
+    def _wait_for_peer_done(self, plan_id, start, end):
+        """Hold until the follower reports plan_id done; raise if it fails or is not
+        done by the plan end (plus the overrun and status allowances)."""
+        while True:
+            self._check_peer(plan_id, start)
+            peer = self._peer_status()
+            if peer.plan_id == plan_id and peer.state == 'done':
+                return
+            if time.time() > end + OVERRUN_S + PEER_TIMEOUT_S:
+                raise RuntimeError('Peer did not finish plan {} by its end'.format(plan_id))
+            self._hold(STEP_S)
 
     def wait_for(self, condition, timeout, what):
         """Hold between plans until condition() is true. Raises (both land) after

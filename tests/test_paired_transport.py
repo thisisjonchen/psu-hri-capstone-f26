@@ -307,7 +307,7 @@ class CenterOnPayloadTest(unittest.TestCase):
 
 
 class SimulatedTagsTest(unittest.TestCase):
-    """--sim-payload / --sim-drop-off: fake sightings only while the tag is in view."""
+    """--sim-payload / --sim-drop-off: fake sightings wherever the pair is."""
 
     def setUp(self):
         self.now = 100.0
@@ -326,7 +326,6 @@ class SimulatedTagsTest(unittest.TestCase):
         controller.Drone = type('Drone', (), {'PAYLOAD_TAG_ID': PAYLOAD, 'DROP_OFF_TAG_ID': DROP_OFF})
         with mock.patch.dict(sys.modules, dict(flight_modules(actions, coordination, controller), rospy=rospy)):
             self.module = runpy.run_path(SCRIPT)
-        self.view = self.module['SIM_VIEW_M']
         self.drone = drone_mock(payload_attached=False, tags={})
         self.drone.set_tag.side_effect = lambda tag, x, y: self.drone.tags.__setitem__(tag, (x, y, self.now))
         self.place(0.0, 0.0)
@@ -341,17 +340,11 @@ class SimulatedTagsTest(unittest.TestCase):
         self.assertEqual(period, 0.1)
         callback(None)
 
-    def test_tag_out_of_view_is_not_seen_and_in_view_is(self):
-        self.look({DROP_OFF: (0.0, self.view + 0.01)})
-        self.assertEqual(self.drone.tags, {}, 'just outside the view')
-        self.place(0.0, 0.02)
-        self.timers[-1][1](None)
-        self.assertEqual(self.drone.tags[DROP_OFF][:2], (0.0, self.view + 0.01))
-
-    def test_view_is_measured_from_the_midpoint_not_either_drone(self):
-        # Exactly the view distance ahead of the left drone, but 0.71 m from the midpoint.
-        self.look({PAYLOAD: (-D / 2, self.view)})
-        self.assertEqual(self.drone.tags, {}, 'distance from the midpoint is over the view')
+    def test_tags_are_seen_however_far_from_the_pair(self):
+        self.drone.room_xy.side_effect = self.drone.peer_xy.side_effect = AssertionError('no pose needed')
+        self.look({PAYLOAD: (5.0, 9.0), DROP_OFF: (-3.0, 20.0)})
+        self.assertEqual(self.drone.tags[PAYLOAD], (5.0, 9.0, 100.0))
+        self.assertEqual(self.drone.tags[DROP_OFF], (-3.0, 20.0, 100.0))
 
     def test_each_sighting_is_fresh_so_centering_keeps_tracking_it(self):
         self.look({PAYLOAD: (0.1, 0.3)})
@@ -365,12 +358,6 @@ class SimulatedTagsTest(unittest.TestCase):
         self.look({PAYLOAD: (0.0, 0.3), DROP_OFF: (0.0, 0.4)})
         self.assertEqual(self.drone.tags[PAYLOAD], (0.0, 0.5, 99.0))
         self.assertIn(DROP_OFF, self.drone.tags, 'the drop-off is still simulated')
-
-    def test_missing_position_pauses_without_raising_in_the_timer(self):
-        self.drone.peer_xy.side_effect = RuntimeError('peer stale')
-        self.look({PAYLOAD: (0.0, 0.0)})
-        self.assertEqual(self.drone.tags, {})
-        self.rospy.logwarn_throttle.assert_called()
 
 
 class WholeRoutineTest(unittest.TestCase):

@@ -653,8 +653,9 @@ class RoutineControlTest(unittest.TestCase):
         drone = self.drone
         self.globals['Mode'] = lambda name: NS(mode=name)
         outside = .5 - drone.altitude_tolerance - .05  # just outside the height band
-        for final, error in ((.5, None), (outside, 'not settled')):
-            with self.subTest(final=final):
+        # (height reached, seconds after start it is reached, error)
+        for final, reached, error in ((.5, 4, None), (.5, 0, None), (outside, 4, 'not settled')):
+            with self.subTest(final=final, reached=reached):
                 drone.mode, drone.height, drone.ground_height, drone.voltage = 'DISARMED', .05, .05, 16.
                 drone.xy_anchor, drone.target_height = None, .25
                 drone.battery_at = drone.mode_at = drone.height_at = self.fusion.now
@@ -674,7 +675,7 @@ class RoutineControlTest(unittest.TestCase):
                         pose.header.stamp = Stamp(self.fusion.ros_now)
                         receive(pose)
                     if drone.mode == 'FLYING':
-                        drone.height = final if self.fusion.now > start + 4 else .2
+                        drone.height = final if self.fusion.now > start + reached else .2
 
                 drone.mode_pub.publish = mode
                 drone.takeoff_pub.publish = lambda msg: events.setdefault('height', (self.fusion.now, msg.data))
@@ -691,7 +692,11 @@ class RoutineControlTest(unittest.TestCase):
                 when, height = events['height']
                 self.assertLessEqual(when, events['ARMED'], 'height reaches the PID before arming')
                 self.assertEqual(height, .5)
-                self.assertAlmostEqual(self.fusion.now, start + 8.5)
+                ramped = start + drone.takeoff_seconds(.5)
+                # Done once settled for altitude_settle after the ramp, well before the plan end.
+                done = max(ramped, start + reached + drone.altitude_settle)
+                self.assertAlmostEqual(self.fusion.now, done, delta=.25)  # 0.1 s control cycles
+                self.assertLess(self.fusion.now, start + 8.5 - 1)
                 self.assertEqual(drone.xy_anchor, (1, 2))
                 self.assertTrue(check.called)
 
