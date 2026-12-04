@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT / 'tools' / 'diagnostics'))
 from capture import CaptureDecoder, read_ekf_events  # noqa: E402
 from perception.payload_features import FEATURES, FeatureWindow  # noqa: E402
 
-WINDOW = dict(window_s=2.0, min_height=0.4, max_climb=0.08, max_height_std=0.03)
+WINDOW = dict(window_s=2.0, min_height=0.4, max_mean_climb=0.05, max_height_std=0.05)
 USED = ('/pidrone/controller/trim', '/pidrone/fly_commands', '/pidrone/battery',
         '/pidrone/state', '/pidrone/mode')
 REQUIRED_COLUMNS = ('folder', 'session', 'drone', 'own_hook')

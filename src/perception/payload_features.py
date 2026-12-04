@@ -8,7 +8,9 @@ identical features. Features describe one window of steady flight:
   other side pulls sideways; |trim_x| makes the feature independent of left/right side.
 - throttle and battery voltage, for the same load seen through the motor command.
 
-Windows are rejected unless the drone is flying level and steady, above min_height.
+Windows are rejected unless the drone is flying steadily above min_height: its average
+climb rate is near zero (takeoff and landing ramps are excluded, hover bobbing is not)
+and its height spread is small.
 """
 from __future__ import division
 
@@ -26,9 +28,9 @@ MIN_RATES = dict(trim_x=20., trim_y=20., trim_z=20., throttle=20., height=10., c
 
 
 class FeatureWindow(object):
-    def __init__(self, window_s=2.0, min_height=0.4, max_climb=0.08, max_height_std=0.03):
+    def __init__(self, window_s=2.0, min_height=0.4, max_mean_climb=0.05, max_height_std=0.05):
         self.window_s, self.min_height = window_s, min_height
-        self.max_climb, self.max_height_std = max_climb, max_height_std
+        self.max_mean_climb, self.max_height_std = max_mean_climb, max_height_std
         self.reset()
 
     def reset(self):
@@ -57,7 +59,7 @@ class FeatureWindow(object):
         height = values['height']
         if height.min() < self.min_height:
             return None, 'below %.2f m' % self.min_height
-        if np.abs(values['climb']).max() > self.max_climb or height.std() > self.max_height_std:
+        if abs(values['climb'].mean()) > self.max_mean_climb or height.std() > self.max_height_std:
             return None, 'not steady'
         vector = np.array([values['trim_z'].mean(), values['trim_z'].std(),
                            np.abs(values['trim_x']).mean(), values['trim_y'].mean(),
