@@ -50,7 +50,7 @@ class ActionsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     land.validate(fake_drone(**dict(vars(drone), **change)), bad)
 
-    def test_move_plan_assigns_sides_by_x_order_and_each_drone_checks_its_own_path(self):
+    def test_move_plan_assigns_sides_by_x_order_and_targets_ignore_drift(self):
         move = self.actions['MoveTo']()
         room = []
         leader = fake_drone(mode='FLYING', room_xy=lambda: (1., 2.), peer_xy=lambda: (1.762, 2.),
@@ -64,6 +64,11 @@ class ActionsTest(unittest.TestCase):
         slow = move.prepare(leader, [2.381, 2, .762, .025])  # 1 m at 0.025 m/s
         self.assertAlmostEqual(slow[4], 40 + move.SETTLE_PAD_S)
         self.assertEqual(slow[:4], params[:4])
+        # Out of formation: the peer drifted 0.26 m toward the leader, so its path is the longer one.
+        drifted = fake_drone(**dict(vars(leader), peer_xy=lambda: (1.5, 2.)))
+        timed = move.prepare(drifted, [2.381, 2, .762])
+        self.assertAlmostEqual(timed[4], 1.262 / .05 + move.SETTLE_PAD_S, msg='timed by the longer path')
+        self.assertEqual(timed[:4], params[:4], 'targets do not depend on where the drones are')
         for speed in (0., -.05, .061, float('nan'), float('inf')):
             with self.subTest(speed=speed):
                 with self.assertRaisesRegex(ValueError, 'speed'):
@@ -74,9 +79,10 @@ class ActionsTest(unittest.TestCase):
         move.validate(follower, params)  # same distance on the +D/2 side
         self.assertEqual(tuple(round(v, 6) for v in move._target(params)), (2.762, 2))
         far = fake_drone(**dict(vars(follower), room_xy=lambda: (1.762, 1.)))
+        move.validate(far, params)  # 1.25 m off its 1 m path: it still flies to its target
         outside = mock.Mock(side_effect=ValueError('(2.76, 2.00) is outside the anchor outline'))
         for drone, bad, reason in [
-                (far, params, 'needs'), (follower, params[:2] + [.4] + params[3:], 'at least'),
+                (follower, params[:2] + [.4] + params[3:], 'at least'),
                 (fake_drone(**dict(vars(follower), mode='HOVER')), params, 'in flight'),
                 (fake_drone(**dict(vars(follower), peer_xy=lambda: (2.5, 2.))), params, 'X order'),
                 (fake_drone(**dict(vars(follower), peer_xy=lambda: (1.7, 2.))), params, 'side by side'),

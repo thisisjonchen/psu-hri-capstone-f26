@@ -27,8 +27,9 @@ forwards plans and status between drones.
   and branch on `coordination.identity()`: `Leader` blocks on drone1, `Follower(drone).run()`
   on drone2 (see `../routines/paired_hover.py`). They never call `Drone` motion directly;
   timed behaviour goes through blocks only (`takeoff_at`, `land(check, deadline)`).
-- There is no dashboard synchronized start, paired/solo selection or separation guard:
-  synchronization exists only in the handshake. Paired settings: `../params/coordination.yaml`.
+- There is no dashboard synchronized start or paired/solo selection: synchronization exists
+  only in the handshake. In flight, the handshake lands both drones if they come within 0.5 m
+  of each other (`coordination.MIN_SEPARATION_M`). Paired settings: `../params/coordination.yaml`.
 - Debugging a routine that won't start: `../routines/README.md`, "Troubleshooting".
 
 ## Call flow of one block

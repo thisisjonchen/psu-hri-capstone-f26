@@ -31,6 +31,7 @@ PEER_TIMEOUT_S = 1.5    # peer status (10 Hz via the laptop relay) older than th
 PEER_WAIT_S = 60.0      # wait this long for the peer's routine to appear
 OVERRUN_S = 0.5         # an action may finish this late before it fails
 CLOCK_OFFSET_LIMIT_S = 0.05  # largest peer clock offset for proposing or accepting a plan
+MIN_SEPARATION_M = 0.5  # in flight, both land if the drones come closer than this
 PEER_GAP_LOG_S = 0.3    # --log records peer status gaps longer than this
 STEP_S = 0.05
 LEADER, FOLLOWER = 'drone1', 'drone2'
@@ -184,6 +185,7 @@ class Handshake(object):
             if drone.xy_anchor is None:
                 raise RuntimeError('Handshake requires the X/Y lock in flight')
             drone._check_flight('handshake')
+            self._check_separation()
         elif drone.mode == 'DISARMED':
             drone._check_sensors()
         else:
@@ -218,7 +220,23 @@ class Handshake(object):
         if peer is not None and peer.state in FAILED_STATES:
             raise RuntimeError('Peer plan {} {}: {}'.format(peer.plan_id, peer.state, peer.reason))
 
+    def _check_separation(self):
+        """In flight, raise (both land) if the drones are closer than MIN_SEPARATION_M.
+        Skipped while the relay withholds the peer's position; a lost peer is caught
+        by the plan status timeout."""
+        if self.drone.mode != 'FLYING':
+            return
+        ax, ay = self.drone.room_xy()
+        try:
+            bx, by = self.drone.peer_xy()
+        except RuntimeError:
+            return
+        gap = math.hypot(bx - ax, by - ay)
+        if gap < MIN_SEPARATION_M:
+            raise RuntimeError('Drones are {:.2f} m apart, closer than {:.1f} m'.format(gap, MIN_SEPARATION_M))
+
     def _check_peer(self, plan_id, start):
+        self._check_separation()
         peer = self._peer_status()
         if peer is None:
             raise RuntimeError('Peer plan status is missing')

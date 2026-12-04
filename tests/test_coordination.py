@@ -162,6 +162,41 @@ class HandshakeTest(unittest.TestCase):
         self.assertAlmostEqual(done_at[0], start + 2, delta=.11)
         self.assertLess(self.now, start + 20, 'it does not hold to the deadline')
 
+    def test_drones_closer_than_the_minimum_land_during_an_action_or_a_hold(self):
+        limit = self.module['MIN_SEPARATION_M']
+        for when in ('action', 'hold'):
+            with self.subTest(when=when):
+                self.setUp()
+                peer = {'xy': (1.0 + limit + .3, 2.0)}
+                self.drone.mode, self.drone.xy_anchor = 'FLYING', (1., 2.)
+                self.drone.room_xy = lambda: (1., 2.)
+                self.drone.peer_xy = lambda: peer['xy']
+                leader = self.handshake('drone1')
+                start = self.now + 3
+                close_at = start + 1 if when == 'action' else start + 2.5
+                self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
+                               (1, 'accepted') if now < start else (1, 'executing') if now < start + 2 else (1, 'done'))
+                self.ticks.append(lambda: self.now < close_at or peer.update(xy=(1.0 + limit - .01, 2.0)))
+                with self.assertRaisesRegex(RuntimeError, r'0\.49 m apart'):
+                    leader.wait(2, lead_s=3, hold_s=10)
+                    leader.wait_for(lambda: False, 10, 'Payload')
+                self.assertAlmostEqual(self.now, close_at, delta=.11)
+                self.assertEqual(self.states(leader)[-1], 'failed', 'the follower is told to land')
+
+    def test_separation_is_skipped_on_the_ground_and_while_the_peer_position_is_withheld(self):
+        def withheld():
+            raise RuntimeError('Peer position is missing/stale')
+        check = self.handshake('drone1')._check_separation
+        self.drone.room_xy, self.drone.peer_xy = (lambda: (1., 2.)), (lambda: (1.1, 2.))
+        check()  # DISARMED: spacing on the ground is measured at the start instead
+        self.drone.mode, self.drone.peer_xy = 'FLYING', withheld
+        check()
+        self.drone.peer_xy = lambda: (1., 2.6)
+        check()  # 0.6 m apart
+        self.drone.peer_xy = lambda: (1., 2.4)
+        with self.assertRaisesRegex(RuntimeError, 'closer than 0.5 m'):
+            check()
+
     def test_leader_waits_between_plans_until_found_or_fails_on_timeout(self):
         leader = self.handshake('drone1')
         self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else

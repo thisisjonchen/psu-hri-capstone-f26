@@ -111,11 +111,13 @@ class MoveTo(Action):
     The pair moves to the room midpoint (x, y), d apart along room X: the drone
     with the lower X takes x - d/2, so they never cross. Both follow eased timed
     paths arriving SETTLE_PAD_S before the shared end, then hold. The leader sets
-    the time from its own distance; this assumes the drones start in formation.
+    the time from the longer of the two drones' paths. Each drone's target comes
+    from the plan alone: a drone that has drifted out of formation still flies to
+    its assigned target and corrects in flight, so neither refuses over its path.
     """
     name = 'move_to'
     SPEED = 0.05         # default leader's average path speed (m/s)
-    MAX_SPEED = 0.06     # fastest average speed a drone accepts for its own path
+    MAX_SPEED = 0.06     # fastest average speed a routine may request
     SETTLE_PAD_S = 10.0  # generous: a carried payload can swing while settling
     MIN_SPACING = 0.5
     MIN_ORDER_M = 0.25   # drones closer than this along X have no clear side order
@@ -142,9 +144,10 @@ class MoveTo(Action):
         if not 0 < speed <= self.MAX_SPEED:
             raise ValueError('move_to speed must be above 0 and at most {} m/s'.format(self.MAX_SPEED))
         side = self._side(drone)
-        tx, ty = self._target([x, y, d, side])
-        ox, oy = drone.room_xy()
-        return [x, y, d, side, math.hypot(tx - ox, ty - oy) / speed + self.SETTLE_PAD_S]
+        (ox, oy), (px, py) = drone.room_xy(), drone.peer_xy()
+        own = math.hypot(x + side * d / 2 - ox, y - oy)
+        peer = math.hypot(x - side * d / 2 - px, y - py)
+        return [x, y, d, side, max(own, peer) / speed + self.SETTLE_PAD_S]
 
     def validate(self, drone, params):
         if len(params) != 5 or not finite(params):
@@ -162,12 +165,6 @@ class MoveTo(Action):
         if self._side(drone) != own_side:
             raise ValueError('drone X order does not match the planned sides')
         drone.check_in_room([(x - d / 2, y), (x + d / 2, y)])
-        tx, ty = self._target(params)
-        ox, oy = drone.room_xy()
-        distance, path = math.hypot(tx - ox, ty - oy), seconds - self.SETTLE_PAD_S
-        if distance > self.MAX_SPEED * path:
-            raise ValueError('move_to needs {:.2f} m in {:.1f} s, over {} m/s'.format(
-                distance, path, self.MAX_SPEED))
 
     def duration(self, params):
         return params[4]

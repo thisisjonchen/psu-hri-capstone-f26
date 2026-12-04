@@ -66,7 +66,11 @@ the sections below predate the move. Decisions:
 - `main` re-enables UWB EKF corrections after startup and lets the EKF start without UWB: verify room
   alignment before room moves.
 
-The separation check is not planned (dropped 2026-12-01).
+The separation check was dropped 2026-12-01 and re-added 2026-12-03 in a simpler form: in flight,
+`Handshake._check_separation` lands both if the drones are within `MIN_SEPARATION_M` (0.5 m), checked
+every cycle of every plan and hold, and skipped while the relay withholds the peer position. On the
+same day `move_to` stopped refusing a plan over a drone's own path length: targets come from the plan
+alone and drifted drones correct in flight; the leader times the move by the longer of the two paths.
 
 **Merged `ai-int` (`01dd656`, 2026-11-30).** ai-int is `main` plus Jon's UWB/EKF work (uwb-se) and
 Shiv's payload AI work. Decisions:
