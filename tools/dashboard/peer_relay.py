@@ -16,9 +16,11 @@ from localization.state_checks import fresh, finite, uncertainty
 from flight.settings import load_coordination_settings
 
 
+# Pose and odometry are the drones' 10 Hz copies (fusion_node SLOW_TOPICS): rosbridge decodes every
+# message it receives before throttling, and the full-rate topics cost it about half a core.
 TOPICS = {
-    'pose': ('/pidrone/localization/fused', 'geometry_msgs/PoseWithCovarianceStamped'),
-    'odom': ('/pidrone/localization/odometry', 'nav_msgs/Odometry'),
+    'pose': ('/pidrone/localization/fused_10hz', 'geometry_msgs/PoseWithCovarianceStamped'),
+    'odom': ('/pidrone/localization/odometry_10hz', 'nav_msgs/Odometry'),
     'ready': ('/pidrone/localization/ready', 'std_msgs/Bool'),
     'anchors': ('/pidrone/localization/anchors', 'pidrone_pkg/AnchorLayout'),
     'generation': ('/pidrone/localization/generation', 'std_msgs/UInt32'),
@@ -57,8 +59,10 @@ class Client:
 
     async def start(self):
         for key, (topic, kind) in TOPICS.items():
+            # The 10 Hz copies are already rate-limited onboard; a 100 ms throttle would drop
+            # every copy that arrives a little early.
             await self.send({'op': 'subscribe', 'id': key, 'topic': topic, 'type': kind,
-                             'queue_length': 1, 'throttle_rate': 100})
+                             'queue_length': 1, 'throttle_rate': 0 if topic.endswith('_10hz') else 100})
         await self.send({'op': 'subscribe', 'id': 'tags', 'topic': TAGS_TOPIC[0], 'type': TAGS_TOPIC[1],
                          'queue_length': 1})
         await self.send({'op': 'advertise', 'topic': PEER_TOPIC, 'type': 'pidrone_pkg/PeerState'})

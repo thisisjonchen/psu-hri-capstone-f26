@@ -473,7 +473,7 @@ const anchorsAt = (secs, points = [[0, 0, 2.25], [3, 0, 2.25], [3, 6, 2.25], [0,
 });
 
 function readyRoom(app, drone, seconds = 1) {
-  app.receive(drone, '/pidrone/localization/fused', {
+  app.receive(drone, '/pidrone/localization/fused_10hz', {
     header: { stamp: { secs: seconds, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x: 0, y: 0, z: .04 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } }
   });
@@ -517,7 +517,7 @@ test('room targets require live fused localization and explicit send, stay isola
   const pose = { header: { stamp: { secs: 100, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x: .5, y: 1, z: .4 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } };
   app.receive(a, '/pidrone/mode', { mode: 'FLYING' });
-  app.receive(a, '/pidrone/localization/fused', pose);
+  app.receive(a, '/pidrone/localization/fused_10hz', pose);
   app.receive(a, '/pidrone/localization/ready', { data: true });
   app.anchorCalibration.update({ stage: 'error', message: 'Layout unverified', boards: [],
     selection: ['ws://drone1.local:9090', 'ws://drone2.local:9090'], reserved: true, dirty: true, grounded: false });
@@ -544,14 +544,14 @@ test('fusion gaps and resets retain display markers without live control data an
   const app = dashboard(), a = app.connect('drone1');
   const pose = (secs, x = .5) => localizationAt(secs, x, 1, .4);
   app.receive(a, '/pidrone/localization/generation', { data: 0 });
-  app.receive(a, '/pidrone/localization/fused', pose(100));
+  app.receive(a, '/pidrone/localization/fused_10hz', pose(100));
   app.receive(a, '/pidrone/localization/fusion_status', { status: [{ level: 1, message: 'UWB innovation rejected' }] });
   assert.equal(a.fusedPose, null);
   assert.deepEqual(['X', 'Y', 'Z'].map(axis => a.field('fused' + axis).textContent), ['0.50 m', '1.00 m', '0.40 m']);
   assert.equal(sharedMarker(app, 'drone1').borderColor, '#0072b2');
   assert.equal(sharedMarker(app, 'drone1').data.length, 2);
   assert.equal(app.elements.get('map-stream-status').textContent, '');
-  app.receive(a, '/pidrone/localization/fused', pose(100));
+  app.receive(a, '/pidrone/localization/fused_10hz', pose(100));
   assert.equal(a.fusedPose, null);
   app.receive(a, '/pidrone/localization/generation', { data: 1 });
   assert.equal(sharedMarker(app, 'drone1').data.length, 2);
@@ -560,7 +560,7 @@ test('fusion gaps and resets retain display markers without live control data an
   app.receive(a, '/pidrone/localization/anchors', anchorsAt(50));
   assert.equal(app.fleetMap.layoutUsable, true);
   assert.equal(app.fleetMap.markerPosition('drone1').x, .5);
-  app.receive(a, '/pidrone/localization/fused', pose(50, .75));
+  app.receive(a, '/pidrone/localization/fused_10hz', pose(50, .75));
   assert.equal(a.fusedStamp, 50);
   assert.equal(app.fleetMap.markerPosition('drone1').x, .75);
 });
@@ -1168,7 +1168,7 @@ test('a dropped partner stops movement until a fresh key press', () => {
 test('the speed header uses controller velocity and keeps range-derived vertical speed separate', () => {
   const app = dashboard();
   const a = app.connect('drone1'), b = app.connect('drone2');
-  app.receive(a, '/pidrone/state', { ...stamp(100),
+  app.receive(a, '/pidrone/state_10hz', { ...stamp(100),
     twist_with_covariance: { twist: { linear: { x: -0.3, y: 0.4, z: 99 } } } });
   assert.equal(a.field('speed').textContent, '0.50 m/s');
   assert.equal(a.field('verticalSpeed').textContent, '—');
@@ -1178,10 +1178,10 @@ test('the speed header uses controller velocity and keeps range-derived vertical
   assert.equal(a.field('verticalSpeed').textContent, '0.20 m/s ↓');
   assert.equal(b.field('verticalSpeed').textContent, '—');
   assert.equal(b.field('speed').textContent, '—');
-  app.receive(a, '/pidrone/state', { ...stamp(100.3),
+  app.receive(a, '/pidrone/state_10hz', { ...stamp(100.3),
     twist_with_covariance: { twist: { linear: { x: 0, y: 0, z: 99 } } } });
   assert.equal(a.field('speed').textContent, '0.00 m/s');
-  app.receive(a, '/pidrone/state', { ...stamp(100.4),
+  app.receive(a, '/pidrone/state_10hz', { ...stamp(100.4),
     twist_with_covariance: { twist: { linear: { x: NaN, y: 0, z: 99 } } } });
   assert.equal(a.field('speed').textContent, '—');
 });
@@ -1241,8 +1241,8 @@ const localizationAt = (seconds, x, y, z) => ({
 test('shared map clears only the disconnected drone and accepts a fresh pose on reconnect', () => {
   const app = dashboard(), map = app.fleetMap;
   const a = app.connect('drone1'), b = app.connect('drone2');
-  app.receive(a, '/pidrone/localization/fused', localizationAt(100, -0.5, 0.2, 0.4));
-  app.receive(b, '/pidrone/localization/fused', localizationAt(100, 0.5, -0.2, 0.4));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(100, -0.5, 0.2, 0.4));
+  app.receive(b, '/pidrone/localization/fused_10hz', localizationAt(100, 0.5, -0.2, 0.4));
   assert.equal(map.markerPosition('drone1').x, -0.5);
   assert.equal(map.markerPosition('drone2').x, 0.5);
   a.disconnect();
@@ -1250,7 +1250,7 @@ test('shared map clears only the disconnected drone and accepts a fresh pose on 
   assert.equal(map.markerPosition('drone2').x, 0.5);
   app.connect('drone1');
   assert.equal(map.markerPosition('drone1'), null);
-  app.receive(a, '/pidrone/localization/fused', localizationAt(1, 0.25, 0, 0.4));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(1, 0.25, 0, 0.4));
   assert.equal(map.markerPosition('drone1').x, 0.25);
 });
 
@@ -1318,7 +1318,7 @@ test('room bounds stay stable through movement, faults and resize with equal met
   const a = app.connect('drone1');
   const limits = () => JSON.stringify(map.chart.options.scales);
   const initial = limits();
-  app.receive(a, '/pidrone/localization/fused', localizationAt(100, 100, -100, 0.4));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(100, 100, -100, 0.4));
   assert.equal(limits(), initial);
   assert.match(app.elements.get('map-stream-status').textContent, /Outside current view/);
   app.receive(a, '/pidrone/localization/fusion_status', { status: [{ level: 1, message: 'No fix' }] });
@@ -1349,12 +1349,12 @@ test('room previews stay separate from telemetry, reject invalid targets and nev
   assert.equal(target('drone1')[0].x, 1);
   assert.deepEqual([a, b].map(drone => Object.values(drone.publishers).map(topic => topic.messages.length)), sent);
   const pose = localizationAt(100, 1, 2, 0.4);
-  app.receive(a, '/pidrone/localization/fused', { ...pose, header: { ...pose.header, frame_id: 'odom' } });
+  app.receive(a, '/pidrone/localization/fused_10hz', { ...pose, header: { ...pose.header, frame_id: 'odom' } });
   assert.equal(map.markerPosition('drone1'), null);
   assert.match(app.elements.get('map-stream-status').textContent, /Hidden until aligned to map: Drone 1 fused position \(odom\)/);
   const aligned = localizationAt(101, 1, 2, 0.4);
   aligned.header.frame_id = '/map';
-  app.receive(a, '/pidrone/localization/fused', aligned);
+  app.receive(a, '/pidrone/localization/fused_10hz', aligned);
   assert.equal(map.markerPosition('drone1').x, 1);
   a.disconnect();
   assert.equal(app.elements.get('map-stream-status').textContent, '');
@@ -1389,7 +1389,7 @@ test('anchor discovery waits for four, matches hardware IDs, and freezes on stal
   assert.equal(app.elements.get('room-status').textContent, '');
   assert.equal(app.elements.get('room-status').hidden, true);
   const original = map.room;
-  app.receive(a, '/pidrone/localization/fused', localizationAt(100, 1, 2, 0.5));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(100, 1, 2, 0.5));
   map.previewTarget('drone1', 1, 2);
   map.setZoom(1.25);
   const reordered = anchorsAt(102);
@@ -1413,7 +1413,7 @@ test('anchor discovery waits for four, matches hardware IDs, and freezes on stal
   assert.equal(map.zoom, 1);
   assert.equal(Object.keys(map.targets).length, 0);
   assert.equal(sharedMarker(app, 'drone1').data.length, 0);
-  app.receive(a, '/pidrone/localization/fused', localizationAt(101, 2, 3, 0.5));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(101, 2, 3, 0.5));
   const agreed = map.room;
   app.advanceTime(1000);
   const partial = anchorsAt(104, [[0, 0, 2.25], [4, 0, 2.25], [4, 6, 2.25]]);
@@ -1465,13 +1465,13 @@ test('verified calibration displays the room before a complete tag report and us
   app.receive(drone, '/pidrone/mode', { mode: 'FLYING' });
   const pose = { header: { stamp: { secs: 100, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x: 1, y: 2, z: .4 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } };
-  app.receive(drone, '/pidrone/localization/fused', pose);
+  app.receive(drone, '/pidrone/localization/fused_10hz', pose);
   app.receive(drone, '/pidrone/localization/ready', { data: true });
   map.sendTarget();
   assert.equal(drone.publishers.roomTarget.messages.length, 0);
   app.receive(drone, '/pidrone/localization/anchors', {
     ...report, anchor_ids: report.anchor_ids.slice(0, 3), positions: report.positions.slice(0, 3) });
-  app.receive(drone, '/pidrone/localization/fused', localizationAt(100, 1, 2, .4));
+  app.receive(drone, '/pidrone/localization/fused_10hz', localizationAt(100, 1, 2, .4));
   assert.equal(sharedMarker(app, 'drone2').data.length, 2);
   map.sendTarget();
   assert.equal(drone.publishers.roomTarget.messages.length, 1);
@@ -1799,7 +1799,7 @@ test('dragging a drone previews its own target and sends only after explicit con
   const pose = { header: { stamp: { secs: 100, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x: 1, y: 2, z: .7 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } };
   app.receive(b, '/pidrone/mode', { mode: 'FLYING' });
-  app.receive(b, '/pidrone/localization/fused', pose);
+  app.receive(b, '/pidrone/localization/fused_10hz', pose);
   app.receive(b, '/pidrone/localization/ready', { data: true });
   const telemetry = JSON.stringify(map.markerPosition('drone2'));
   const canvas = app.elements.get('fleet-xyChart');

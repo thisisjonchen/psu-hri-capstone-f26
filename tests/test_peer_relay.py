@@ -110,6 +110,34 @@ class PeerRelayTest(unittest.TestCase):
             {'op': 'publish', 'topic': '/pidrone/coordination/peer_plan', 'msg': plan}])
         self.assertEqual(leader.socket.sent, [])
 
+    def test_pose_and_odometry_come_from_the_unthrottled_10hz_copies(self):
+        class Socket:
+            def __init__(self):
+                self.sent = []
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                raise StopAsyncIteration
+
+            async def send(self, packet):
+                self.sent.append(json.loads(packet))
+
+        async def start():
+            client = self.module['Client'](Socket())
+            await client.start()
+            await client.receiver
+            return client.socket.sent
+        subscriptions = dict((packet['id'], packet) for packet in asyncio.run(start())
+                             if packet['op'] == 'subscribe' and 'id' in packet)
+        # Full-rate topics cost rosbridge about half a core; a throttle on a 10 Hz input drops copies.
+        self.assertEqual((subscriptions['pose']['topic'], subscriptions['pose']['throttle_rate']),
+                         ('/pidrone/localization/fused_10hz', 0))
+        self.assertEqual((subscriptions['odom']['topic'], subscriptions['odom']['throttle_rate']),
+                         ('/pidrone/localization/odometry_10hz', 0))
+        self.assertEqual(subscriptions['ready']['throttle_rate'], 100, 'other topics keep their throttle')
+
     def test_partial_reports_preserve_peer_telemetry_but_do_not_extend_layout_expiry(self):
         client = self.module['Client'](None)
         client.latest = self.snapshot()

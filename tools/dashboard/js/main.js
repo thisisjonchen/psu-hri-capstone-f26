@@ -982,7 +982,9 @@ class DroneSession {
       { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/apriltag/map', 'pidrone_pkg/TagMap', message => fleetMap.updateTagMap(this.id, message));
     subscribe('/pidrone/coordination/tags', 'pidrone_pkg/TagTable', message => fleetMap.updateTagTable(this.id, message));
-    subscribe('/pidrone/localization/fused', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),
+    // 10 Hz copies (fusion_node SLOW_TOPICS): rosbridge decodes every message it receives before
+    // throttling, so subscribing to the full-rate topics costs the drone about half a core.
+    subscribe('/pidrone/localization/fused_10hz', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),
       { throttle_rate: 200, queue_length: 1 });
     subscribe('/pidrone/localization/generation', 'std_msgs/UInt32', message => {
       if (!Number.isInteger(message.data)) return;
@@ -1073,7 +1075,7 @@ class DroneSession {
       this.field('height').textContent = valid ? message.range.toFixed(2) + ' m' : '—';
       this.updateVerticalSpeed(time, valid ? message.range : NaN);
     });
-    subscribe('/pidrone/state', 'pidrone_pkg/State', message => {
+    subscribe('/pidrone/state_10hz', 'pidrone_pkg/State', message => {
       const velocity = message.twist_with_covariance.twist.linear;
       const speed = Math.hypot(velocity.x, velocity.y);
       this.field('speed').textContent = Number.isFinite(speed) ? speed.toFixed(2) + ' m/s' : '—';

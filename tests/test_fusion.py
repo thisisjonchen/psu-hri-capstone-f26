@@ -143,6 +143,48 @@ class FusionNodeTest(unittest.TestCase):
         self.assertFalse(self.messages['pidrone/localization/local_ready'][-1].data)
 
 
+    def test_dashboard_copies_are_10hz_after_the_full_rate_topics_with_matching_stamps(self):
+        order = []
+        for name, pub in (('state', self.node.state_pub), ('odom', self.node.odom_pub),
+                          ('pose', self.node.pose_pub)):
+            pub.publish = lambda msg, name=name, publish=pub.publish: (order.append(name), publish(msg))
+        for name, pub in self.node.slow_pubs.items():
+            pub.publish = lambda msg, name=name, publish=pub.publish: (order.append(name + '_10hz'), publish(msg))
+        for _ in range(120):  # 2 s of EKF updates at 60 Hz
+            self.tick()
+            self.node.step()
+        full = dict((name, len(self.messages[topic])) for name, topic in (
+            ('state', 'pidrone/state'), ('odom', 'pidrone/localization/odometry'), ('pose', 'pidrone/localization/fused')))
+        slow = dict((name, self.messages[topic]) for name, topic in self.node.step.__globals__['SLOW_TOPICS'].items())
+        self.assertGreaterEqual(full['state'], 100, 'full rate is unchanged')
+        self.assertGreater(full['pose'], 0, 'the room pose is ready in this setup')
+        for name in ('state', 'odom', 'pose'):
+            with self.subTest(topic=name):
+                stamps = [m.header.stamp.to_sec() for m in slow[name]]
+                self.assertTrue(18 <= len(stamps) <= 21, '%d copies in 2 s' % len(stamps))
+                self.assertTrue(all(b - a >= .1 - 1e-9 for a, b in zip(stamps, stamps[1:])), 'at most 10 Hz')
+        self.assertEqual([m.header.stamp.to_sec() for m in slow['odom']],
+                         [m.header.stamp.to_sec() for m in slow['pose']], 'pose and odometry copies pair up')
+        # Within each update, every full-rate publish comes before any copy.
+        update = []
+        for name in order + ['state']:
+            if name == 'state' and update:
+                copies = [i for i, n in enumerate(update) if n.endswith('_10hz')]
+                self.assertTrue(not copies or all(not n.endswith('_10hz') for n in update[:copies[0]]))
+                self.assertTrue(not copies or all(n.endswith('_10hz') for n in update[copies[0]:]), update)
+                update = []
+            update.append(name)
+
+    def test_copies_follow_readiness(self):
+        self.node = type(self.node)()  # no anchors: local odometry only, no room pose
+        for _ in range(30):
+            self.tick(height=.05)
+            self.node.step()
+        topics = self.node.step.__globals__['SLOW_TOPICS']
+        self.assertGreater(len(self.messages[topics['odom']]), 0)
+        self.assertEqual(self.messages[topics['pose']], [], 'no room-pose copy before the room pose is ready')
+        self.assertEqual(self.messages['pidrone/localization/fused'], [])
+
     def report_anchors(self, shift=0, count=4):
         msg = Layout()
         msg.header.frame_id, msg.header.stamp = 'map', Stamp(self.ros_now)
