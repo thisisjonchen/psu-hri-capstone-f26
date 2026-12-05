@@ -7,7 +7,7 @@ room_prediction_timeout_s: 1.5
 release_distance_m: 1.5
 # Routine movement gain (1/s) and per-axis waypoint tolerance (m).
 move_gain: 0.5
-move_tolerance_m: 0.06
+move_tolerance_m: 0.15
 # Routine altitude tolerance (m) and settle time (s).
 altitude_tolerance_m: 0.15
 altitude_settle_s: 1.0

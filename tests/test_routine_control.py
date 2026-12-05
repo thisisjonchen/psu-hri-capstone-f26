@@ -181,6 +181,9 @@ class RoutineControlTest(unittest.TestCase):
 
     def test_relative_move_tracks_local_target_through_heading_change(self):
         drone = self.drone
+        # The positions below test the approach slowdown, which needs a tolerance under 0.12 m
+        # (move_gain 0.5 x 0.12 m reaches the 0.06 m/s limit); routines fly with a looser one.
+        drone.move_tolerance = .06
         drone.mode = 'FLYING'
         drone.height = .5
         drone.battery_at = self.fusion.now
@@ -973,7 +976,7 @@ class RoutineControlTest(unittest.TestCase):
         self.assertLessEqual(max(speeds), .1 + 1e-9)
         self.assertTrue(check.called)
         moving[0], start = False, self.fusion.now
-        with self.assertRaisesRegex(RuntimeError, 'Move did not end within 0.06 m'):
+        with self.assertRaisesRegex(RuntimeError, 'Move did not end within {:.2f} m'.format(drone.move_tolerance)):
             drone.move_to_at(1.8, 2, start, start + 8, start + 11, check)
         self.assertIsNone(drone.xy_anchor)
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
