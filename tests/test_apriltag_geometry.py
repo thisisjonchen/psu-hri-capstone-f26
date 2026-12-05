@@ -287,6 +287,26 @@ class AprilTagMappingTests(unittest.TestCase):
         self.assertEqual(json.loads(self.relative[-1].data)['tags'], [])
         self.assertEqual(self.maps[-1].tag_ids, [])  # The room map still needs UWB.
 
+        # A frame detected before any odometry stamped after it waits, then is reported once.
+        self.now = 100.2
+        early = Pose()
+        early.header.frame_id, early.header.stamp = 'odom', Stamp(100.18)
+        early.pose.pose.position = NS(x=0, y=0, z=1.4)
+        early.pose.pose.orientation = NS(x=0, y=0, z=0, w=1)
+        self.node.odometry_callback(early)
+        self.node.detection_callback(NS(header=NS(stamp=Stamp(100.2)), camera_online=True,
+                                        image_width=320, image_height=240, tag_ids=[], zones=[],
+                                        center_x=[], center_y=[], corner_x=[], corner_y=[]))
+        self.assertEqual(len(self.relative), 2)
+        later = copy.deepcopy(early)
+        later.header.stamp = Stamp(100.22)
+        self.now = 100.22
+        self.node.odometry_callback(later)
+        self.assertEqual(len(self.relative), 3)
+        self.assertEqual(json.loads(self.relative[-1].data)['stamp'], 100.2)
+        self.node.odometry_callback(copy.deepcopy(later))
+        self.assertEqual(len(self.relative), 3)
+
 
 if __name__ == '__main__':
     unittest.main()

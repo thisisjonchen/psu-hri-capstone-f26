@@ -129,6 +129,17 @@ class CoordinatorTest(unittest.TestCase):
         tag = mission.assess_tag({'drone1': climb(1., top=.35)}, min_climb=.2, lifted_ratio=.75)
         self.assertAlmostEqual(tag['trust'], .25)  # only 5 cm of climb seen
 
+    def test_tag_fit_ignores_the_slack_thread_low_in_the_climb(self):
+        # Hooked payload: it stays on the floor until the drones pass 0.8 m, then rises 1:1.
+        frames = [{'drone_height': h, 'tags': [{'id': 0, 'tag_height': max(.05, h - .75)}]}
+                  for h in [.3 + .025 * i for i in range(33)]]
+        whole = mission.assess_tag({'drone1': frames}, min_climb=.1, lifted_ratio=.75)
+        self.assertLess(whole['ratio'], .75)  # the whole climb looks like "not lifted"
+        top = mission.assess_tag({'drone1': frames}, min_climb=.1, lifted_ratio=.75, min_height=.95)
+        self.assertAlmostEqual(top['ratio'], 1.)
+        self.assertTrue(top['lifted'])
+        self.assertEqual(top['frames'], 7)  # only frames at 0.95 m and above are counted
+
 
 def climb(ratio, offset=0., bottom=.3, top=.9, steps=13):
     """Hand-set reports: the tag rises `ratio` times as fast as the drone climbs."""

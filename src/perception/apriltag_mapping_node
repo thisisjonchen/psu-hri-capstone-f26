@@ -58,6 +58,8 @@ class AprilTagMappingNode(object):
         self.poses = deque(maxlen=256)
         self.local_poses = deque(maxlen=256)
         self.last_relative_stamp = None
+        # Frames wait here until local odometry stamped after them arrives (no extrapolation).
+        self.pending_relative = deque(maxlen=20)
         self.camera_info = None
         self.generation = None
         self.last_detection_stamp = None
@@ -144,6 +146,7 @@ class AprilTagMappingNode(object):
             if self.local_poses and self._stamp(msg) <= self._stamp(self.local_poses[-1]):
                 return
             self.local_poses.append(msg)
+            self.flush_relative()
 
     def camera_callback(self, msg):
         with self.lock:
@@ -216,6 +219,18 @@ class AprilTagMappingNode(object):
                                  plane_z=plane_z, max_distance=self.max_distance,
                                  distortion_model=info.distortion_model)
 
+    def flush_relative(self):
+        """Report queued frames, oldest first, once odometry stamped after them has arrived."""
+        while self.pending_relative:
+            message = self.pending_relative[0]
+            if not self._fresh(message):
+                self.pending_relative.popleft()  # Expired without a bracketing pose.
+                continue
+            if not self.local_poses or self._stamp(self.local_poses[-1]) < self._stamp(message):
+                return
+            self.pending_relative.popleft()
+            self.publish_relative(message)
+
     def publish_relative(self, message):
         """Report this frame's sized tags relative to the drone, from local odometry only."""
         if self.camera_info is None or not message.camera_online or not self._fresh(message):
@@ -254,7 +269,9 @@ class AprilTagMappingNode(object):
 
     def detection_callback(self, message):
         with self.lock:
-            self.publish_relative(message)
+            if message.camera_online and self.camera_info is not None:
+                self.pending_relative.append(message)
+                self.flush_relative()
             if (not self.ready or self.pose is None or self.camera_info is None or
                     not message.camera_online or not self._fresh(message)):
                 return

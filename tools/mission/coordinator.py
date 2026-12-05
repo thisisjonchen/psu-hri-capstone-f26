@@ -190,9 +190,11 @@ def telemetry_belief(probabilities):
     return None if not probabilities else 1 / (1 + math.exp(-mean_logit(probabilities)))
 
 
-def assess_tag(frames_by_drone, min_climb, lifted_ratio, tag_id=PAYLOAD_TAG):
-    """Does the payload tag rise with the drones over LIFT and VERIFY?
+def assess_tag(frames_by_drone, min_climb, lifted_ratio, min_height=0., tag_id=PAYLOAD_TAG):
+    """Does the payload tag rise with the drones over the top of LIFT and VERIFY?
 
+    Only frames with the drone at or above min_height count: lower in the climb the thread
+    is still slack and a hooked payload stays on the floor.
     ratio: tag height gained / drone height gained (about 1 lifted, about 0.5 one hook,
     about 0 not lifted), fit per drone and pooled so each drone's offsets cancel.
     trust (0..1) = fraction of frames that saw the tag x climb covered / min_climb
@@ -200,6 +202,7 @@ def assess_tag(frames_by_drone, min_climb, lifted_ratio, tag_id=PAYLOAD_TAG):
     """
     total, pairs = 0, []
     for frames in frames_by_drone.values():
+        frames = [f for f in frames if f['drone_height'] >= min_height]
         total += len(frames)
         points = [(f['drone_height'], t['tag_height']) for f in frames for t in f['tags']
                   if t.get('id') == tag_id and isinstance(t.get('tag_height'), (int, float))]
@@ -339,7 +342,7 @@ class Coordinator(object):
             return 'land'
         tag = assess_tag(dict((drone, bridge.tag_frames(self.lift_started))
                               for drone, bridge in self.bridges.items()),
-                         a.tag_min_climb, a.tag_lifted_ratio)
+                         a.tag_min_climb, a.tag_lifted_ratio, a.lift_height - a.tag_fit_band)
         print('           tag %d: seen %d/%d frames, climb %.2f m, ratio %s, trust %.2f' % (
             PAYLOAD_TAG, tag['seen'], tag['frames'], tag['climb'],
             'n/a' if tag['ratio'] is None else '%.2f' % tag['ratio'], tag['trust']), flush=True)
@@ -394,8 +397,10 @@ def parse_args(argv=None):
                         help='tag height gain / drone height gain that counts as lifted (default: 0.75)')
     parser.add_argument('--tag-trust', type=float, default=0.6,
                         help='trust (0-1) a non-lifted tag needs to veto delivery (default: 0.6)')
-    parser.add_argument('--tag-min-climb', type=float, default=0.2,
-                        help='climb (m) the tag must be seen over for full trust (default: 0.2)')
+    parser.add_argument('--tag-min-climb', type=float, default=0.1,
+                        help='climb (m) the tag must be seen over for full trust (default: 0.1)')
+    parser.add_argument('--tag-fit-band', type=float, default=0.15,
+                        help='fit only frames within this distance (m) below the lift height (default: 0.15)')
     parser.add_argument('--attempts', type=int, default=3, help='pickup attempts before landing (default: 3)')
     # Geometry defaults are placeholders until the hand sweep test sets them.
     parser.add_argument('--hook-spacing', type=float, default=1.0, help='payload hook spacing in X (m)')
@@ -423,7 +428,8 @@ def parse_args(argv=None):
     if not 0 < args.retry_threshold < args.attach_threshold < 1:
         parser.error('thresholds must satisfy 0 < retry < attach < 1')
     if not (0 < args.tag_lifted_ratio and 0 < args.tag_trust <= 1 and 0 < args.tag_min_climb
-            and all(math.isfinite(v) for v in (args.tag_lifted_ratio, args.tag_trust, args.tag_min_climb))):
+            and 0 < args.tag_fit_band and all(math.isfinite(v) for v in (
+                args.tag_lifted_ratio, args.tag_trust, args.tag_min_climb, args.tag_fit_band))):
         parser.error('tag thresholds must be positive and finite, with --tag-trust at most 1')
     return args
 
