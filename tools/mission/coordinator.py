@@ -50,9 +50,8 @@ TAKEOFF_HEIGHT_M = 0.25  # params/flight.yaml takeoff_height_m
 MOVE_FACTOR, MOVE_MARGIN_S = 1.2, 3.0
 ALTITUDE_BASE_S, ALTITUDE_S_PER_M = 6.0, 10.0
 DESCENT_BASE_S, DESCENT_S_PER_M = 3.0, 4.0
-# The drones settle about 3.5 s after the synchronized start; a pack lasts only about
-# 65-70 s of loaded flight, so fixed waits are kept short.
-TAKEOFF_S, VERIFY_S = 5.0, 5.0
+# A pack lasts only about 65-70 s of loaded flight, so fixed waits are kept short.
+VERIFY_S = 5.0
 
 
 def move_window(distance, speed):
@@ -103,9 +102,6 @@ class Planner(object):
     def _hold(self, phase, window):
         return dict((drone, dict(phase=phase, action='HOLD', window_s=window)) for drone in self.side)
 
-    def takeoff(self):
-        return [self._hold('TAKEOFF', TAKEOFF_S)]
-
     def staging(self):
         """Each drone's staging spot: stage_back behind the payload (-Y), sweep spacing apart."""
         a, (px, py) = self.args, self.args.payload
@@ -113,12 +109,13 @@ class Planner(object):
                     for drone, side in self.side.items())
 
     def pickup(self, retry=False):
-        """First attempt: the drones start at their staging spots, so STAGE only corrects
-        position at takeoff height before dropping to sweep height. A retry backs off to
-        the staging spots at lift height (sliding the thread out of a partial hook) first."""
+        """First attempt: the drones start on the floor at their staging spots and take off
+        by themselves at the synchronized start (about 3.5 s to 0.25 m, inside SWEEP_HEIGHT's
+        time limit), so there is no takeoff hold or staging move. A retry first backs off to
+        the staging spots at lift height, sliding the thread out of a partial hook."""
         a, (px, py) = self.args, self.args.payload
-        return [self._move('BACK_OFF' if retry else 'STAGE', (px, py - a.stage_back), a.sweep_spacing, a.speed),
-                self._altitude('SWEEP_HEIGHT', a.sweep_height),
+        stage = [self._move('BACK_OFF', (px, py - a.stage_back), a.sweep_spacing, a.speed)] if retry else []
+        return stage + [self._altitude('SWEEP_HEIGHT', a.sweep_height),
                 self._move('SWEEP', (px, py + a.sweep_past), a.sweep_spacing, a.sweep_speed),
                 self._altitude('LIFT', a.lift_height),
                 self._hold('VERIFY', VERIFY_S)]
@@ -400,7 +397,6 @@ class Coordinator(object):
             print('  %s starts %.2f m from its staging spot (%.2f, %.2f)%s' % (
                 drone, off, x, y, '' if off <= .3 else ' -- place drones at their staging spots'),
                 flush=True)
-        self.run_phases(planner.takeoff())
         for attempt in range(a.attempts):
             self.run_phases(planner.pickup(retry=attempt > 0))
             decision = self.decide()
@@ -452,7 +448,7 @@ def parse_args(argv=None):
     parser.add_argument('--release-back', type=float, default=0.3, help='back off this far -Y to release (m)')
     parser.add_argument('--speed', type=float, default=0.20, help='staging/transit/back-off speed (m/s)')
     parser.add_argument('--release-speed', type=float, default=0.20, help='release back-off speed (m/s)')
-    parser.add_argument('--sweep-speed', type=float, default=0.12, help='+Y sweep speed (m/s)')
+    parser.add_argument('--sweep-speed', type=float, default=0.20, help='+Y sweep speed (m/s)')
     args = parser.parse_args(argv)
     for name in ('hook_spacing', 'sweep_spacing', 'sweep_height', 'lift_height',
                  'stage_back', 'sweep_past', 'release_back', 'speed', 'sweep_speed', 'release_speed'):
