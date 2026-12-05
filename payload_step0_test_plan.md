@@ -83,7 +83,7 @@ r07_onehook_d2,s2,drone2,one_hook,0,15.8,0.914,drone1 side caught only
 - **A (telemetry):** altitude trim z = `/pidrone/controller/trim` vector.z over the steady
   hover. Viable if the payload-vs-thread-only gap is > 3× the run-to-run spread, at both
   battery levels. Also compare hover throttle (`/pidrone/fly_commands`).
-- **B (capacity):** with the payload, trim z must stay well under its 1.2 m/s² limit
+- **B (capacity):** with the payload, trim z must stay well under its 1.25 m/s² limit
   (`rate_i_limit`) and height must hold the target; the velocity trim (x, y) must stay
   under its 3° lean limit. Failing this means retuning before any detection work.
 - **C (vision):** fraction of frames in run 5 where the payload or hooks are visible, per drone.
