@@ -39,13 +39,17 @@ TAG_NOISE_M = 0.10
 MIN_TAG_FRAMES = 5
 TAKEOFF_HEIGHT_M = 0.25  # params/flight.yaml takeoff_height_m
 
-# Time limits. Horizontal: 1.5x the speed-limited travel time plus 5 s for
-# acceleration, the final proportional approach (move_gain 0.5 1/s) and rate-limited
-# UWB corrections. Vertical: 6 s for the height loop to settle (time constant about
-# 1.25 s, then altitude_settle_s) plus 10 s per metre for climb/descent limits and
-# load. Takeoff and verification are fixed holds.
-MOVE_FACTOR, MOVE_MARGIN_S = 1.5, 5.0
+# Time limits, kept short because a full pack lasts only about 65-70 s of loaded flight.
+# Horizontal: 1.2x the speed-limited travel time plus 3 s for acceleration and the final
+# approach. Vertical: 6 s plus 10 s per metre, deliberately not cut: under load a climb
+# waits for the climb-rate integral to build the extra thrust (about 0.1 m/s^2 per s;
+# a mission climb stalled ~4 s at 0.38 m this way), and VERIFY needs the drones settled.
+# Descents need no extra thrust and finished in 1.4-3.5 s; at the 0.2 m/s descent limit they get
+# 3 s plus 4 s per metre.
+# Takeoff and verification are fixed holds.
+MOVE_FACTOR, MOVE_MARGIN_S = 1.2, 3.0
 ALTITUDE_BASE_S, ALTITUDE_S_PER_M = 6.0, 10.0
+DESCENT_BASE_S, DESCENT_S_PER_M = 3.0, 4.0
 # The drones settle about 3.5 s after the synchronized start; a pack lasts only about
 # 65-70 s of loaded flight, so fixed waits are kept short.
 TAKEOFF_S, VERIFY_S = 5.0, 5.0
@@ -56,7 +60,9 @@ def move_window(distance, speed):
 
 
 def altitude_window(change):
-    return ALTITUDE_BASE_S + ALTITUDE_S_PER_M * abs(change)
+    if change < 0:
+        return DESCENT_BASE_S + DESCENT_S_PER_M * -change
+    return ALTITUDE_BASE_S + ALTITUDE_S_PER_M * change
 
 
 def sides(positions):
@@ -121,7 +127,7 @@ class Planner(object):
         a, (dx, dy) = self.args, self.args.dropoff
         return [self._move('TRANSIT', (dx, dy), a.hook_spacing, a.speed),
                 self._altitude('LOWER', a.sweep_height),
-                self._move('RELEASE', (dx, dy - a.release_back), a.hook_spacing, a.sweep_speed)]
+                self._move('RELEASE', (dx, dy - a.release_back), a.hook_spacing, a.release_speed)]
 
 
 class Bridge(object):
@@ -441,19 +447,20 @@ def parse_args(argv=None):
     parser.add_argument('--sweep-spacing', type=float, default=1.0, help='drone spacing during the sweep (m)')
     parser.add_argument('--sweep-height', type=float, default=0.3, help='height during the sweep (m)')
     parser.add_argument('--lift-height', type=float, default=0.9, help='carry height (m)')
-    parser.add_argument('--stage-back', type=float, default=0.5, help='start this far -Y of the payload (m)')
+    parser.add_argument('--stage-back', type=float, default=0.3, help='start this far -Y of the payload (m)')
     parser.add_argument('--sweep-past', type=float, default=0.15, help='end this far +Y of the payload (m)')
-    parser.add_argument('--release-back', type=float, default=0.4, help='back off this far -Y to release (m)')
-    parser.add_argument('--speed', type=float, default=0.10, help='staging/transit speed (m/s)')
-    parser.add_argument('--sweep-speed', type=float, default=0.05, help='sweep/release speed (m/s)')
+    parser.add_argument('--release-back', type=float, default=0.3, help='back off this far -Y to release (m)')
+    parser.add_argument('--speed', type=float, default=0.20, help='staging/transit/back-off speed (m/s)')
+    parser.add_argument('--release-speed', type=float, default=0.20, help='release back-off speed (m/s)')
+    parser.add_argument('--sweep-speed', type=float, default=0.08, help='sweep/release speed (m/s)')
     args = parser.parse_args(argv)
     for name in ('hook_spacing', 'sweep_spacing', 'sweep_height', 'lift_height',
-                 'stage_back', 'sweep_past', 'release_back', 'speed', 'sweep_speed'):
+                 'stage_back', 'sweep_past', 'release_back', 'speed', 'sweep_speed', 'release_speed'):
         value = getattr(args, name)
         if not math.isfinite(value) or value <= 0:
             parser.error('--%s must be finite and positive' % name.replace('_', '-'))
-    if max(args.speed, args.sweep_speed) > 0.15:
-        parser.error('speeds above 0.15 m/s exceed what payload_mission.py accepts')
+    if max(args.speed, args.sweep_speed, args.release_speed) > 0.25:
+        parser.error('speeds above 0.25 m/s exceed what payload_mission.py accepts')
     if not 0.1 <= args.sweep_height < args.lift_height <= 2.0:
         parser.error('heights must satisfy 0.1 <= sweep < lift <= 2.0 m')
     if not 1 <= args.attempts <= 5:

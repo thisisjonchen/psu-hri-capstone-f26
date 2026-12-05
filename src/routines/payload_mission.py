@@ -26,7 +26,7 @@ from localization import monotonic
 
 
 ACTIONS = ('HOLD', 'ALTITUDE', 'MOVE', 'LAND')
-MAX_SPEED_M_S = 0.15
+MAX_SPEED_M_S = 0.25
 MAX_HEIGHT_M = 2.0
 
 

@@ -23,23 +23,24 @@ class PlannerTest(unittest.TestCase):
         # drone2 starts on the left (lower X), so it takes the -X hook.
         planner = mission.Planner(self.args, 'map', {'drone1': (1.3, 0.), 'drone2': (.2, 0.)})
         self.assertEqual(planner.side, {'drone1': 1, 'drone2': -1})
-        self.assertEqual(planner.staging(), {'drone1': (1.5, 1.5), 'drone2': (.5, 1.5)})
+        self.assertEqual(planner.staging(), {'drone1': (1.5, 1.7), 'drone2': (.5, 1.7)})
         pickup = by_phase(planner.pickup())
         self.assertEqual(list(pickup), ['STAGE', 'SWEEP_HEIGHT', 'SWEEP', 'LIFT', 'VERIFY'])
         stage, sweep = pickup['STAGE'], pickup['SWEEP']
-        self.assertEqual((stage['drone2']['x'], stage['drone2']['y']), (.5, 1.5))
+        self.assertEqual((stage['drone2']['x'], stage['drone2']['y']), (.5, 1.7))
         self.assertEqual((stage['drone1']['x'], sweep['drone1']['y']), (1.5, 2.15))
-        self.assertAlmostEqual(stage['drone1']['window_s'], 1.5 * math.hypot(.2, 1.5) / .10 + 5)
+        self.assertAlmostEqual(stage['drone1']['window_s'], 1.2 * math.hypot(.2, 1.7) / .20 + 3)
         self.assertAlmostEqual(pickup['SWEEP_HEIGHT']['drone1']['window_s'], 6 + 10 * .05)  # from 0.25 m takeoff
-        self.assertAlmostEqual(sweep['drone1']['window_s'], 1.5 * .65 / .05 + 5)
+        self.assertAlmostEqual(sweep['drone1']['window_s'], 1.2 * .45 / .08 + 3)
         self.assertAlmostEqual(pickup['LIFT']['drone1']['window_s'], 6 + 10 * .6)
         # A retry first backs off to the staging spots at lift height, then drops to sweep height.
         retry = by_phase(planner.pickup(retry=True))
         self.assertEqual(list(retry), ['BACK_OFF', 'SWEEP_HEIGHT', 'SWEEP', 'LIFT', 'VERIFY'])
-        self.assertAlmostEqual(retry['BACK_OFF']['drone1']['window_s'], 1.5 * .65 / .10 + 5)
-        self.assertAlmostEqual(retry['SWEEP_HEIGHT']['drone1']['window_s'], 6 + 10 * .6)
+        self.assertAlmostEqual(retry['BACK_OFF']['drone1']['window_s'], 1.2 * .45 / .20 + 3)
+        self.assertAlmostEqual(retry['SWEEP_HEIGHT']['drone1']['window_s'], 3 + 4 * .6)  # a descent
         delivery = by_phase(planner.delivery())
-        self.assertEqual((delivery['TRANSIT']['drone2']['x'], delivery['RELEASE']['drone2']['y']), (.5, 3.6))
+        self.assertEqual((delivery['TRANSIT']['drone2']['x'], delivery['RELEASE']['drone2']['y']), (.5, 3.7))
+        self.assertEqual(delivery['RELEASE']['drone2']['speed'], .20)
 
     def test_drones_must_start_side_by_side(self):
         with self.assertRaisesRegex(ValueError, 'side by side'):
