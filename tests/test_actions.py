@@ -20,9 +20,9 @@ class ActionsTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'flight.coordination': coordination}):
             self.actions = runpy.run_path(SCRIPT)
         self.drone = fake_drone(mode='DISARMED', voltage=16., altitude_settle=1., min_start_v=15.2,
-                               ARM_SECONDS=1., TAKEOFF_TIMEOUT_SECONDS=20.,
+                               ARM_SECONDS=1., TAKEOFF_TIMEOUT_SECONDS=20., PLAN_POSE_SECONDS=2.,
                         takeoff_seconds=lambda height: 1 + (height - .05) / .1,
-                        _check_battery=lambda: None, _hold_pose=lambda local=False: None)
+                        _check_battery=lambda: None, _hold_pose=lambda local=False, max_age=None: self.assertEqual(max_age, 2.))
 
     def test_takeoff_plan_allows_the_solo_takeoff_window_and_rejects_unsafe_starts(self):
         takeoff = self.actions['Takeoff']()
@@ -53,39 +53,42 @@ class ActionsTest(unittest.TestCase):
     def test_move_plan_assigns_sides_by_x_order_and_targets_ignore_drift(self):
         move = self.actions['MoveTo']()
         room = []
-        leader = fake_drone(mode='FLYING', room_xy=lambda: (1., 2.), peer_xy=lambda: (1.762, 2.),
+        leader = fake_drone(mode='FLYING', PLAN_POSE_SECONDS=2., room_xy=lambda max_age: self.assertEqual(max_age, 2.) or (1., 2.), peer_xy=lambda max_age: self.assertEqual(max_age, 2.) or (1.762, 2.),
                     check_in_room=room.append)
         params = move.prepare(leader, [2.381, 2, .762])  # lower X: leader goes 1 m to x - d/2
-        self.assertEqual(params[:4], [2.381, 2, .762, -1.])
-        self.assertAlmostEqual(params[4], 1 / .05 + move.SETTLE_PAD_S)
+        self.assertEqual(params[:5], [2.381, 2, .762, -1., .2], 'the plan carries the 0.20 m/s cap')
+        self.assertAlmostEqual(params[5], 1 / .2 + move.SETTLE_PAD_S, msg='deadline: path at the cap + pad')
+        self.assertTrue(move.finishes_early, 'done once both drones arrive')
         move.validate(leader, params)
         self.assertEqual([tuple(round(v, 6) for v in p) for p in room[-1]], [(2., 2), (2.762, 2)])
-        self.assertEqual(move.duration(params), params[4])
+        self.assertEqual(move.duration(params), params[5])
         slow = move.prepare(leader, [2.381, 2, .762, .025])  # 1 m at 0.025 m/s
-        self.assertAlmostEqual(slow[4], 40 + move.SETTLE_PAD_S)
-        self.assertEqual(slow[:4], params[:4])
+        self.assertAlmostEqual(slow[5], 40 + move.SETTLE_PAD_S)
+        self.assertEqual(slow[:5], params[:4] + [.025])
         # Out of formation: the peer drifted 0.26 m toward the leader, so its path is the longer one.
-        drifted = fake_drone(**dict(vars(leader), peer_xy=lambda: (1.5, 2.)))
+        drifted = fake_drone(**dict(vars(leader), peer_xy=lambda max_age: self.assertEqual(max_age, 2.) or (1.5, 2.)))
         timed = move.prepare(drifted, [2.381, 2, .762])
-        self.assertAlmostEqual(timed[4], 1.262 / .05 + move.SETTLE_PAD_S, msg='timed by the longer path')
+        self.assertAlmostEqual(timed[5], 1.262 / .2 + move.SETTLE_PAD_S, msg='timed by the longer path')
         self.assertEqual(timed[:4], params[:4], 'targets do not depend on where the drones are')
-        for speed in (0., -.05, .061, float('nan'), float('inf')):
+        for speed in (0., -.05, .251, float('nan'), float('inf')):
             with self.subTest(speed=speed):
                 with self.assertRaisesRegex(ValueError, 'speed'):
                     move.prepare(leader, [2.381, 2, .762, speed])
         self.role = 'drone2'
-        follower = fake_drone(mode='FLYING', room_xy=lambda: (1.762, 2.), peer_xy=lambda: (1., 2.),
+        follower = fake_drone(mode='FLYING', PLAN_POSE_SECONDS=2., room_xy=lambda max_age: self.assertEqual(max_age, 2.) or (1.762, 2.), peer_xy=lambda max_age: self.assertEqual(max_age, 2.) or (1., 2.),
                       check_in_room=room.append)
         move.validate(follower, params)  # same distance on the +D/2 side
         self.assertEqual(tuple(round(v, 6) for v in move._target(params)), (2.762, 2))
-        far = fake_drone(**dict(vars(follower), room_xy=lambda: (1.762, 1.)))
+        far = fake_drone(**dict(vars(follower), room_xy=lambda max_age: self.assertEqual(max_age, 2.) or (1.762, 1.)))
         move.validate(far, params)  # 1.25 m off its 1 m path: it still flies to its target
         outside = mock.Mock(side_effect=ValueError('(2.76, 2.00) is outside the anchor outline'))
         for drone, bad, reason in [
                 (follower, params[:2] + [.4] + params[3:], 'at least'),
+                (follower, params[:4] + [.3] + params[5:], 'speed'),
+                (follower, params[:5], 'params are'),
                 (fake_drone(**dict(vars(follower), mode='HOVER')), params, 'in flight'),
-                (fake_drone(**dict(vars(follower), peer_xy=lambda: (2.5, 2.))), params, 'X order'),
-                (fake_drone(**dict(vars(follower), peer_xy=lambda: (1.7, 2.))), params, 'side by side'),
+                (fake_drone(**dict(vars(follower), peer_xy=lambda max_age: self.assertEqual(max_age, 2.) or (2.5, 2.))), params, 'X order'),
+                (fake_drone(**dict(vars(follower), peer_xy=lambda max_age: self.assertEqual(max_age, 2.) or (1.7, 2.))), params, 'side by side'),
                 (fake_drone(**dict(vars(follower), check_in_room=outside)), params, 'outside')]:
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(ValueError, reason):

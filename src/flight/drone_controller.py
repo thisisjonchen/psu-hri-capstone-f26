@@ -47,6 +47,8 @@ class Drone(object):
     TOUCHDOWN_PROGRESS_M = 0.01 # A new lowest height must be this much lower to count as descending
     TOUCHDOWN_STALL_SECONDS = 1.0 # Disarm after this long without descending below the threshold
     PEER_ATTACHED_SECONDS = 1.0 # Peer telemetry this recent means both drones are connected
+    PLAN_POSE_SECONDS = 2.0 # Oldest own or peer position for planning, accepting and starting a paired plan
+    MOVE_ARRIVE_M = 0.06 # A paired move is done once within this on each body axis (as on ai-int)
     PEER_DISTANCE_SECONDS = 1.0 # Average the distance to the peer over this long
     YAW_GAIN = 2.0 # RC microseconds of yaw stick per degree of heading error
     YAW_COMMAND_LIMIT = 50.0 # Same stick deflection as the dashboard yaw keys
@@ -269,10 +271,12 @@ class Drone(object):
     def _local_received(self, msg):
         self.local_pose = msg
 
-    def _hold_pose(self, required=True, allow_prediction=False, local=False):
+    def _hold_pose(self, required=True, allow_prediction=False, local=False, max_age=None):
         """Local odometry (IMU/flow, no UWB) or the fused room pose (UWB)."""
         msg = self.local_pose if local else self.fused_pose
         timeout = self.room_prediction_timeout if allow_prediction and not local else self.estimate_timeout
+        if max_age is not None:
+            timeout = max_age
         if (msg is None or not msg.header.frame_id or
                 not 0 <= rospy.get_time() - msg.header.stamp.to_sec() <= timeout):
             if not required:
@@ -285,14 +289,15 @@ class Drone(object):
             raise RuntimeError('Fused position is invalid')
         return msg
 
-    def room_xy(self):
-        p = self._hold_pose().pose.pose.position
+    def room_xy(self, max_age=None):
+        p = self._hold_pose(max_age=max_age).pose.pose.position
         return p.x, p.y
 
-    def peer_xy(self):
+    def peer_xy(self, max_age=None):
         """The other drone's room position from the peer relay."""
-        frame = self._hold_pose().header.frame_id
-        if self.peer is None or time.time() - self.peer_at > self.PEER_ATTACHED_SECONDS:
+        frame = self._hold_pose(max_age=max_age).header.frame_id
+        limit = self.PEER_ATTACHED_SECONDS if max_age is None else max_age
+        if self.peer is None or time.time() - self.peer_at > limit:
             raise RuntimeError('Peer position is missing/stale')
         if self.peer.header.frame_id != frame:
             raise RuntimeError('Peer position is in a different frame')
@@ -537,8 +542,8 @@ class Drone(object):
         that has not happened by end. check() is called every cycle. Like takeoff(),
         the height goes to the PID before arming, so its mode resets keep it as the ramp end."""
         self._check_ground_start()
-        self._hold_pose()            # EKF room estimate ready and fresh
-        self._hold_pose(local=True)  # EKF local estimate ready and fresh
+        self._hold_pose(max_age=self.PLAN_POSE_SECONDS)              # EKF room estimate ready
+        self._hold_pose(local=True, max_age=self.PLAN_POSE_SECONDS)  # EKF local estimate ready
         fly_at = start + self.ARM_SECONDS
         ramped = start + self.takeoff_seconds(height)
         self.takeoff_pub.publish(Float32(data=height))
@@ -568,16 +573,15 @@ class Drone(object):
                 self.altitude_tolerance, height))
         rospy.loginfo('Timed takeoff settled at %.2f m', self.height)
 
-    def move_to_at(self, x, y, start, arrive, end, check):
-        """Timed room move for paired plans: from start, follow an eased straight path
-        to (x, y) arriving at `arrive`, be within move_tolerance_m for the last
-        altitude_settle_s before end, then lock X/Y. check() is called every cycle."""
-        msg = self._hold_pose()
-        frame = msg.header.frame_id
-        x0, y0 = msg.pose.pose.position.x, msg.pose.pose.position.y
-        dx, dy, span = x - x0, y - y0, arrive - start
+    def move_to_at(self, x, y, speed, end, check):
+        """Paired room move in the ai-int style: fly straight at (x, y) with velocity
+        move_gain x error (body frame) capped at speed, and return as soon as the drone is
+        within MOVE_ARRIVE_M on each body axis, then lock X/Y. If end comes first, it still
+        passes when within move_tolerance_m for the last altitude_settle_s; otherwise it
+        raises. check() is called every cycle."""
+        frame = self._hold_pose(max_age=self.PLAN_POSE_SECONDS).header.frame_id
         self.unlock_xy()
-        settled_since = None
+        settled_since = arrived = None
         try:
             while True:
                 check()
@@ -586,29 +590,29 @@ class Drone(object):
                 if msg.header.frame_id != frame:
                     raise RuntimeError('Position frame changed during movement')
                 p, q = msg.pose.pose.position, msg.pose.pose.orientation
-                now = time.time()
-                s, rate = eased(now, start, span)
-                # Path velocity plus a correction toward the path point (room frame).
-                vx = dx * rate + self.xy_hold_gain * (x0 + dx * s - p.x)
-                vy = dy * rate + self.xy_hold_gain * (y0 + dy * s - p.y)
                 yaw = tf.transformations.euler_from_quaternion((q.x, q.y, q.z, q.w))[2]
-                command = Twist()
-                command.linear.x, command.linear.y = rotate((vx, vy), -yaw)
-                self._limit_planar_speed(command, self.xy_speed_limit)
-                self.twist_pub.publish(command)
+                now = time.time()
+                ex, ey = rotate((x - p.x, y - p.y), -yaw)
+                if max(abs(ex), abs(ey)) <= self.MOVE_ARRIVE_M:
+                    arrived = True
+                    break
                 close = math.hypot(x - p.x, y - p.y) <= self.move_tolerance
                 settled_since = (settled_since or now) if close else None
                 if now >= end:
                     break
+                command = Twist()
+                command.linear.x, command.linear.y = target_velocity((x, y), (p.x, p.y), yaw, self.move_gain, speed)
+                self._limit_planar_speed(command, speed)
+                self.twist_pub.publish(command)
                 rospy.sleep(min(0.1, end - now))
-            if settled_since is None or end - settled_since < self.altitude_settle:
+            if not arrived and (settled_since is None or end - settled_since < self.altitude_settle):
                 raise RuntimeError('Move did not end within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
                     self.move_tolerance, x, y, p.x, p.y))
         except Exception:
             self.twist_pub.publish(Twist())
             raise
         self.lock_xy()
-        rospy.loginfo('Timed move reached %.3f, %.3f (target %.3f, %.3f)', p.x, p.y, x, y)
+        rospy.loginfo('Move reached %.3f, %.3f (target %.3f, %.3f)', p.x, p.y, x, y)
 
     def move_to_altitude_at(self, height, start, arrive, end, check):
         """Timed height change for paired plans: from start, ease the height target from

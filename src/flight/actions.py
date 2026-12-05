@@ -60,8 +60,8 @@ class Takeoff(Action):
         drone._check_battery()
         if drone.voltage < drone.min_start_v:
             raise ValueError('battery {:.1f} V is too low to start'.format(drone.voltage))
-        drone._hold_pose()            # EKF room estimate ready and fresh
-        drone._hold_pose(local=True)  # EKF local estimate ready and fresh
+        drone._hold_pose(max_age=drone.PLAN_POSE_SECONDS)              # EKF room estimate ready
+        drone._hold_pose(local=True, max_age=drone.PLAN_POSE_SECONDS)  # EKF local estimate ready
 
     def duration(self, params):
         return params[1]
@@ -105,20 +105,23 @@ class Land(Action):
 
 @register
 class MoveTo(Action):
-    """Routine params [x, y, d] or [x, y, d, speed]; plan params [x, y, d, drone1 side, seconds].
-    Routines pass d = measure_spacing(drone) from their start.
+    """Routine params [x, y, d] or [x, y, d, speed]; plan params
+    [x, y, d, drone1 side, speed, seconds]. Routines pass d = measure_spacing(drone).
 
     The pair moves to the room midpoint (x, y), d apart along room X: the drone
-    with the lower X takes x - d/2, so they never cross. Both follow eased timed
-    paths arriving SETTLE_PAD_S before the shared end, then hold. The leader sets
-    the time from the longer of the two drones' paths. Each drone's target comes
-    from the plan alone: a drone that has drifted out of formation still flies to
-    its assigned target and corrects in flight, so neither refuses over its path.
+    with the lower X takes x - d/2, so they never cross. Each drone flies straight
+    at its target in the ai-int style (move_gain x error, capped at speed) and is
+    done once within Drone.MOVE_ARRIVE_M on each axis; the leader plans the next
+    step as soon as both are done. The plan time is only the deadline: the longer
+    of the two drones' paths at speed, plus SETTLE_PAD_S. Each drone's target
+    comes from the plan alone: a drone that has drifted out of formation still
+    flies to its assigned target and corrects in flight.
     """
     name = 'move_to'
-    SPEED = 0.05         # default leader's average path speed (m/s)
-    MAX_SPEED = 0.06     # fastest average speed a routine may request
-    SETTLE_PAD_S = 10.0  # generous: a carried payload can swing while settling
+    finishes_early = True
+    SPEED = 0.20         # default speed cap (m/s), as ai-int's moves
+    MAX_SPEED = 0.25     # fastest cap a routine may request (ai-int's MAX_SPEED_M_S)
+    SETTLE_PAD_S = 10.0  # deadline slack beyond the path time: the final approach slows down
     MIN_SPACING = 0.5
     MIN_ORDER_M = 0.25   # drones closer than this along X have no clear side order
     MAX_SECONDS = 300.0
@@ -131,7 +134,7 @@ class MoveTo(Action):
         return x + side * d / 2, y
 
     def _side(self, drone):
-        own, peer = drone.room_xy()[0], drone.peer_xy()[0]
+        own, peer = drone.room_xy(drone.PLAN_POSE_SECONDS)[0], drone.peer_xy(drone.PLAN_POSE_SECONDS)[0]
         if abs(own - peer) < self.MIN_ORDER_M:
             raise ValueError('drones are not side by side along X ({:.2f} m apart)'.format(abs(own - peer)))
         return -1.0 if own < peer else 1.0
@@ -144,15 +147,17 @@ class MoveTo(Action):
         if not 0 < speed <= self.MAX_SPEED:
             raise ValueError('move_to speed must be above 0 and at most {} m/s'.format(self.MAX_SPEED))
         side = self._side(drone)
-        (ox, oy), (px, py) = drone.room_xy(), drone.peer_xy()
+        (ox, oy), (px, py) = drone.room_xy(drone.PLAN_POSE_SECONDS), drone.peer_xy(drone.PLAN_POSE_SECONDS)
         own = math.hypot(x + side * d / 2 - ox, y - oy)
         peer = math.hypot(x - side * d / 2 - px, y - py)
-        return [x, y, d, side, max(own, peer) / speed + self.SETTLE_PAD_S]
+        return [x, y, d, side, speed, max(own, peer) / speed + self.SETTLE_PAD_S]
 
     def validate(self, drone, params):
-        if len(params) != 5 or not finite(params):
-            raise ValueError('move_to params are [x, y, d, side, seconds]')
-        x, y, d, side, seconds = params
+        if len(params) != 6 or not finite(params):
+            raise ValueError('move_to params are [x, y, d, side, speed, seconds]')
+        x, y, d, side, speed, seconds = params
+        if not 0 < speed <= self.MAX_SPEED:
+            raise ValueError('move_to speed must be above 0 and at most {} m/s'.format(self.MAX_SPEED))
         if d < self.MIN_SPACING:
             raise ValueError('move_to spacing must be at least {} m'.format(self.MIN_SPACING))
         if side not in (-1.0, 1.0):
@@ -167,11 +172,11 @@ class MoveTo(Action):
         drone.check_in_room([(x - d / 2, y), (x + d / 2, y)])
 
     def duration(self, params):
-        return params[4]
+        return params[5]
 
     def run(self, drone, start, end, params, check):
         tx, ty = self._target(params)
-        drone.move_to_at(tx, ty, start, end - self.SETTLE_PAD_S, end, check)
+        drone.move_to_at(tx, ty, params[4], end, check)
 
 
 @register

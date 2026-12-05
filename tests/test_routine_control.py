@@ -935,7 +935,7 @@ class RoutineControlTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Flight mode changed'):
             drone.move_to(1, 3, 'map', strict=False)
 
-    def test_timed_move_follows_eased_path_then_locks_or_fails_off_target(self):
+    def test_paired_move_flies_straight_at_the_cap_and_ends_on_arrival_or_fails_off_target(self):
         drone = self.drone
         drone.mode, drone.height, drone.voltage = 'FLYING', .5, 16.
         drone._anchors_received(NS(header=NS(frame_id='map'), anchor_ids=['1', '2', '3', '4'],
@@ -966,22 +966,29 @@ class RoutineControlTest(unittest.TestCase):
             q.x, q.y, q.z, q.w = quaternion(yaw=math.pi / 2)  # body commands rotate into the room
         tick(0)
         self.ros.sleep = tick
+        x0 = drone.fused_pose.pose.pose.position.x
         check, start = mock.Mock(), self.fusion.now
-        drone.move_to_at(1.4, 2, start, start + 8, start + 11, check)
+        drone.move_to_at(x0 + .4, 2, .2, start + 30, check)  # 0.4 m at a 0.20 m/s cap
         p = drone.fused_pose.pose.pose.position
-        self.assertLess(math.hypot(p.x - 1.4, p.y - 2), .06)
+        self.assertLessEqual(max(abs(p.x - (x0 + .4)), abs(p.y - 2)), drone.MOVE_ARRIVE_M + 1e-9)
+        self.assertLess(self.fusion.now - start, 8, 'done on arrival, long before the 30 s deadline')
+        self.assertAlmostEqual(speeds[1], .2, msg='straight at the cap from the start (gain 0.5 x 0.4 m)')
+        self.assertLessEqual(max(speeds), .2 + 1e-9)
         self.assertIsNotNone(drone.xy_anchor)
-        self.assertLess(speeds[1], .01, 'eased start')
-        self.assertGreater(max(speeds), .06, 'peak above the 0.05 m/s average')
-        self.assertLessEqual(max(speeds), .1 + 1e-9)
         self.assertTrue(check.called)
+        # Not moving: inside move_tolerance but never within MOVE_ARRIVE_M passes at the deadline.
         moving[0], start = False, self.fusion.now
+        here = drone.fused_pose.pose.pose.position.x
+        drone.move_to_at(here + drone.MOVE_ARRIVE_M + .04, 2, .2, start + 3, check)
+        self.assertGreaterEqual(self.fusion.now, start + 3, 'held to the deadline')
+        self.assertIsNotNone(drone.xy_anchor)
+        # Not moving and far off: the deadline fails the move and stops the drone.
+        start = self.fusion.now
         with self.assertRaisesRegex(RuntimeError, 'Move did not end within {:.2f} m'.format(drone.move_tolerance)):
-            drone.move_to_at(1.8, 2, start, start + 8, start + 11, check)
+            drone.move_to_at(here + .4, 2, .2, start + 3, check)
         self.assertIsNone(drone.xy_anchor)
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
         self.assertEqual((final.linear.x, final.linear.y), (0, 0))
-
 
 if __name__ == '__main__':
     unittest.main()

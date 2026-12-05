@@ -37,18 +37,18 @@ PAYLOAD_SEARCH_S = 60.0  # longest hover for either drone's camera to locate the
 
 # Step 2: center the pair on the payload in X
 CENTER_TOLERANCE_M = 0.10  # done when the pair's midpoint is this close to the payload X
-CENTER_SPEED = 0.03        # average move speed (m/s; the eased path peaks at 1.57x); at most 0.06
+CENTER_SPEED = 0.20        # move speed cap (m/s), as ai-int's moves; move_to accepts at most 0.25
 TRACKED_S = 1.0            # a payload reading this recent counts as still tracked
 
 # Step 3: pick up the payload by flying through it (the hooks sit left and right of the tag)
 SWEEP_HEIGHT_M = 0.4   # lower to this height (0.25-1.0 m) so the cord hangs below the hooks
 SWEEP_PAST_M = 0.25    # sweep forward (+Y) at least this far past the payload Y
-SWEEP_SPEED = 0.03     # average sweep speed (m/s; the eased path peaks at 1.57x); at most 0.06
+SWEEP_SPEED = 0.20     # sweep speed cap (m/s), as ai-int's moves; move_to accepts at most 0.25
 CARRY_HEIGHT_M = 0.75  # climb in place to this height (0.25-1.0 m) after the sweep
 
 # Steps 4-5: find the drop-off zone tag, then set the payload down on it
 SEARCH_HOP_M = 0.25  # forward hop while the drop-off is not seen
-CARRY_SPEED = 0.03   # average speed carrying the payload (m/s; peaks at 1.57x); at most 0.06
+CARRY_SPEED = 0.20   # speed cap carrying the payload (m/s), as ai-int's moves; at most 0.25
 
 
 def simulate_tags(drone, simulated):
