@@ -274,7 +274,6 @@ private:
     void publish_status(bool value,const std::string& reason,const pals::Snapshot& s,
                         const ros::WallTime& now) noexcept {
         try {
-            // Readiness changes are immediate; descriptive diagnostics stay at 2 Hz.
             if ((now-status_at_).toSec()<.5) return;
             status_at_=now;
             if (reason!=last_ready_reason_) {
@@ -360,7 +359,6 @@ private:
         const double now=ros::Time::now().toSec(),age=now-stamp/1.e9;
         if (failed_ || !s.fault.empty() || !s.initialized || stamp<=last_published_
             || age<0. || age>.15 || !s.range_ready(now)) { watchdog(ros::WallTimerEvent()); return; }
-        // Bound projection by the sample time; readiness uses current ROS time in Snapshot::ready.
         if ((stamp-s.origin_ns)/1.e9-s.filter.stamp>profile_.delay+.35) {
             publish_ready(false,"Delayed fusion is more than 0.35 seconds behind its horizon",s); return;
         }

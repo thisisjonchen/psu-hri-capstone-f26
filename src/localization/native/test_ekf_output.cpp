@@ -148,15 +148,13 @@ TEST(EkfOutput, FreshProjectionCannotMakeLaggingFusionReady) {
     pals::Snapshot s;
     s.initialized=true; s.origin_ns=1000000000LL; s.delay=.15;
     s.filter=resting(2.,.75); s.range_aid=2.; s.horizontal_aid=2.;
-    for (auto& value:s.filter.covariance) value*=.01;  // Converged, with valid navigation uncertainty.
+    for (auto& value:s.filter.covariance) value*=.01;
     auto projected=s.filter;
     ASSERT_TRUE(projected.project(stationary_imu(2.472974,50)));
     std::string reason;
-    // The recorded failure: output is only 53 ms old, but fusion is 376 ms late.
     EXPECT_TRUE(s.ready(3.472974,projected,reason));
     EXPECT_FALSE(s.ready(3.525613,projected,reason));
     EXPECT_EQ(reason,"Delayed fusion is more than 0.35 seconds behind its horizon");
-    // Advancing the output timestamp alone cannot restore readiness.
     ASSERT_TRUE(projected.project(stationary_imu(2.522974,5)));
     EXPECT_FALSE(s.ready(3.525613,projected,reason));
     ASSERT_TRUE(s.filter.project(stationary_imu(2.12,20)));
