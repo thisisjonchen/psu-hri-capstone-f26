@@ -1,6 +1,7 @@
 """Mission planning, time limits and VERIFY branching without drones."""
 import contextlib
 import io
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -22,18 +23,21 @@ class PlannerTest(unittest.TestCase):
         # drone2 starts on the left (lower X), so it takes the -X hook.
         planner = mission.Planner(self.args, 'map', {'drone1': (1.3, 0.), 'drone2': (.2, 0.)})
         self.assertEqual(planner.side, {'drone1': 1, 'drone2': -1})
+        self.assertEqual(planner.staging(), {'drone1': (1.5, 1.5), 'drone2': (.5, 1.5)})
         pickup = by_phase(planner.pickup())
-        self.assertEqual(list(pickup), ['STAGE_HEIGHT', 'STAGE', 'DESCEND', 'SWEEP', 'LIFT', 'VERIFY'])
+        self.assertEqual(list(pickup), ['STAGE', 'SWEEP_HEIGHT', 'SWEEP', 'LIFT', 'VERIFY'])
         stage, sweep = pickup['STAGE'], pickup['SWEEP']
         self.assertEqual((stage['drone2']['x'], stage['drone2']['y']), (.5, 1.5))
         self.assertEqual((stage['drone1']['x'], sweep['drone1']['y']), (1.5, 2.15))
-        self.assertAlmostEqual(sweep['drone1']['window_s'], 1.5 * .65 / .03 + 5)
-        self.assertAlmostEqual(pickup['STAGE_HEIGHT']['drone1']['window_s'], 6 + 10 * .25)
+        self.assertAlmostEqual(stage['drone1']['window_s'], 1.5 * math.hypot(.2, 1.5) / .10 + 5)
+        self.assertAlmostEqual(pickup['SWEEP_HEIGHT']['drone1']['window_s'], 6 + 10 * .05)  # from 0.25 m takeoff
+        self.assertAlmostEqual(sweep['drone1']['window_s'], 1.5 * .65 / .05 + 5)
         self.assertAlmostEqual(pickup['LIFT']['drone1']['window_s'], 6 + 10 * .6)
-        # A retry starts from the lifted height and the end of the sweep.
-        retry = by_phase(planner.pickup())
-        self.assertAlmostEqual(retry['STAGE_HEIGHT']['drone1']['window_s'], 6 + 10 * .4)
-        self.assertAlmostEqual(retry['STAGE']['drone1']['window_s'], 1.5 * .65 / .05 + 5)
+        # A retry first backs off to the staging spots at lift height, then drops to sweep height.
+        retry = by_phase(planner.pickup(retry=True))
+        self.assertEqual(list(retry), ['BACK_OFF', 'SWEEP_HEIGHT', 'SWEEP', 'LIFT', 'VERIFY'])
+        self.assertAlmostEqual(retry['BACK_OFF']['drone1']['window_s'], 1.5 * .65 / .10 + 5)
+        self.assertAlmostEqual(retry['SWEEP_HEIGHT']['drone1']['window_s'], 6 + 10 * .6)
         delivery = by_phase(planner.delivery())
         self.assertEqual((delivery['TRANSIT']['drone2']['x'], delivery['RELEASE']['drone2']['y']), (.5, 3.6))
 
@@ -81,13 +85,14 @@ class CoordinatorTest(unittest.TestCase):
         return phases, bridges
 
     def test_verify_outcomes(self):
-        pickup = ['STAGE_HEIGHT', 'STAGE', 'DESCEND', 'SWEEP', 'LIFT', 'VERIFY']
+        pickup = ['STAGE', 'SWEEP_HEIGHT', 'SWEEP', 'LIFT', 'VERIFY']
+        retry = ['BACK_OFF'] + pickup[1:]
         points = ['--payload', '1,2', '--dropoff', '1,4']
         phases, bridges = self.run_mission(points + ['--verify', 'transit'])
         self.assertEqual(phases, ['TAKEOFF'] + pickup + ['TRANSIT', 'LOWER', 'RELEASE', 'LAND'])
         self.assertEqual(bridges['drone1'].commands[-1]['action'], 'LAND')
         phases, _ = self.run_mission(points + ['--verify', 'retry', '--attempts', '2'])
-        self.assertEqual(phases, ['TAKEOFF'] + pickup * 2 + ['LAND'])
+        self.assertEqual(phases, ['TAKEOFF'] + pickup + retry + ['LAND'])
         phases, _ = self.run_mission(points)
         self.assertEqual(phases, ['TAKEOFF'] + pickup + ['LAND'])
         # Without mapped tags or explicit positions, the mission lands at once.

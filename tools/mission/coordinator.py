@@ -46,7 +46,9 @@ TAKEOFF_HEIGHT_M = 0.25  # params/flight.yaml takeoff_height_m
 # load. Takeoff and verification are fixed holds.
 MOVE_FACTOR, MOVE_MARGIN_S = 1.5, 5.0
 ALTITUDE_BASE_S, ALTITUDE_S_PER_M = 6.0, 10.0
-TAKEOFF_S, VERIFY_S = 15.0, 5.0
+# The drones settle about 3.5 s after the synchronized start; a pack lasts only about
+# 65-70 s of loaded flight, so fixed waits are kept short.
+TAKEOFF_S, VERIFY_S = 5.0, 5.0
 
 
 def move_window(distance, speed):
@@ -98,11 +100,19 @@ class Planner(object):
     def takeoff(self):
         return [self._hold('TAKEOFF', TAKEOFF_S)]
 
-    def pickup(self):
+    def staging(self):
+        """Each drone's staging spot: stage_back behind the payload (-Y), sweep spacing apart."""
         a, (px, py) = self.args, self.args.payload
-        return [self._altitude('STAGE_HEIGHT', a.stage_height),
-                self._move('STAGE', (px, py - a.stage_back), a.sweep_spacing, a.speed),
-                self._altitude('DESCEND', a.sweep_height),
+        return dict((drone, (px + side * a.sweep_spacing / 2., py - a.stage_back))
+                    for drone, side in self.side.items())
+
+    def pickup(self, retry=False):
+        """First attempt: the drones start at their staging spots, so STAGE only corrects
+        position at takeoff height before dropping to sweep height. A retry backs off to
+        the staging spots at lift height (sliding the thread out of a partial hook) first."""
+        a, (px, py) = self.args, self.args.payload
+        return [self._move('BACK_OFF' if retry else 'STAGE', (px, py - a.stage_back), a.sweep_spacing, a.speed),
+                self._altitude('SWEEP_HEIGHT', a.sweep_height),
                 self._move('SWEEP', (px, py + a.sweep_past), a.sweep_spacing, a.sweep_speed),
                 self._altitude('LIFT', a.lift_height),
                 self._hold('VERIFY', VERIFY_S)]
@@ -379,9 +389,14 @@ class Coordinator(object):
             return self.land('cannot plan mission: %s' % error)
         print('Payload %.2f, %.2f; drop-off %.2f, %.2f; left %s' % (
             a.payload + a.dropoff + (min(planner.side, key=planner.side.get),)), flush=True)
+        for drone, (x, y) in sorted(planner.staging().items()):
+            off = math.hypot(x - positions[drone][0], y - positions[drone][1])
+            print('  %s starts %.2f m from its staging spot (%.2f, %.2f)%s' % (
+                drone, off, x, y, '' if off <= .3 else ' -- place drones at their staging spots'),
+                flush=True)
         self.run_phases(planner.takeoff())
         for attempt in range(a.attempts):
-            self.run_phases(planner.pickup())
+            self.run_phases(planner.pickup(retry=attempt > 0))
             decision = self.decide()
             print('VERIFY attempt %d: %s' % (attempt + 1, decision), flush=True)
             if decision == 'transit':
@@ -424,23 +439,22 @@ def parse_args(argv=None):
     # Geometry defaults are placeholders until the hand sweep test sets them.
     parser.add_argument('--hook-spacing', type=float, default=1.0, help='payload hook spacing in X (m)')
     parser.add_argument('--sweep-spacing', type=float, default=1.0, help='drone spacing during the sweep (m)')
-    parser.add_argument('--stage-height', type=float, default=0.5, help='height for staging moves (m)')
     parser.add_argument('--sweep-height', type=float, default=0.3, help='height during the sweep (m)')
     parser.add_argument('--lift-height', type=float, default=0.9, help='carry height (m)')
     parser.add_argument('--stage-back', type=float, default=0.5, help='start this far -Y of the payload (m)')
     parser.add_argument('--sweep-past', type=float, default=0.15, help='end this far +Y of the payload (m)')
     parser.add_argument('--release-back', type=float, default=0.4, help='back off this far -Y to release (m)')
-    parser.add_argument('--speed', type=float, default=0.05, help='staging/transit speed (m/s)')
-    parser.add_argument('--sweep-speed', type=float, default=0.03, help='sweep/release speed (m/s)')
+    parser.add_argument('--speed', type=float, default=0.10, help='staging/transit speed (m/s)')
+    parser.add_argument('--sweep-speed', type=float, default=0.05, help='sweep/release speed (m/s)')
     args = parser.parse_args(argv)
-    for name in ('hook_spacing', 'sweep_spacing', 'stage_height', 'sweep_height', 'lift_height',
+    for name in ('hook_spacing', 'sweep_spacing', 'sweep_height', 'lift_height',
                  'stage_back', 'sweep_past', 'release_back', 'speed', 'sweep_speed'):
         value = getattr(args, name)
         if not math.isfinite(value) or value <= 0:
             parser.error('--%s must be finite and positive' % name.replace('_', '-'))
-    if max(args.speed, args.sweep_speed) > 0.066:
-        parser.error('speeds above 0.066 m/s exceed the paired leader limit')
-    if not 0.1 <= args.sweep_height < args.lift_height <= 2.0 or args.stage_height > 2.0:
+    if max(args.speed, args.sweep_speed) > 0.15:
+        parser.error('speeds above 0.15 m/s exceed what payload_mission.py accepts')
+    if not 0.1 <= args.sweep_height < args.lift_height <= 2.0:
         parser.error('heights must satisfy 0.1 <= sweep < lift <= 2.0 m')
     if not 1 <= args.attempts <= 5:
         parser.error('--attempts must be between 1 and 5')

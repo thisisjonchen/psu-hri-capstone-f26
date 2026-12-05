@@ -157,9 +157,14 @@ def main():
     parser.add_argument('--fly', action='store_true', help='run the flight')
     parser.add_argument('--link-timeout', type=float, default=3.0,
                         help='land after this many seconds without coordinator commands (default: 3)')
+    parser.add_argument('--min-start-v', type=float, default=16.3,
+                        help='refuse to take off below this battery voltage; a full pack lasts only '
+                             'about 65-70 s of loaded flight (default: 16.3)')
     args = parser.parse_args()
     if math.isnan(args.link_timeout) or not 0.5 <= args.link_timeout <= 10:
         parser.error('--link-timeout must be between 0.5 and 10 seconds')
+    if math.isnan(args.min_start_v) or not 14.0 <= args.min_start_v <= 17.0:
+        parser.error('--min-start-v must be between 14.0 and 17.0 V')
     if not args.fly:
         parser.print_help()
         return
@@ -172,6 +177,9 @@ def main():
     link = MissionLink(drone_id)
     drone = Drone()
     drone.ready()
+    if drone.voltage < args.min_start_v:
+        raise RuntimeError('Battery %.1f V is below %.1f V: put in a full pack before a mission' % (
+            drone.voltage, args.min_start_v))
     command, age = link.latest()
     if command is None or age > args.link_timeout:
         raise RuntimeError('No mission coordinator commands; start tools/mission/coordinator.py first')

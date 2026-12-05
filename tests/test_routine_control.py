@@ -960,14 +960,17 @@ class RoutineControlTest(unittest.TestCase):
             drone.move_to(1, 3, 'map', check=mock.Mock(side_effect=RuntimeError('room changed')))
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
         self.assertEqual((final.linear.x, final.linear.y), (0, 0))
-        # A stalled waypoint (e.g. a caught payload) ends quietly only when not strict.
+        # A stalled mission move (e.g. a slow start, or a caught payload) keeps flying toward
+        # its target until its time limit instead of giving up after 3 s; strict moves still stop.
         clock = [self.fusion.now]
         self.globals['time'] = NS(time=lambda: clock[0], sleep=lambda _: None)
         def stalled(seconds):
             clock[0] += seconds
             drone.mode_at = drone.height_at = drone.battery_at = clock[0]
         self.ros.sleep = stalled
-        self.assertFalse(drone.move_to(1, 3, 'map', strict=False))
+        started = clock[0]
+        self.assertFalse(drone.move_to(1, 3, 'map', timeout=10., strict=False))
+        self.assertGreaterEqual(clock[0] - started, 10.)
         with self.assertRaisesRegex(RuntimeError, 'No horizontal movement'):
             drone.move_to(1, 3, 'map')
         def mode_changed(seconds):

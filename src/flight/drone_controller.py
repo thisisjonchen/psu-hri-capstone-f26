@@ -427,8 +427,9 @@ class Drone(object):
 
         Relative moves use local odometry and room waypoints use the fused pose.
         Use speed_limit=None for an uncapped proportional velocity request.
-        With strict=False, a timeout, stall or movement limit returns False
-        instead of raising; flight, sensor and battery checks still raise.
+        With strict=False (time-limited mission phases) the move keeps flying toward
+        the target until the timeout, with no stall or distance-limit checks, then
+        returns False; flight, sensor and battery checks still raise.
         Returns True when the target is reached.
         """
         if self.mode != 'FLYING':
@@ -484,7 +485,7 @@ class Drone(object):
                 now = time.time()
                 commanded_distance += last_command_speed * (now - last_command_at)
                 last_command_at = now
-                if horizontal and commanded_distance > max(0.4, horizontal * 1.5):
+                if strict and horizontal and commanded_distance > max(0.4, horizontal * 1.5):
                     raise MovementShortfall('Movement limit reached without reaching target')
                 ex = ey = 0.0
                 if horizontal:
@@ -504,7 +505,7 @@ class Drone(object):
                                  now - settled_since >= self.altitude_settle))
                 if horizontal_done and vertical_done:
                     return True
-                if now - started > 3.0:
+                if strict and now - started > 3.0:
                     if horizontal:
                         progress_xy = ((p.x - start_xy[0]) * displacement[0] +
                                        (p.y - start_xy[1]) * displacement[1])
