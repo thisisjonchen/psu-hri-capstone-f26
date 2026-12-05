@@ -22,6 +22,7 @@ import argparse
 from collections import deque
 import json
 import math
+import socket
 import sys
 import threading
 import time
@@ -127,7 +128,7 @@ class Bridge(object):
 
     def __init__(self, url):
         from websockets.sync.client import connect
-        self.socket = connect(url, open_timeout=5, close_timeout=1)
+        self.socket = connect(url, open_timeout=10, close_timeout=1)
         self.lock = threading.Lock()
         self.latest, self.received = {}, {}
         self.history = dict((topic, deque(maxlen=1200)) for topic in self.HISTORY)
@@ -180,6 +181,17 @@ class Bridge(object):
 
     def command(self, command):
         self.send({'op': 'publish', 'topic': COMMAND_TOPIC, 'msg': {'data': json.dumps(command)}})
+
+
+def rosbridge_url(drone):
+    """Connect over IPv4: drone*.local also resolves to an IPv6 link-local address that
+    stalls for seconds before the connection falls back to IPv4."""
+    host = '%s.local' % drone
+    try:
+        host = socket.getaddrinfo(host, 9090, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    except OSError:
+        pass  # Let the connection report the failure.
+    return 'ws://%s:9090' % host
 
 
 def mean_logit(probabilities):
@@ -443,7 +455,7 @@ def parse_args(argv=None):
 
 def main():
     args = parse_args()
-    bridges = dict((drone, Bridge('ws://%s.local:9090' % drone)) for drone in DRONES)
+    bridges = dict((drone, Bridge(rosbridge_url(drone))) for drone in DRONES)
     coordinator = Coordinator(bridges, args)
     try:
         coordinator.run()
