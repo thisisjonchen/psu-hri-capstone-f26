@@ -84,7 +84,7 @@ class PickUpPayloadTest(unittest.TestCase):
 
     def test_lowers_sweeps_past_the_locked_payload_climbs_in_place_then_marks_attached(self):
         self.step(self.pair, self.drone, D)
-        self.assertEqual(self.calls, [('altitude', .4), ('move', 2.0, 3.25, D, .05),
+        self.assertEqual(self.calls, [('altitude', .4), ('move', 2.0, 3.25, D, .03),
                                       ('altitude', .75), ('attached',)])
 
     def test_sweep_target_is_ahead_in_y_and_heights_are_inside_the_paired_limits(self):
@@ -148,14 +148,14 @@ class SearchForDropOffTest(unittest.TestCase):
     def test_unlocated_drop_off_moves_to_the_room_center_then_hops_forward_until_seen(self):
         self.drop_off = (1.9, 3.3)  # 1.3 m ahead of the center: in view (0.6 m) after 3 hops
         self.step(self.pair, self.drone, D)
-        self.assertEqual(self.moves[0], (1.5, 2.0, D, .05), 'first to the room center')
+        self.assertEqual(self.moves[0], (1.5, 2.0, D, .03), 'first to the room center')
         hops = self.moves[1:]
         self.assertEqual(len(hops), 3, 'no extra hop after the tag is seen')
         ys = [2.0] + [m[1] for m in hops]
         for before, (x, y, d, speed) in zip(ys, hops):
             self.assertAlmostEqual(y - before, .25, delta=.03, msg='each hop is forward by about 0.25 m')
             self.assertAlmostEqual(x, 1.5, delta=.1, msg='stays on the formation X, not the drop-off X')
-            self.assertEqual((d, speed), (D, .05))
+            self.assertEqual((d, speed), (D, .03))
 
     def test_hops_are_measured_from_where_the_pair_is_not_accumulated(self):
         self.drop_off = (2.0, 9.0)
@@ -209,12 +209,12 @@ class DeliverToDropOffTest(unittest.TestCase):
     def test_stops_halfway_then_lands_on_a_fresher_reading(self):
         self.fresher = (2.25, 2.68, 105.0)
         self.step(self.pair, self.drone, D)
-        self.assertEqual(self.calls, [('move', 2.1, 2.3, D, .05), ('move', 2.25, 2.68, D, .05),
+        self.assertEqual(self.calls, [('move', 2.1, 2.3, D, .03), ('move', 2.25, 2.68, D, .03),
                                       ('land', {'lead_s': 5.0, 'hold_s': 15.0})])
 
     def test_without_a_fresher_reading_lands_on_the_original_location(self):
         self.step(self.pair, self.drone, D)
-        self.assertEqual(self.calls[1:], [('move', 2.2, 2.6, D, .05),
+        self.assertEqual(self.calls[1:], [('move', 2.2, 2.6, D, .03),
                                           ('land', {'lead_s': 5.0, 'hold_s': 15.0})])
 
     def test_failed_move_does_not_start_the_paired_landing(self):
@@ -249,7 +249,8 @@ class CenterOnPayloadTest(unittest.TestCase):
         x, y, d, speed = world.moves[0]
         self.assertAlmostEqual(x, 2.11)
         self.assertAlmostEqual(y, 2.02, msg='keeps the pair midpoint Y, not one drone or the payload Y')
-        self.assertEqual((d, speed), (D, 0.05))
+        self.assertEqual(d, D)
+        self.assertLessEqual(speed, 0.03, 'slow shifts keep the cable from snapping taut')
         self.assertAlmostEqual(abs(world.follower[0] - world.leader[0]), D)
 
     def test_large_offset_either_side_ends_centered(self):
