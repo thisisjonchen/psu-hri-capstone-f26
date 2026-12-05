@@ -452,7 +452,7 @@ def parse_args(argv=None):
     parser.add_argument('--release-back', type=float, default=0.3, help='back off this far -Y to release (m)')
     parser.add_argument('--speed', type=float, default=0.20, help='staging/transit/back-off speed (m/s)')
     parser.add_argument('--release-speed', type=float, default=0.20, help='release back-off speed (m/s)')
-    parser.add_argument('--sweep-speed', type=float, default=0.08, help='sweep/release speed (m/s)')
+    parser.add_argument('--sweep-speed', type=float, default=0.12, help='+Y sweep speed (m/s)')
     args = parser.parse_args(argv)
     for name in ('hook_spacing', 'sweep_spacing', 'sweep_height', 'lift_height',
                  'stage_back', 'sweep_past', 'release_back', 'speed', 'sweep_speed', 'release_speed'):

@@ -31,7 +31,7 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual((stage['drone1']['x'], sweep['drone1']['y']), (1.5, 2.15))
         self.assertAlmostEqual(stage['drone1']['window_s'], 1.2 * math.hypot(.2, 1.7) / .20 + 3)
         self.assertAlmostEqual(pickup['SWEEP_HEIGHT']['drone1']['window_s'], 6 + 10 * .05)  # from 0.25 m takeoff
-        self.assertAlmostEqual(sweep['drone1']['window_s'], 1.2 * .45 / .08 + 3)
+        self.assertAlmostEqual(sweep['drone1']['window_s'], 1.2 * .45 / .12 + 3)
         self.assertAlmostEqual(pickup['LIFT']['drone1']['window_s'], 6 + 10 * .6)
         # A retry first backs off to the staging spots at lift height, then drops to sweep height.
         retry = by_phase(planner.pickup(retry=True))
