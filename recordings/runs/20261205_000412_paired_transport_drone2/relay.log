@@ -1,0 +1,3 @@
+1796447052.750 At start: Peer relay paused: missing/stale pose
+1796447089.352 Peer relay waiting for both drones: no close frame received or sent
+1796447091.683 Peer relay waiting for both drones: Multiple exceptions: [Errno 61] Connect call failed ('fe80::9f5:e5b9:d788:8f23', 9090, 0, 11), [Errno 61] Connect call failed ('192.168.137.181', 9090)

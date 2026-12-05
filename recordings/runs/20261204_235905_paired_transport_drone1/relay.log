@@ -1,0 +1,30 @@
+1796446745.602 At start: Peer relay paused: missing/stale pose
+1796446746.184 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446746.284 Peer relay paused: missing/stale odom
+1796446746.383 Peer relay paused: missing/stale pose
+1796446746.984 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446747.283 Peer relay paused: missing/stale pose
+1796446747.383 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446747.484 Peer relay paused: missing/stale pose
+1796446747.684 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446747.784 Peer relay paused: missing/stale pose
+1796446753.484 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446753.584 Peer relay paused: missing/stale pose
+1796446755.383 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446755.484 Peer relay paused: missing/stale pose
+1796446756.984 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446757.484 Peer relay paused: missing/stale pose
+1796446758.084 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446758.384 Peer relay paused: missing/stale anchors
+1796446758.484 Peer relay paused: missing/stale odom
+1796446758.684 Peer relay paused: missing/stale pose
+1796446759.084 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446760.584 Peer relay paused: missing/stale pose
+1796446760.984 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446761.184 Peer relay paused: missing/stale odom
+1796446761.284 Peer relay paused: missing/stale anchors
+1796446761.483 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446762.884 Peer relay paused: both drones need fresh localization
+1796446763.083 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796446765.185 Peer relay paused: both drones need fresh localization
+1796446765.783 Peer relay paused: missing/stale pose
