@@ -38,15 +38,19 @@ with the dashboard restarted on the current code and only for routines started w
 | Condition | `own_hook` | Per session |
 |---|---|---|
 | No thread | 0 (both drones) | 2 runs |
-| Thread attached, no payload | 0 (both) | 2 runs |
-| Payload, **both hooks caught** | 1 (both) | 3 runs |
-| One hook caught, other payload end on the floor (optional, fly low, be ready to disarm) | 1 for the caught side, 0 for the other | 1–2 runs |
+| Thread attached, no payload hooked; **payload with tag 0 on the floor between the drones** | 0 (both) | 2 runs |
+| Payload, **both hooks caught** (full packs) | 1 (both) | 3 runs |
+| One hook caught, other payload end stays on the floor (be ready to disarm) | 1 for the caught side, 0 for the other | 2 runs (one per side) |
 
-- **Sessions:** at least **3**, ideally 4 (different times or days, fresh battery sets). The
-  model is validated on whole held-out sessions, so more sessions matter more than more runs.
-- **Battery:** in each session fly some runs with full batteries and some near the low end
-  (about 15.2–15.5 V at start). Mix conditions; do not fly all of one condition in a row.
-- **Minimum to train:** 3 sessions × the first three rows ≈ 21 runs (42 drone recordings).
+- **Sessions:** at least **3 complete sessions** (every condition above in each), on different
+  days or battery sets. The model is validated on whole held-out sessions.
+- **Sides:** alternate which drone flies on the left. The left/right position, not the drone,
+  decides who sees the tag and who feels the sideways pull.
+- **Battery:** payload and one-hook runs on full packs (about 16.5 V); fly the No thread and
+  Thread runs across battery levels, some near 15.2–15.5 V at start.
+- **Tag data comes from the same runs:** payload runs give "lifted" climbs, Thread runs with the
+  payload on the floor give "not lifted", one-hook runs give "partly lifted". These set the
+  tag thresholds; until then missions run without `--tag-veto`.
 
 ## runs.csv
 

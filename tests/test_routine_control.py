@@ -483,7 +483,7 @@ class RoutineControlTest(unittest.TestCase):
                 drone.voltage = 16.
                 drone.battery_at = drone.mode_at = drone.height_at = self.fusion.now
                 heights = iter([.10] * 20 if delay else [.3, .6, .79, .81, .9] if above
-                               else [.19, .21, .32] + [target] * 15)
+                               else [.10, .13, .40] + [target] * 15)  # outside the 0.10 m band
                 observed = []
                 flying_seconds = [0.]
 

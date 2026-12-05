@@ -96,7 +96,7 @@ class CoordinatorTest(unittest.TestCase):
 
     def test_telemetry_decides_and_a_trusted_tag_can_only_veto(self):
         bridges = {'drone1': FakeBridge(0.), 'drone2': FakeBridge(1.)}
-        coordinator = mission.Coordinator(bridges, mission.parse_args([]))
+        coordinator = mission.Coordinator(bridges, mission.parse_args(['--tag-veto']))
         lifted, one_hook, still = climb(1.), climb(.5), climb(0.)
         glimpses = [f if i % 5 == 0 else dict(f, tags=[]) for i, f in enumerate(still)]
         for telemetry, frames, expected in [
@@ -112,6 +112,13 @@ class CoordinatorTest(unittest.TestCase):
             bridges['drone1'].frames = bridges['drone2'].frames = frames
             with self.subTest(telemetry=telemetry, case=expected), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(coordinator.decide(), expected)
+        # Without --tag-veto (the default), the same trusted "not lifted" tag only reports.
+        coordinator.args.tag_veto = False
+        bridges['drone1'].probabilities = bridges['drone2'].probabilities = [.9]
+        bridges['drone1'].frames = bridges['drone2'].frames = still
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(coordinator.decide(), 'transit')
+        self.assertIn('veto is off', output.getvalue())
 
     def test_tag_ratio_cancels_drone_offsets_and_trust_tracks_visibility(self):
         # Each drone's tag height carries its own constant offset (camera mounting, height bias).

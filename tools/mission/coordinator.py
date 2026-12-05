@@ -12,7 +12,8 @@ sends one phase at a time. Phases advance on time limits only; the coordinator n
 waits for a drone. At the end of VERIFY, each drone's onboard telemetry estimate
 decides: both drones not loaded -> retry, mixed or unclear -> land, both loaded -> the
 payload tag (tag 0) is checked. Over LIFT and VERIFY the tag must rise with the drones;
-a trusted tag that does not (not lifted, or one hook) turns delivery into a retry.
+with --tag-veto, a trusted tag that does not (not lifted, or one hook) turns delivery
+into a retry; without it the tag result is only reported.
 Watch both drones and disarm manually if they fall out of step.
 Ctrl-C sends LAND; the drones also land if commands stop.
 """
@@ -348,6 +349,9 @@ class Coordinator(object):
             'n/a' if tag['ratio'] is None else '%.2f' % tag['ratio'], tag['trust']), flush=True)
         if tag['ratio'] is None or tag['lifted'] or tag['trust'] < a.tag_trust:
             return 'transit'
+        if not a.tag_veto:
+            print('           tag says not lifted, but the tag veto is off: delivering', flush=True)
+            return 'transit'
         return 'retry'
 
     def run(self):
@@ -397,6 +401,9 @@ def parse_args(argv=None):
                         help='tag height gain / drone height gain that counts as lifted (default: 0.75)')
     parser.add_argument('--tag-trust', type=float, default=0.6,
                         help='trust (0-1) a non-lifted tag needs to veto delivery (default: 0.6)')
+    parser.add_argument('--tag-veto', action='store_true',
+                        help='let a trusted non-lifted tag turn delivery into a retry; off until the tag '
+                             'thresholds are set from recorded not-lifted and one-hook climbs')
     parser.add_argument('--tag-min-climb', type=float, default=0.1,
                         help='climb (m) the tag must be seen over for full trust (default: 0.1)')
     parser.add_argument('--tag-fit-band', type=float, default=0.15,
