@@ -183,14 +183,20 @@ class HandshakeTest(unittest.TestCase):
                 self.assertAlmostEqual(self.now, close_at, delta=.11)
                 self.assertEqual(self.states(leader)[-1], 'failed', 'the follower is told to land')
 
-    def test_separation_is_skipped_on_the_ground_and_while_the_peer_position_is_withheld(self):
+    def test_separation_is_skipped_on_the_ground_and_while_either_position_is_unavailable(self):
         def withheld():
             raise RuntimeError('Peer position is missing/stale')
+
+        def ekf_gap():  # 2026-12-04: a 0.7 s EKF output gap during a hold landed both drones
+            raise RuntimeError('Fused position is missing/stale')
         check = self.handshake('drone1')._check_separation
         self.drone.room_xy, self.drone.peer_xy = (lambda: (1., 2.)), (lambda: (1.1, 2.))
         check()  # DISARMED: spacing on the ground is measured at the start instead
         self.drone.mode, self.drone.peer_xy = 'FLYING', withheld
         check()
+        self.drone.room_xy, self.drone.peer_xy = ekf_gap, (lambda: (1.1, 2.))
+        check()
+        self.drone.room_xy = lambda: (1., 2.)
         self.drone.peer_xy = lambda: (1., 2.6)
         check()  # 0.6 m apart
         self.drone.peer_xy = lambda: (1., 2.4)

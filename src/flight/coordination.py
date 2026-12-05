@@ -222,13 +222,13 @@ class Handshake(object):
 
     def _check_separation(self):
         """In flight, raise (both land) if the drones are closer than MIN_SEPARATION_M.
-        Skipped while the relay withholds the peer's position; a lost peer is caught
-        by the plan status timeout."""
+        Skipped while either position is briefly unavailable (an EKF output gap or the
+        relay withholding the peer): hovers ride through those, moves require a fresh
+        pose, and a lost peer is caught by the plan status timeout."""
         if self.drone.mode != 'FLYING':
             return
-        ax, ay = self.drone.room_xy()
         try:
-            bx, by = self.drone.peer_xy()
+            (ax, ay), (bx, by) = self.drone.room_xy(), self.drone.peer_xy()
         except RuntimeError:
             return
         gap = math.hypot(bx - ax, by - ay)
