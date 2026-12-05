@@ -102,7 +102,7 @@ class CoordinatorTest(unittest.TestCase):
         for telemetry, frames, expected in [
                 (([.9, .8], [.7]), lifted, 'transit'),
                 (([.1, .05], [.1]), lifted, 'retry'),    # telemetry no: the tag is ignored
-                (([.9], [.1]), lifted, 'land'),          # mixed telemetry: one hook
+                (([.9], [.1]), lifted, 'retry'),         # mixed telemetry: one hook
                 (([], [.9]), lifted, 'land'),            # drone1 has no estimate
                 (([.9], [.9]), still, 'retry'),          # trusted tag stayed on the floor
                 (([.9], [.9]), one_hook, 'retry'),       # trusted tag rose at half rate

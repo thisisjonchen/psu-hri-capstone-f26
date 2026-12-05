@@ -6,16 +6,19 @@
 
 FOLDER/runs.csv has one row per drone recording (capture.py telemetry or ekf):
 
-  folder,session,drone,condition,own_hook,battery_start_v,height_m,notes
+  folder,session,run,drone,condition,own_hook,battery_start_v,height_m,notes
 
 own_hook is 1 if this drone's hook was caught for the whole flight, otherwise 0
-(no thread, thread only, or only the other drone's hook caught). session groups
-recordings made together (same day/battery set); validation never mixes them.
+(no thread, thread only, or only the other drone's hook caught). Validation holds
+out one group at a time and never mixes it with training: the `run` column (both
+drones of one flight) when present, otherwise `session`.
 
 Features come from perception/payload_features.py, the same code the onboard
-estimator runs. The script scores logistic regression with leave-one-session-out
-cross-validation, compares it with a single trim_z threshold, then fits all data
-and writes src/params/payload_classifier.json for deployment to both drones.
+estimator runs. Each held-out recording is judged like a VERIFY decision: its
+window probabilities are averaged in log-odds and compared with the coordinator's
+thresholds (caught >= 0.6, not caught <= 0.2, unclear between). A single trim_z
+threshold is reported for comparison. Without --report-only the model is fit on all
+data and written to src/params/payload_classifier.json for both drones.
 """
 import argparse
 import csv
@@ -91,14 +94,15 @@ def load_dataset(folder, hop):
     X, y, groups, sources = [], [], [], []
     for row in read_runs(folder):
         vectors, reasons = recording_windows(folder / row['folder'], FeatureWindow(**WINDOW), hop)
-        print('%-28s session %-8s own_hook %s: %4d windows (rejected: %s)' % (
-            row['folder'], row['session'], row['own_hook'], len(vectors),
+        group = row.get('run') or row['session']
+        print('%-30s %-12s own_hook %s: %4d windows (rejected: %s)' % (
+            row['folder'], row.get('condition', ''), row['own_hook'], len(vectors),
             ', '.join('%s %d' % item for item in sorted(reasons.items())) or 'none'))
         X += vectors
         y += [int(row['own_hook'])] * len(vectors)
-        groups += [row['session']] * len(vectors)
+        groups += [group] * len(vectors)
         sources += [row['folder']] * len(vectors)
-    return np.array(X), np.array(y), np.array(groups), sources
+    return np.array(X), np.array(y), np.array(groups), np.array(sources)
 
 
 def model():
@@ -122,39 +126,65 @@ def best_threshold(values, y):
     return best[1:]
 
 
-def cross_validate(X, y, groups):
+CAUGHT, NOT_CAUGHT = 0.6, 0.2  # The coordinator's --attach-threshold / --retry-threshold.
+
+
+def verdict(probabilities):
+    """One recording's VERIFY-style verdict: mean log-odds of its window probabilities."""
+    p = np.clip(probabilities, 1e-3, 1 - 1e-3)
+    belief = 1 / (1 + np.exp(-np.mean(np.log(p / (1 - p)))))
+    return belief, 'caught' if belief >= CAUGHT else 'not caught' if belief <= NOT_CAUGHT else 'unclear'
+
+
+def cross_validate(X, y, groups, sources):
+    """Leave one group out; judge each held-out recording as the mission would."""
     from sklearn.metrics import roc_auc_score
-    folds = []
-    for session in sorted(set(groups)):
-        train, test = groups != session, groups == session
+    out_of_fold, baseline = np.full(len(y), np.nan), np.zeros(len(y), dtype=int)
+    for group in sorted(set(groups)):
+        train, test = groups != group, groups == group
         if len(set(y[train])) < 2:
-            print('  skip %s: the other sessions lack one class' % session)
+            print('  skip %s: the remaining data lacks one class' % group)
             continue
-        fitted = model().fit(X[train], y[train])
-        p = fitted.predict_proba(X[test])[:, 1]
+        out_of_fold[test] = model().fit(X[train], y[train]).predict_proba(X[test])[:, 1]
         threshold, sign = best_threshold(X[train, 0], y[train])
-        baseline = (sign * (X[test, 0] - threshold) >= 0).astype(int)
-        fold = dict(session=session, windows=int(test.sum()),
-                    classes=sorted(int(v) for v in set(y[test])),
-                    balanced_accuracy=float(balanced_accuracy(y[test], (p >= .5).astype(int))),
-                    threshold_balanced_accuracy=float(balanced_accuracy(y[test], baseline)),
-                    auc=float(roc_auc_score(y[test], p)) if len(set(y[test])) == 2 else None)
-        folds.append(fold)
-        print('  held-out %-8s %4d windows: logistic %.3f, trim_z threshold %.3f balanced accuracy%s' % (
-            session, fold['windows'], fold['balanced_accuracy'], fold['threshold_balanced_accuracy'],
-            '' if fold['auc'] is None else ', AUC %.3f' % fold['auc']))
-    return folds
+        baseline[test] = (sign * (X[test, 0] - threshold) >= 0).astype(int)
+    scored = ~np.isnan(out_of_fold)
+    p, labels = out_of_fold[scored], y[scored]
+    summary = dict(windows=int(scored.sum()),
+                   window_balanced_accuracy=float(balanced_accuracy(labels, (p >= .5).astype(int))),
+                   window_auc=float(roc_auc_score(labels, p)) if len(set(labels)) == 2 else None,
+                   trim_z_threshold_balanced_accuracy=float(balanced_accuracy(labels, baseline[scored])),
+                   recordings=[])
+    print('  windows: balanced accuracy %.3f, AUC %s; single trim_z threshold %.3f' % (
+        summary['window_balanced_accuracy'],
+        'n/a' if summary['window_auc'] is None else '%.3f' % summary['window_auc'],
+        summary['trim_z_threshold_balanced_accuracy']))
+    print('  held-out recordings, judged like VERIFY (caught >= %.1f, not caught <= %.1f):' % (CAUGHT, NOT_CAUGHT))
+    correct = 0
+    for source in sorted(set(sources[scored])):
+        rows = sources[scored] == source
+        belief, decision = verdict(p[rows])
+        truth = int(labels[rows][0])
+        right = decision == ('caught' if truth else 'not caught')
+        correct += right
+        summary['recordings'].append(dict(recording=source, own_hook=truth, belief=float(belief),
+                                          verdict=decision, windows=int(rows.sum())))
+        print('    %-30s own_hook %d  P(caught) %.2f -> %-10s %s' % (
+            source, truth, belief, decision, 'ok' if right else 'WRONG' if decision != 'unclear' else 'unclear'))
+    summary['recordings_correct'] = int(correct)
+    print('  %d of %d recordings judged correctly' % (correct, len(summary['recordings'])))
+    return summary
 
 
-def export(fitted, folds, X, y, groups, sources, out):
+def export(fitted, summary, X, y, groups, sources, out):
     scaler, logistic = fitted.named_steps['standardscaler'], fitted.named_steps['logisticregression']
     result = dict(version=1, features=list(FEATURES), window=WINDOW,
                   mean=scaler.mean_.tolist(), scale=scaler.scale_.tolist(),
                   coef=logistic.coef_[0].tolist(), intercept=float(logistic.intercept_[0]),
                   training=dict(created=datetime.datetime.now().isoformat(timespec='seconds'),
                                 windows=int(len(y)), positive_windows=int(y.sum()),
-                                sessions=sorted(set(groups)), recordings=sorted(set(sources)),
-                                cross_validation=folds))
+                                groups=sorted(set(groups)), recordings=sorted(set(sources)),
+                                cross_validation=summary))
     out.write_text(json.dumps(result, indent=2) + '\n')
     print('Wrote %s; deploy it to both drones and restart the Payload window.' % out)
 
@@ -168,11 +198,11 @@ def main():
     args = parser.parse_args()
     X, y, groups, sources = load_dataset(args.folder, args.hop)
     if len(set(groups)) < 2 or len(set(y)) < 2:
-        parser.exit(1, 'Need windows from at least two sessions and both own_hook classes.\n')
-    print('Leave-one-session-out cross-validation:')
-    folds = cross_validate(X, y, groups)
+        parser.exit(1, 'Need windows from at least two runs/sessions and both own_hook classes.\n')
+    print('Leave-one-%s-out cross-validation:' % ('run' if 'run' in read_runs(args.folder)[0] else 'session'))
+    summary = cross_validate(X, y, groups, sources)
     if not args.report_only:
-        export(model().fit(X, y), folds, X, y, groups, sources, args.out)
+        export(model().fit(X, y), summary, X, y, groups, sources, args.out)
 
 
 if __name__ == '__main__':

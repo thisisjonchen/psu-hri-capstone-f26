@@ -10,7 +10,8 @@ start, plans the mission from the averaged AprilTag map (tag 0 PAYLOAD, tag 1
 DROP_OFF; --payload/--dropoff override them) and each drone's room position, then
 sends one phase at a time. Phases advance on time limits only; the coordinator never
 waits for a drone. At the end of VERIFY, each drone's onboard telemetry estimate
-decides: both drones not loaded -> retry, mixed or unclear -> land, both loaded -> the
+decides: unless both drones are loaded (one hook, neither, or unclear) -> retry; with no
+estimates from a drone -> land; both loaded -> the
 payload tag (tag 0) is checked. Over LIFT and VERIFY the tag must rise with the drones;
 with --tag-veto, a trusted tag that does not (not lifted, or one hook) turns delivery
 into a retry; without it the tag result is only reported.
@@ -337,10 +338,9 @@ class Coordinator(object):
                 else 'P(caught) %.2f' % beliefs[drone]), flush=True)
         if any(belief is None for belief in beliefs.values()):
             return 'land'
-        if all(belief <= a.retry_threshold for belief in beliefs.values()):
-            return 'retry'
         if not all(belief >= a.attach_threshold for belief in beliefs.values()):
-            return 'land'
+            # Neither, only one hook, or unclear: back off (which frees a partial hook) and retry.
+            return 'retry'
         tag = assess_tag(dict((drone, bridge.tag_frames(self.lift_started))
                               for drone, bridge in self.bridges.items()),
                          a.tag_min_climb, a.tag_lifted_ratio, a.lift_height - a.tag_fit_band)
@@ -395,7 +395,7 @@ def parse_args(argv=None):
     parser.add_argument('--attach-threshold', type=float, default=0.6,
                         help='deliver when every drone is at least this sure its hook is caught')
     parser.add_argument('--retry-threshold', type=float, default=0.2,
-                        help='retry when every drone is at most this sure; otherwise land')
+                        help='"not caught" level reported per drone; anything short of both caught retries')
     # Tag check placeholders until recorded climbs set them.
     parser.add_argument('--tag-lifted-ratio', type=float, default=0.75,
                         help='tag height gain / drone height gain that counts as lifted (default: 0.75)')

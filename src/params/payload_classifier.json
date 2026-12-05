@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "features": [
+    "trim_z_mean",
+    "trim_z_std",
+    "trim_lateral_abs_mean",
+    "trim_forward_mean",
+    "throttle_mean",
+    "vbat_mean"
+  ],
+  "window": {
+    "window_s": 2.0,
+    "min_height": 0.4,
+    "max_mean_climb": 0.05,
+    "max_height_std": 0.05
+  },
+  "mean": [
+    0.35813853265925133,
+    0.015965542939121353,
+    0.15399304552865903,
+    0.06062647629244833,
+    1584.5331777670867,
+    14.811077382488858
+  ],
+  "scale": [
+    0.23429009766063477,
+    0.010560640101635104,
+    0.11177518206687774,
+    0.057843692763050944,
+    9.281561679598857,
+    0.37096993894530805
+  ],
+  "coef": [
+    5.198122554491939,
+    0.0035572626671486387,
+    0.3664260772703868,
+    0.6424529313595387,
+    1.4903426042392864,
+    2.8790331954790958
+  ],
+  "intercept": -2.4570893020565747,
+  "training": {
+    "created": "2026-12-05T00:00:25",
+    "windows": 840,
+    "positive_windows": 368,
+    "groups": [
+      "20261203_225840",
+      "20261203_231818",
+      "20261204_202959",
+      "20261204_203641",
+      "20261204_210117",
+      "20261204_210809",
+      "20261204_214315",
+      "20261204_222740",
+      "20261204_223251"
+    ],
+    "recordings": [
+      "20261203_225840_hover_drone1",
+      "20261203_225840_hover_drone2",
+      "20261203_231818_hover_drone1",
+      "20261203_231818_hover_drone2",
+      "20261204_202959_hover_drone1",
+      "20261204_202959_hover_drone2",
+      "20261204_203641_hover_drone1",
+      "20261204_203641_hover_drone2",
+      "20261204_210117_hover_drone1",
+      "20261204_210117_hover_drone2",
+      "20261204_210809_hover_drone1",
+      "20261204_210809_hover_drone2",
+      "20261204_214315_hover_drone1",
+      "20261204_214315_hover_drone2",
+      "20261204_222740_hover_drone1",
+      "20261204_222740_hover_drone2",
+      "20261204_223251_hover_drone1",
+      "20261204_223251_hover_drone2"
+    ],
+    "cross_validation": {
+      "windows": 840,
+      "window_balanced_accuracy": 0.9004928150331615,
+      "window_auc": 0.9519390198968312,
+      "trim_z_threshold_balanced_accuracy": 0.7922807663964628,
+      "recordings": [
+        {
+          "recording": "20261203_225840_hover_drone1",
+          "own_hook": 0,
+          "belief": 0.0009999999999999996,
+          "verdict": "not caught",
+          "windows": 48
+        },
+        {
+          "recording": "20261203_225840_hover_drone2",
+          "own_hook": 0,
+          "belief": 0.0009999999999999987,
+          "verdict": "not caught",
+          "windows": 42
+        },
+        {
+          "recording": "20261203_231818_hover_drone1",
+          "own_hook": 0,
+          "belief": 0.0009999999999999979,
+          "verdict": "not caught",
+          "windows": 54
+        },
+        {
+          "recording": "20261203_231818_hover_drone2",
+          "own_hook": 0,
+          "belief": 0.000999999999999997,
+          "verdict": "not caught",
+          "windows": 46
+        },
+        {
+          "recording": "20261204_202959_hover_drone1",
+          "own_hook": 0,
+          "belief": 0.16879299587486507,
+          "verdict": "not caught",
+          "windows": 44
+        },
+        {
+          "recording": "20261204_202959_hover_drone2",
+          "own_hook": 0,
+          "belief": 0.028056821584610342,
+          "verdict": "not caught",
+          "windows": 32
+        },
+        {
+          "recording": "20261204_203641_hover_drone1",
+          "own_hook": 0,
+          "belief": 0.14426899302775992,
+          "verdict": "not caught",
+          "windows": 35
+        },
+        {
+          "recording": "20261204_203641_hover_drone2",
+          "own_hook": 0,
+          "belief": 0.007890621154329263,
+          "verdict": "not caught",
+          "windows": 37
+        },
+        {
+          "recording": "20261204_210117_hover_drone1",
+          "own_hook": 1,
+          "belief": 0.9932120511442841,
+          "verdict": "caught",
+          "windows": 50
+        },
+        {
+          "recording": "20261204_210117_hover_drone2",
+          "own_hook": 1,
+          "belief": 0.9549803538329344,
+          "verdict": "caught",
+          "windows": 69
+        },
+        {
+          "recording": "20261204_210809_hover_drone1",
+          "own_hook": 1,
+          "belief": 0.8440972888917433,
+          "verdict": "caught",
+          "windows": 59
+        },
+        {
+          "recording": "20261204_210809_hover_drone2",
+          "own_hook": 1,
+          "belief": 0.7377228819078815,
+          "verdict": "caught",
+          "windows": 58
+        },
+        {
+          "recording": "20261204_214315_hover_drone1",
+          "own_hook": 1,
+          "belief": 0.9869206110288309,
+          "verdict": "caught",
+          "windows": 76
+        },
+        {
+          "recording": "20261204_214315_hover_drone2",
+          "own_hook": 1,
+          "belief": 0.8764980669604063,
+          "verdict": "caught",
+          "windows": 56
+        },
+        {
+          "recording": "20261204_222740_hover_drone1",
+          "own_hook": 0,
+          "belief": 0.47643190296706694,
+          "verdict": "unclear",
+          "windows": 32
+        },
+        {
+          "recording": "20261204_222740_hover_drone2",
+          "own_hook": 0,
+          "belief": 0.625571119409771,
+          "verdict": "caught",
+          "windows": 39
+        },
+        {
+          "recording": "20261204_223251_hover_drone1",
+          "own_hook": 0,
+          "belief": 0.1341404345914207,
+          "verdict": "not caught",
+          "windows": 24
+        },
+        {
+          "recording": "20261204_223251_hover_drone2",
+          "own_hook": 0,
+          "belief": 0.28076542893804135,
+          "verdict": "unclear",
+          "windows": 39
+        }
+      ],
+      "recordings_correct": 15
+    }
+  }
+}
