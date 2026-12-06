@@ -102,13 +102,15 @@ class HandshakeTest(unittest.TestCase):
         leader = self.handshake('drone1')
         start = self.now + 3
         self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
-                       (1, 'accepted' if now < start else 'executing'))
+                       (1, 'accepted') if now < start else
+                       (1, 'executing') if now < start + 2.2 else (1, 'done'))
         leader.wait(2, lead_s=3, hold_s=10)
         plan = self.published['/pidrone/coordination/plan'][0]
         self.assertEqual((plan.plan_id, plan.action, plan.params, plan.hold_s), (1, 'wait', [2.], 10.))
         self.assertAlmostEqual(plan.start_time.to_sec(), start)
         self.assertAlmostEqual(self.started[0], start)
-        self.assertAlmostEqual(self.now, start + 2)
+        self.assertAlmostEqual(self.now, start + 2.2, delta=.06,
+                               msg='even a fixed-duration action waits for peer completion')
         self.assertEqual(self.states(leader)[-3:], ['proposed', 'executing', 'done'])
         kinds = [kind for kind, _ in self.events]
         for kind in ('plan', 'peer_status', 'action_start', 'action_end'):
@@ -119,7 +121,7 @@ class HandshakeTest(unittest.TestCase):
                          ['proposed', 'executing', 'done'])
         self.assertIn('peer_status', leader.snapshot())
         self.now += .4  # the follower's status arrives late
-        leader._peer_received(NS(drone_id='drone2', plan_id=1, state='done', reason=''))
+        leader._peer_received(NS(drone_id='drone2', plan_id=1, state='finished', reason=''))
         self.assertEqual([kind for kind, _ in self.events[-2:]], ['peer_gap', 'peer_status'])
         self.assertAlmostEqual(self.events[-2][1]['seconds'], .4, delta=.06)
 
@@ -161,6 +163,32 @@ class HandshakeTest(unittest.TestCase):
         follower.run()
         self.assertAlmostEqual(done_at[0], start + 2, delta=.11)
         self.assertLess(self.now, start + 20, 'it does not hold to the deadline')
+
+    def test_fixed_action_does_not_return_success_before_a_late_peer_failure(self):
+        leader = self.handshake('drone1')
+        start = self.now + 3
+        self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
+                       (1, 'accepted') if now < start else
+                       (1, 'executing') if now < start + 2.2 else (1, 'failed'))
+        with self.assertRaisesRegex(RuntimeError, 'Peer failed plan 1'):
+            leader.wait(2, lead_s=3, hold_s=10)
+        self.assertEqual(self.states(leader)[-1], 'failed')
+        self.assertAlmostEqual(self.now, start + 2.2, delta=.06)
+
+    def test_current_or_newer_peer_failure_aborts_the_running_action(self):
+        for failed_id in (1, 2):
+            with self.subTest(failed_id=failed_id):
+                self.setUp()
+                follower = self.handshake('drone2')
+                start = self.now + 3
+                self.peer_says(follower, lambda now: (1, 'proposed') if now < start else
+                               (1, 'executing') if now < start + 1 else (failed_id, 'failed'))
+                follower._plan_received(NS(plan_id=1, action='wait', params=[6], hold_s=10,
+                                           start_time=Stamp(start)))
+                with self.assertRaisesRegex(RuntimeError, 'Peer failed plan {}'.format(failed_id)):
+                    follower.run()
+                self.assertEqual(self.states(follower)[-1], 'failed')
+                self.assertAlmostEqual(self.now, start + 1, delta=.06)
 
     def test_drones_closer_than_the_minimum_land_during_an_action_or_a_hold(self):
         limit = self.module['MIN_SEPARATION_M']

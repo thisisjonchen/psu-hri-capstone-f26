@@ -103,11 +103,13 @@ finally:
   Don't call `drone.hover()` or other `Drone` motion between blocks.
 - Plans are proposed and accepted only while held: disarmed on the ground, or flying
   with `lock_xy()`. Each drone must see the other report `executing` within 3 s of
-  the start, with peer status never older than 3 s.
-- A step that ends short of its target (takeoff or altitude not settled, a move off
-  target, an overrun) is logged as `missed` and the routine continues. Gaps in the
-  mode, downward range or room position are ridden out for up to 3 s
-  (`Drone.SENSOR_LOSS_SECONDS`); a move stops and waits while its position is missing.
+  the start, with peer status never older than 3 s. Every block waits for both drones
+  to report completion before the leader advances.
+- A move off target at its deadline or a missed pickup phase raises and ends the
+  routine through the existing landing recovery. Takeoff and altitude settling misses
+  still log `missed` and continue; overruns warn. The routine allows sensor gaps up to
+  3 s (`Drone.SENSOR_LOSS_SECONDS`), but the baseline flight-controller watchdog can
+  disarm after 1 s without range or state messages.
 - Failures that end the routine (rejection, late acceptance, lost or failed peer,
   a sensor gap over 3 s, low battery, drones closer than 0.5 m) raise `RuntimeError`,
   tell the peer, and `finally: drone.finish()` lands each drone.
@@ -121,7 +123,7 @@ Adding a block: follow the architecture, contract and checklist in `../flight/RE
 | `land` | none | Descend holding X/Y; disarm at ground + 5 cm, or after 1 s stalled below ground + 10 cm, by the end. The leader sets the action time to its own descent time (`landing_rate`, then `landing_final_rate` below `landing_slow_height_m`, in `../params/flight.yaml`) + 1 s stall window + 10 s; each drone rejects a plan shorter than its own descent. Requires flight with the X/Y lock. |
 | `move_to` | `[x, y, d]` or `[x, y, d, speed]` (d ≥ 0.5 m: pass `actions.measure_spacing(drone)`, measured once on the ground at routine start; speed cap 0-0.25 m/s, default 0.20) | Move to the room midpoint (x, y) with the drones d apart along room X: the drone at lower X takes `x − d/2`, so they never cross. Moves match the ai-int branch (2026-12-05): each drone flies straight at its target with velocity `move_gain` (0.5) × error, capped at the plan's speed, and is done as soon as it is within 6 cm on each axis (`Drone.MOVE_ARRIVE_M`); the leader plans the next step once both are done (`finishes_early`). The plan time is only a deadline: the longer of the two drones' paths / speed + 10 s. A drone that has not arrived by then passes if it was within 0.15 m (`move_tolerance_m`) for the last 1 s, otherwise both land. Targets come from the plan alone: a drone that has drifted out of formation still flies to its target. Each drone rejects the plan if either target is outside the anchor outline, or if the drones are not at least 0.25 m apart along X in the planned order. |
 | `move_to_altitude` | `[height]` (0.25-1.0 m) | Both drones ease their height target from the current one to the height (same `s = (1 − cos πu)/2` profile), holding X/Y, arriving 15 s before the end (time for a lifted payload to come up); must be within 5 cm for the last 1 s. The leader sets the time to its own change / 0.10 m/s + 15 s; each drone rejects a plan that needs over 0.12 m/s for its own change (eased peak ~0.19 m/s, under the 0.2 m/s descent limit). Requires flight. |
-| `pick_up` | `[x, y, d, low, high, sweep speed, vertical speed, pause]` | One handshake, then a fixed timeline from the shared start: lower to `low` holding X/Y, pause, sweep the midpoint to (x, y) d apart (sides as in `move_to`) with a setpoint moving at constant speed, pause, climb to `high`, pause. Heights ramp at the constant vertical speed (at most 0.2 m/s). The leader sets the phase times (its own height change, the longer drone path); each drone rejects a plan its own share can't meet. Drones follow the clock; a drone off its path at a phase end is logged as `missed` and continues. Requires flight. |
+| `pick_up` | `[x, y, d, low, high, sweep speed, vertical speed, pause]` | One handshake, then a fixed timeline from the shared start: lower to `low` holding X/Y, pause, sweep the midpoint to (x, y) d apart (sides as in `move_to`) with a setpoint moving at constant speed, pause, climb to `high`, pause. Heights ramp at the constant vertical speed (at most 0.2 m/s). The leader sets the phase times (its own height change, the longer drone path); each drone rejects a plan its own share can't meet. Drones follow the clock; a drone outside the configured position or altitude tolerance at a phase boundary fails the plan before proceeding. Both must report completion before the routine advances. Requires flight. |
 
 ### Paired routines available
 
@@ -136,6 +138,10 @@ between the two drones' room positions over 1 s on the ground, and paired routin
 once at startup. Place the drones side by side along X on the same Y, at least 0.5 m apart; for
 a pickup, the hook spacing (0.762 m). The payload board and cord are described in
 `../params/coordination.yaml`.
+
+For simulated transport, the centering, pickup sweep and drop-off targets supplied on
+the command line are checked for both drones before takeoff. Pickup completion checks
+verify the trajectory; physical payload attachment is still assumed.
 
 ## Troubleshooting a routine that won't start or stops early
 
@@ -155,7 +161,7 @@ Read the routine's terminal output (and the PID/FC windows for refusals). Common
 | `No new plan started within the hold` | The leader did something other than propose the next block before `end + hold_s`. |
 | `Drones are X m apart, closer than 0.5 m` | The drones came within 0.5 m of each other in flight (checked every cycle of every plan and hold, using the relay's peer position); both land. |
 | `X order does not match` / `not side by side` / `outside the anchor outline` | The drones are out of formation or the midpoint is too close to a wall; reposition, or choose a midpoint with both `x ± d/2` inside the anchors. `Peer position is missing/stale` means the relay is not streaming poses. |
-| `Move did not end within 0.15 m …; continuing` | A drone did not reach its target by the plan end (logged position vs. target); it holds where it is and the routine continues. |
+| `Move did not end within 0.15 m …` / `Pick-up lower/sweep/climb …` | A required target was missed. The peer is notified and the routine enters landing recovery; this is an aborted mission, not a completed delivery. |
 | `Takeoff was not settled …; continuing` / `Landing was not confirmed` | The block's physical timing did not fit the plan; a takeoff miss is logged and the routine continues, a landing that is not confirmed needs manual recovery. Compare the logged heights with `takeoff_seconds` / `landing_seconds`. |
 | FC `Refusing ARMED: preflight_unavailable` / `local_estimate_unavailable` | The PID's preflight readiness (`/pidrone/coordination/preflight`) is missing or the EKF local estimate is not ready. |
 

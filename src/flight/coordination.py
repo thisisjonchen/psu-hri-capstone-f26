@@ -47,8 +47,8 @@ class Action(object):
     run(drone, start, end, params, check) calls check() every cycle and must
     leave the drone held (X/Y locked if flying) by `end`.
     finishes_early: run() may return before `end` once the action is done; the drone
-    then reports done at once, and the leader holds until the follower reports done
-    before proposing the next plan. Otherwise both hold until `end`.
+    then reports done at once. Otherwise both hold until `end`. The leader always
+    waits for the follower's done status before returning to the routine.
     """
     name = None
     finishes_early = False
@@ -158,8 +158,8 @@ class Handshake(object):
         self._set(plan_id, state, reason)
         raise RuntimeError('Plan {} {}: {}'.format(plan_id, state, reason))
 
-    def _report_failure(self, error):
-        # Errors outside a plan still tell the peer to land.
+    def report_failure(self, error):
+        """Tell the peer about an error, including one between routine steps."""
         if self.status[1] not in FAILED_STATES:
             self._set(self.status[0], 'failed', str(error))
 
@@ -240,8 +240,8 @@ class Handshake(object):
         peer = self._peer_status()
         if peer is None:
             raise RuntimeError('Peer plan status is missing')
-        if peer.plan_id == plan_id and peer.state in FAILED_STATES:
-            raise RuntimeError('Peer {} plan {}: {}'.format(peer.state, plan_id, peer.reason))
+        if peer.plan_id >= plan_id and peer.state in FAILED_STATES:
+            raise RuntimeError('Peer {} plan {}: {}'.format(peer.state, peer.plan_id, peer.reason))
         # A peer that finished first may already report the routine end or the next plan.
         if time.time() >= start + START_CONFIRM_S and not (peer.plan_id > plan_id or (
                 peer.plan_id == plan_id and peer.state in ('executing', 'done', 'finished'))):
@@ -295,7 +295,7 @@ class Leader(Handshake):
         try:
             self._run(name, params, lead_s, hold_s)
         except Exception as error:
-            self._report_failure(error)
+            self.report_failure(error)
             raise
 
     def _run(self, name, params, lead_s, hold_s):
@@ -335,8 +335,7 @@ class Leader(Handshake):
             self.plan_pub.publish(plan)
             self._hold(STEP_S)
         self._execute(plan.plan_id, action, params, start, plan.hold_s)
-        if action.finishes_early:
-            self._wait_for_peer_done(plan.plan_id, start, start + action.duration(params))
+        self._wait_for_peer_done(plan.plan_id, start, start + action.duration(params))
 
     def _wait_for_peer_done(self, plan_id, start, end):
         """Hold until the follower reports plan_id done; raise if it fails or is not
@@ -362,7 +361,7 @@ class Leader(Handshake):
                 self._check_idle()
                 self._hold(STEP_S)
         except Exception as error:
-            self._report_failure(error)
+            self.report_failure(error)
             raise
 
     def finish(self):
@@ -387,7 +386,7 @@ class Follower(Handshake):
         try:
             self._run()
         except Exception as error:
-            self._report_failure(error)
+            self.report_failure(error)
             raise
 
     def _run(self):

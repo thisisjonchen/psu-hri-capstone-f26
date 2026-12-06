@@ -25,6 +25,17 @@ def measure_spacing(drone):
     return d
 
 
+def check_targets(drone, midpoints, spacing):
+    """Validate both drones' destinations, including known targets before takeoff."""
+    if not finite([spacing]) or spacing < MoveTo.MIN_SPACING:
+        raise ValueError('Paired spacing must be finite and at least {} m'.format(MoveTo.MIN_SPACING))
+    points = [(x + side * spacing / 2, y) for x, y in midpoints for side in (-1.0, 1.0)]
+    if not all(finite(point) for point in points):
+        raise ValueError('Paired targets must be finite')
+    if points:
+        drone.check_in_room(points)
+
+
 @register
 class Takeoff(Action):
     """Plan params [height m, action seconds]; the routine passes only [height].
@@ -158,8 +169,6 @@ class MoveTo(Action):
         x, y, d, side, speed, seconds = params
         if not 0 < speed <= self.MAX_SPEED:
             raise ValueError('move_to speed must be above 0 and at most {} m/s'.format(self.MAX_SPEED))
-        if d < self.MIN_SPACING:
-            raise ValueError('move_to spacing must be at least {} m'.format(self.MIN_SPACING))
         if side not in (-1.0, 1.0):
             raise ValueError('move_to side must be -1 or 1')
         if not self.SETTLE_PAD_S <= seconds <= self.MAX_SECONDS:
@@ -169,7 +178,7 @@ class MoveTo(Action):
         own_side = side if identity() == LEADER else -side
         if self._side(drone) != own_side:
             raise ValueError('drone X order does not match the planned sides')
-        drone.check_in_room([(x - d / 2, y), (x + d / 2, y)])
+        check_targets(drone, [(x, y)], d)
 
     def duration(self, params):
         return params[5]
@@ -270,8 +279,6 @@ class PickUp(Action):
         for name, height in (('low', low), ('high', high)):
             if not self.MIN_HEIGHT <= height <= self.MAX_HEIGHT:
                 raise ValueError('pick_up {} height must be {}-{} m'.format(name, self.MIN_HEIGHT, self.MAX_HEIGHT))
-        if d < MoveTo.MIN_SPACING:
-            raise ValueError('pick_up spacing must be at least {} m'.format(MoveTo.MIN_SPACING))
         if side not in (-1.0, 1.0):
             raise ValueError('pick_up side must be -1 or 1')
         if not 0 <= pause <= self.MAX_PAUSE_S or min(lower, sweep, climb) <= 0:
@@ -283,7 +290,7 @@ class PickUp(Action):
         own_side = side if identity() == LEADER else -side
         if MoveTo()._side(drone) != own_side:
             raise ValueError('drone X order does not match the planned sides')
-        drone.check_in_room([(x - d / 2, y), (x + d / 2, y)])
+        check_targets(drone, [(x, y)], d)
         # This drone's own share must fit its phase times.
         for change, seconds in ((abs(drone.target_height - low), lower), (abs(high - low), climb)):
             if change > self.MAX_VERTICAL_SPEED * seconds + 1e-9:

@@ -116,7 +116,7 @@ def pick_up_payload(pair, drone, spacing):
     # Pickup success is assumed for now. A neural-net check of the pickup goes here:
     # mark the payload attached only if it passes, otherwise handle the failed pickup.
     drone.set_payload_attached()
-    rospy.loginfo('Payload marked as picked up')
+    rospy.loginfo('Pickup trajectory complete; payload attachment assumed, not verified')
 
 
 def search_for_drop_off(pair, drone, spacing):
@@ -183,6 +183,7 @@ def main():
     drone = Drone()
     drone.ready()
     log = run_log.start(drone, __file__, globals()) if args.log else None
+    pair = None
     try:
         if identity() == LEADER:
             pair = Leader(drone)
@@ -192,6 +193,14 @@ def main():
             rospy.loginfo('Drone spacing D = %.3f m', spacing)
             drone.record('spacing', d=spacing)
             if simulated:
+                targets = []
+                if args.sim_payload:
+                    x, y = args.sim_payload
+                    mid_y = (drone.room_xy()[1] + drone.peer_xy()[1]) / 2
+                    targets.extend([(x, mid_y), (x, y + SWEEP_PAST_M)])
+                if args.sim_drop_off:
+                    targets.append(tuple(args.sim_drop_off))
+                actions.check_targets(drone, targets, spacing)
                 rospy.logwarn('Simulated tags (id: x, y): %s', simulated)
                 simulate_tags(drone, simulated)
             step(drone, lift_off_and_hover, pair, drone)
@@ -201,10 +210,14 @@ def main():
             step(drone, deliver_to_drop_off, pair, drone, spacing)
             pair.finish()
         else:
-            follower = Follower(drone)
+            pair = Follower(drone)
             if log is not None:
-                log.add_source(follower.snapshot)
-            follower.run()
+                log.add_source(pair.snapshot)
+            pair.run()
+    except Exception as error:
+        if pair is not None:
+            pair.report_failure(error)
+        raise
     finally:
         try:
             drone.finish(hold_xy=True)

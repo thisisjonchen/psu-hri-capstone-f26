@@ -368,11 +368,16 @@ class WholeRoutineTest(unittest.TestCase):
         coordination.Leader = lambda drone: pair
         coordination.Follower = lambda drone: mock.Mock(run=lambda: calls.append('follower run'))
         controller = ModuleType('drone_controller')
-        drone = drone_mock()
+        drone = drone_mock(room_xy=lambda: (1., 2.), peer_xy=lambda: (1. + D, 2.))
         drone.finish.side_effect = lambda **kwargs: calls.append('drone finish')
         controller.Drone = mock.Mock(return_value=drone, PAYLOAD_TAG_ID=PAYLOAD, DROP_OFF_TAG_ID=DROP_OFF)
         actions = ModuleType('flight.actions')
         actions.measure_spacing = lambda drone: calls.append('measure spacing') or D
+        def check_targets(drone, targets, spacing):
+            calls.append('check targets')
+            if fail_at == 'preflight':
+                raise ValueError('outside the anchor outline')
+        actions.check_targets = self.check_targets = mock.Mock(side_effect=check_targets)
         run_log = ModuleType('flight.run_log')
         self.log = mock.Mock()
         self.log.close.side_effect = lambda: calls.append('log close')
@@ -398,8 +403,10 @@ class WholeRoutineTest(unittest.TestCase):
             main.__globals__[name] = fake(name)
         pair.land.side_effect = lambda **timing: calls.append(('land', timing))
         pair.finish.side_effect = lambda: calls.append('pair finish')
+        pair.report_failure.side_effect = lambda error: calls.append(('failed', str(error)))
         if fail_at:
-            with self.assertRaisesRegex(RuntimeError, 'step failed'):
+            error, reason = (ValueError, 'outside') if fail_at == 'preflight' else (RuntimeError, 'step failed')
+            with self.assertRaisesRegex(error, reason):
                 main()
         else:
             main()
@@ -418,12 +425,21 @@ class WholeRoutineTest(unittest.TestCase):
         self.assertEqual(self.timers, [])
 
     def test_sim_arguments_start_simulation_on_the_leader_only_and_steps_are_unchanged(self):
-        argv = ['--sim-payload', '1.2', '3.0', '--sim-drop-off', '1.2', '-4.5']
-        self.assertEqual(self.run_main('drone1', argv=argv)[:5], [
-            'measure spacing', 'lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off'])
+        argv = ['--sim-payload', '1.2', '3.0', '--sim-drop-off', '1.8', '3.2']
+        self.assertEqual(self.run_main('drone1', argv=argv)[:6], [
+            'measure spacing', 'check targets', 'lift_off_and_hover', 'center_on_payload',
+            'pick_up_payload', 'search_for_drop_off'])
+        self.assertEqual(self.check_targets.call_args[0][1:], ([(1.2, 2.), (1.2, 3.25), (1.8, 3.2)], D))
         self.assertEqual(len(self.timers), 1)
         self.assertEqual(self.run_main('drone2', argv=argv), ['follower run', 'drone finish'])
         self.assertEqual(self.timers, [], 'the follower simulates nothing')
+        self.check_targets.assert_not_called()
+
+    def test_outside_simulated_route_reports_failure_before_takeoff(self):
+        calls = self.run_main('drone1', fail_at='preflight', argv=['--sim-drop-off', '3.0', '3.2'])
+        self.assertEqual(calls, ['measure spacing', 'check targets',
+                                ('failed', 'outside the anchor outline'), 'drone finish'])
+        self.assertEqual(self.timers, [])
 
     def test_bad_sim_arguments_are_refused_before_flight(self):
         for argv in (['--sim-payload', '1.0'], ['--sim-payload', 'nan', '2'],
@@ -441,11 +457,11 @@ class WholeRoutineTest(unittest.TestCase):
                 self.assertEqual(len(self.log.add_source.call_args_list), 1, 'the handshake joins the snapshot')
         self.assertNotIn('log start', self.run_main('drone1'))
 
-    def test_any_failed_step_skips_the_rest_and_still_lands(self):
+    def test_any_failed_step_tells_the_peer_before_landing_and_skips_the_rest(self):
         for step in ('center_on_payload', 'pick_up_payload', 'search_for_drop_off', 'deliver_to_drop_off'):
             with self.subTest(step=step):
                 calls = self.run_main('drone1', fail_at=step)
-                self.assertEqual(calls[-2:], [step, 'drone finish'])
+                self.assertEqual(calls[-3:], [step, ('failed', 'step failed'), 'drone finish'])
                 self.assertNotIn('pair finish', calls, 'the follower is not told the routine ended normally')
 
 

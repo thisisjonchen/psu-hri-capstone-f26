@@ -517,6 +517,10 @@ class RoutineControlTest(unittest.TestCase):
         drone.battery_at = drone.mode_at = drone.height_at = now
         drone.PEER_DISTANCE_SECONDS = 0  # one sample: time does not advance here
         self.assertAlmostEqual(actions['measure_spacing'](drone), .762)
+        # Preflight checks both endpoints, not only a midpoint inside the room.
+        actions['check_targets'](drone, [(x, y), (x + 1., y + 1.)], 1.618)
+        with self.assertRaisesRegex(ValueError, 'outside the anchor outline'):
+            actions['check_targets'](drone, [(x + 2.5, y)], 1.618)
 
         takeoff = actions['Takeoff']()
         params = takeoff.prepare(drone, [.75])
@@ -957,7 +961,7 @@ class RoutineControlTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Flight mode changed'):
             drone.move_to(1, 3, 'map', strict=False)
 
-    def test_paired_move_flies_straight_at_the_cap_ends_on_arrival_and_continues_off_target(self):
+    def test_paired_move_flies_straight_at_the_cap_and_fails_if_off_target_at_deadline(self):
         drone = self.drone
         drone.mode, drone.height, drone.voltage = 'FLYING', .5, 16.
         drone._anchors_received(NS(header=NS(frame_id='map'), anchor_ids=['1', '2', '3', '4'],
@@ -1004,14 +1008,13 @@ class RoutineControlTest(unittest.TestCase):
         drone.move_to_at(here + drone.MOVE_ARRIVE_M + .04, 2, .2, start + 3, check)
         self.assertGreaterEqual(self.fusion.now, start + 3, 'held to the deadline')
         self.assertIsNotNone(drone.xy_anchor)
-        # Not moving and far off: the deadline logs the miss, stops and holds where it is.
+        # Not moving and far off: stop and hold before raising for the routine's recovery.
         start = self.fusion.now
-        with mock.patch.object(drone, 'record') as record:
+        with self.assertRaisesRegex(RuntimeError, 'Move did not end within 0.15 m'):
             drone.move_to_at(here + .4, 2, .2, start + 3, check)
         self.assertGreaterEqual(self.fusion.now, start + 3)
-        self.assertEqual(record.call_args[0][0], 'missed')
-        self.assertIn('Move did not end within {:.2f} m'.format(drone.move_tolerance), record.call_args[1]['message'])
         self.assertAlmostEqual(drone.xy_anchor[0], here)
+        self.assertEqual(drone.mode, 'FLYING', 'the routine owns recovery, not an automatic disarm')
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
         self.assertEqual((final.linear.x, final.linear.y), (0, 0))
         # A room position gap stops the drone and waits; it fails only past SENSOR_LOSS_SECONDS.
@@ -1032,17 +1035,23 @@ class RoutineControlTest(unittest.TestCase):
         for pose, receive in poses:
             q = pose.pose.pose.orientation
             q.x, q.y, q.z, q.w = quaternion(yaw=math.pi / 2)  # body commands rotate into the room
-        heights, speeds, follow = [], [], [True]
+        heights, speeds, failure = [], [], [None]
 
         def tick(seconds):
             twist_msgs = self.fusion.messages.get('/pidrone/desired/twist') or [twist()]
             command = twist_msgs[-1]
             speeds.append((self.fusion.now, math.hypot(command.linear.x, command.linear.y)))
             vx, vy = rotate((command.linear.x, command.linear.y), math.pi / 2)
+            if failure[0] == 'sweep':
+                vx, vy = 0., 0.
             self.fusion.now += seconds
             self.fusion.ros_now += seconds
             drone.battery_at = drone.mode_at = drone.height_at = self.fusion.now
-            if follow[0]:
+            if failure[0] == 'lower':
+                drone.height = .75
+            elif failure[0] == 'climb':
+                drone.height = min(drone.height, drone.target_height)
+            else:
                 drone.height = drone.target_height  # the altitude loop tracks the ramp
             heights.append((self.fusion.now, drone.target_height))
             for pose, receive in poses:
@@ -1085,17 +1094,26 @@ class RoutineControlTest(unittest.TestCase):
         mid = [v for t, v in speeds if lowered + pause + 1 < t < swept - 1]
         self.assertAlmostEqual(sum(mid) / len(mid), .2, delta=.03)
 
-        # A drone whose altitude lags (stuck at 0.75) is logged as missed and still follows the clock.
-        follow[0] = False
-        drone.height, drone.target_height = .75, .75
-        shift = self.fusion.now - times[0]
-        times = tuple(t + shift for t in times)
-        end2 = times[5] + pause
-        with mock.patch.object(drone, 'record') as record:
-            drone.pick_up_at((x0, y0), .4, .75, times, end2, check)
-        missed = [c[1]['message'] for c in record.call_args_list if c[0][0] == 'missed']
-        self.assertTrue(any('Pick-up lower' in m for m in missed), missed)
-        self.assertAlmostEqual(self.fusion.now, end2, delta=.15)
+        # Failure at each boundary prevents a successful return or a later phase.
+        for phase, boundary in (('lower', 2), ('sweep', 3), ('climb', None)):
+            with self.subTest(phase=phase):
+                failure[0] = phase
+                drone.height, drone.target_height = .75, .75
+                p = drone.fused_pose.pose.pose.position
+                target = (p.x, p.y + 1.)
+                shift = self.fusion.now - times[0]
+                shifted = tuple(t + shift for t in times)
+                end2 = shifted[5] + pause
+                with self.assertRaisesRegex(RuntimeError, 'Pick-up ' + phase):
+                    drone.pick_up_at(target, .4, .75, shifted, end2, check)
+                self.assertAlmostEqual(self.fusion.now, shifted[boundary] if boundary is not None else end2,
+                                       delta=.15)
+                self.assertEqual(drone.mode, 'FLYING', 'failure leaves recovery to the routine')
+                self.assertIsNotNone(drone.xy_anchor)
+                if phase == 'sweep':
+                    self.assertAlmostEqual(drone.target_height, .4, msg='a failed sweep never starts the climb')
+                    command = self.fusion.messages['/pidrone/desired/twist'][-1]
+                    self.assertEqual((command.linear.x, command.linear.y), (0., 0.))
 
 if __name__ == '__main__':
     unittest.main()

@@ -589,7 +589,8 @@ class Drone(object):
         """Paired room move in the ai-int style: fly straight at (x, y) with velocity
         move_gain x error (body frame) capped at speed, and return as soon as the drone is
         within MOVE_ARRIVE_M on each body axis, then lock X/Y. If end comes first, it locks
-        X/Y where it is, logs the miss and returns. While the room position is missing it
+        X/Y where it is and raises unless it settled within move_tolerance.
+        While the room position is missing it
         stops and waits, and raises only once it has been missing SENSOR_LOSS_SECONDS.
         check() is called every cycle."""
         frame = self._hold_pose(max_age=self.PLAN_POSE_SECONDS).header.frame_id
@@ -602,6 +603,7 @@ class Drone(object):
                 msg = self._hold_pose(required=False, allow_prediction=True)
                 if msg is None:
                     # Position gap: stop and wait for it to return.
+                    settled_since = None
                     self._hold_pose(max_age=self.SENSOR_LOSS_SECONDS)
                     self.twist_pub.publish(Twist())
                     if time.time() >= end:
@@ -635,7 +637,7 @@ class Drone(object):
         if arrived or (settled_since is not None and end - settled_since >= self.altitude_settle):
             rospy.loginfo('Move reached %.3f, %.3f (target %.3f, %.3f)', p.x, p.y, x, y)
         else:
-            self._missed('Move did not end within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
+            raise RuntimeError('Move did not end within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
                 self.move_tolerance, x, y, p.x, p.y))
 
     def _ramp_altitude(self, h0, height, start, seconds, now):
@@ -650,8 +652,8 @@ class Drone(object):
         lowered, sweep start, swept, climb start, climbed); the gaps between them are the
         pauses. The height ramps at a constant rate and the sweep follows a setpoint moving
         at a constant speed, so both drones stay side by side. A drone off its timed path at
-        a phase end is logged as 'missed' and keeps following the clock. check() is called
-        every cycle."""
+        a phase boundary raises so the handshake reports failure before the next phase.
+        check() is called every cycle."""
         lower_at, lowered, sweep_at, swept, climb_at, climbed = times
         h0 = self.target_height
         if self.xy_anchor is None:
@@ -670,7 +672,7 @@ class Drone(object):
 
         def check_height(phase, height):
             if abs(self.height - height) > self.altitude_tolerance:
-                self._missed('Pick-up {}: at {:.2f} m, not within {:.2f} m of {:.2f} m'.format(
+                raise RuntimeError('Pick-up {}: at {:.2f} m, not within {:.2f} m of {:.2f} m'.format(
                     phase, self.height, self.altitude_tolerance, height))
 
         # Lower (and pause), holding X/Y.
@@ -713,7 +715,7 @@ class Drone(object):
         self.lock_xy()
         p = self.fused_pose.pose.pose.position
         if math.hypot(target[0] - p.x, target[1] - p.y) > self.move_tolerance:
-            self._missed('Pick-up sweep ended at ({:.2f}, {:.2f}), not within {:.2f} m of ({:.2f}, {:.2f})'.format(
+            raise RuntimeError('Pick-up sweep ended at ({:.2f}, {:.2f}), not within {:.2f} m of ({:.2f}, {:.2f})'.format(
                 p.x, p.y, self.move_tolerance, target[0], target[1]))
         # Pause, then climb, then hold until the end, holding X/Y.
         wait_until(end, lambda now: (low, high, climb_at, climbed - climb_at, now))
