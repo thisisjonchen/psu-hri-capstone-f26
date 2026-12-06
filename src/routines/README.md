@@ -96,8 +96,8 @@ finally:
     drone.finish(hold_xy=True)         # lands unsynchronized if a block failed
 ```
 
-- `lead_s` (2-60 s): the start is this far in the future. The follower accepts only
-  with at least 1 s left; the leader runs only if it has the acceptance 0.5 s before.
+- `lead_s` (1-60 s): the start is this far in the future. The follower accepts only
+  with at least 0.5 s left; the leader runs only if it has the acceptance 0.3 s before.
 - `hold_s` (0-300 s): after the action, both hold X/Y. If no next plan starts by
   `end + hold_s`, both land. Propose the next plan right away; use `lead_s` to wait.
   Don't call `drone.hover()` or other `Drone` motion between blocks.
@@ -150,7 +150,7 @@ Read the routine's terminal output (and the PID/FC windows for refusals). Common
 | `Peer plan status is stale` / `missing` | Relay or Wi-Fi dropped status for more than 3 s; each drone lands itself. |
 | `Peer clock is X ms off` / `Clock offset to the peer is missing/stale` | Clocks differ by over 250 ms, or the relay has too few plan statuses; check chrony on both drones (`tools/clock/`). |
 | `Plan N rejected: …` (other) | The follower failed the block's `validate` (not held, battery, stale EKF, plan shorter than its own descent); the reason text says which. |
-| `Plan N cancelled: no acceptance 0.5 s before start` | The follower's acceptance arrived late; increase `lead_s` or check the relay. |
+| `Plan N cancelled: no acceptance 0.3 s before start` | The follower's acceptance arrived late; increase `lead_s` or check the relay. |
 | `No new plan started within the hold` | The leader did something other than propose the next block before `end + hold_s`. |
 | `Drones are X m apart, closer than 0.5 m` | The drones came within 0.5 m of each other in flight (checked every cycle of every plan and hold, using the relay's peer position); both land. |
 | `X order does not match` / `not side by side` / `outside the anchor outline` | The drones are out of formation or the midpoint is too close to a wall; reposition, or choose a midpoint with both `x ± d/2` inside the anchors. `Peer position is missing/stale` means the relay is not streaming poses. |

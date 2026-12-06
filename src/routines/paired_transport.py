@@ -28,7 +28,7 @@ from flight.coordination import LEADER, Follower, Leader, identity
 from flight.drone_controller import Drone
 
 # Between steps
-STEP_LEAD_S = 5.0  # notice before each step starts (2-60 s); the drones hover meanwhile
+STEP_LEAD_S = 2.0  # notice before each step starts (1-60 s); the drones hover meanwhile
 HOLD_PAD_S = 15.0  # slack for proposing the next step before the hold expires
 
 # Step 1: paired lift-off and hover

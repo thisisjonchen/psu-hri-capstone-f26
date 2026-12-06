@@ -21,9 +21,9 @@ try:
 except ImportError:
     from urlparse import urlparse
 
-ACCEPT_MARGIN_S = 1.0   # follower accepts only with this much time before the start
-COMMIT_MARGIN_S = 0.5   # leader needs the acceptance this long before the start
-MIN_LEAD_S = 2.0        # shortest lead time a routine may request
+ACCEPT_MARGIN_S = 0.5   # follower accepts only with this much time before the start
+COMMIT_MARGIN_S = 0.3   # leader needs the acceptance this long before the start
+MIN_LEAD_S = 1.0        # shortest lead time a routine may request
 MAX_LEAD_S = 60.0       # follower rejects starts further away (clock fault)
 MAX_HOLD_S = 300.0      # longest hold a plan may request after its action
 START_CONFIRM_S = 3.0   # peer must report executing this soon after the start
@@ -302,7 +302,7 @@ class Leader(Handshake):
         if name not in ACTIONS:
             raise ValueError('Unknown action: {}'.format(name))
         if math.isnan(lead_s) or not MIN_LEAD_S <= lead_s <= MAX_LEAD_S:
-            raise ValueError('Lead time must be {:.0f}-{:.0f} s'.format(MIN_LEAD_S, MAX_LEAD_S))
+            raise ValueError('Lead time must be {:g}-{:g} s'.format(MIN_LEAD_S, MAX_LEAD_S))
         valid_hold(hold_s)
         action = ACTIONS[name]
         params = [float(value) for value in action.prepare(self.drone, [float(value) for value in params])]

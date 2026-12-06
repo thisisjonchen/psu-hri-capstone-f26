@@ -226,7 +226,7 @@ class HandshakeTest(unittest.TestCase):
                 start = self.now + 3
                 self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
                                (1, 'rejected') if reply == 'rejected' else
-                               (1, 'accepted') if now >= start - .4 else (0, 'idle'))
+                               (1, 'accepted') if now >= start - .2 else (0, 'idle'))  # inside COMMIT_MARGIN_S
                 with self.assertRaisesRegex(RuntimeError, '-300 ms off' if reply == 'clock' else 'cancelled'):
                     leader.run('wait', [2], 3, 10)
                 self.assertEqual(self.states(leader)[-1], 'failed' if reply == 'clock' else 'cancelled')
@@ -254,7 +254,7 @@ class HandshakeTest(unittest.TestCase):
                 if case == 'unlocked':
                     self.drone.mode = 'FLYING'
                 follower._plan_received(NS(plan_id=1, action='fly' if case == 'unknown' else 'wait',
-                                           params=[2], hold_s=10, start_time=Stamp(self.now + (.9 if case == 'short' else 5))))
+                                           params=[2], hold_s=10, start_time=Stamp(self.now + (.4 if case == 'short' else 5))))  # .4 s < ACCEPT_MARGIN_S
                 with self.assertRaisesRegex(RuntimeError, 'rejected'):
                     follower.run()
                 self.assertEqual(self.states(follower)[-1], 'rejected')

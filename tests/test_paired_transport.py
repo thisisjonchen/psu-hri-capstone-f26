@@ -210,12 +210,12 @@ class DeliverToDropOffTest(unittest.TestCase):
         self.fresher = (2.25, 2.68, 105.0)
         self.step(self.pair, self.drone, D)
         self.assertEqual(self.calls, [('move', 2.1, 2.3, D, .2), ('move', 2.25, 2.68, D, .2),
-                                      ('land', {'lead_s': 5.0, 'hold_s': 15.0})])
+                                      ('land', {'lead_s': 2.0, 'hold_s': 15.0})])
 
     def test_without_a_fresher_reading_lands_on_the_original_location(self):
         self.step(self.pair, self.drone, D)
         self.assertEqual(self.calls[1:], [('move', 2.2, 2.6, D, .2),
-                                          ('land', {'lead_s': 5.0, 'hold_s': 15.0})])
+                                          ('land', {'lead_s': 2.0, 'hold_s': 15.0})])
 
     def test_failed_move_does_not_start_the_paired_landing(self):
         self.pair.move_to.side_effect = RuntimeError('Peer plan status is stale')
