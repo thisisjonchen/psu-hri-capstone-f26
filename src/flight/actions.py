@@ -48,7 +48,7 @@ class Takeoff(Action):
     """
     name = 'takeoff'
     finishes_early = True
-    MIN_HEIGHT, MAX_HEIGHT = 0.25, 1.0
+    MIN_HEIGHT, MAX_HEIGHT = 0.25, 1.05
     MAX_SECONDS = 60.0
 
     def prepare(self, drone, params):

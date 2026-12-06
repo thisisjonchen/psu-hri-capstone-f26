@@ -26,13 +26,13 @@ class ActionsTest(unittest.TestCase):
 
     def test_takeoff_plan_allows_the_solo_takeoff_window_and_rejects_unsafe_starts(self):
         takeoff = self.actions['Takeoff']()
-        params = takeoff.prepare(self.drone, [.5])
+        params = takeoff.prepare(self.drone, [1.05])
         self.assertEqual(params[1], 1 + 20)
         takeoff.validate(self.drone, params)
         self.assertEqual(takeoff.duration(params), params[1])
         stale = mock.Mock(side_effect=RuntimeError('Fused position is missing/stale'))
         for change, bad, reason in [
-                ({}, [1.2, 20], 'height'), ({}, [.5, 6], 'needs'), ({'mode': 'FLYING'}, params, 'disarmed'),
+                ({}, [1.06, 20], 'height'), ({}, [.5, 6], 'needs'), ({'mode': 'FLYING'}, params, 'disarmed'),
                 ({'voltage': 15.}, params, 'battery'), ({'_hold_pose': stale}, params, 'stale')]:
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex((ValueError, RuntimeError), reason):
@@ -56,12 +56,12 @@ class ActionsTest(unittest.TestCase):
         leader = fake_drone(mode='FLYING', PLAN_POSE_SECONDS=2., target_height=.75, check_in_room=room.append,
                             room_xy=lambda max_age: (1.11, .8), peer_xy=lambda max_age: (1.89, .8))
         # Midpoint to (1.5, 2.5): each drone sweeps 1.7 m straight ahead (+Y).
-        params = pick_up.prepare(leader, [1.5, 2.5, .78, .4, .75, .2, .15, .5])
-        self.assertEqual(params[:6], [1.5, 2.5, .78, -1., .4, .75])
+        params = pick_up.prepare(leader, [1.5, 2.5, .78, .4, 1.05, .2, .15, .5])
+        self.assertEqual(params[:6], [1.5, 2.5, .78, -1., .4, 1.05])
         lower, sweep, climb, pause = params[6:]
         self.assertAlmostEqual(lower, .35 / .15)
         self.assertAlmostEqual(sweep, 1.7 / .2)
-        self.assertAlmostEqual(climb, .35 / .15)
+        self.assertAlmostEqual(climb, .65 / .15)
         self.assertEqual(pause, .5)
         self.assertAlmostEqual(pick_up.duration(params), lower + sweep + climb + 1.5)
         times, end = pick_up.times(100., params)
@@ -80,6 +80,7 @@ class ActionsTest(unittest.TestCase):
         for change, bad, reason in [
                 ({}, params[:6] + [lower, sweep, climb, 6.], 'pauses'),
                 ({}, params[:4] + [.1] + params[5:], 'low height'),
+                ({}, params[:5] + [1.06] + params[6:], 'high height'),
                 ({'target_height': 1.0}, params, 'over 0.2 m/s'),          # its own descent would be too fast
                 ({'room_xy': lambda max_age: (1.89, -1.)}, params, 'sweep needs'),  # too far to sweep in time
                 ({'mode': 'HOVER'}, params, 'in flight'),
