@@ -143,6 +143,10 @@ For simulated transport, the centering, pickup sweep and drop-off targets suppli
 the command line are checked for both drones before takeoff. Pickup completion checks
 verify the trajectory; physical payload attachment is still assumed.
 
+Paired transport shows each drone's current stage path on the dashboard map, updating
+for centering, pickup, search hops, delivery and landing. Vertical moves share one XY
+point on the top-down map. Paths clear on disarm.
+
 ## Troubleshooting a routine that won't start or stops early
 
 Read the routine's terminal output (and the PID/FC windows for refusals). Common causes:

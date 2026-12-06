@@ -42,3 +42,27 @@ def room_path(frame, points):
         pose.pose.orientation.w = 1.0
         path.poses.append(pose)
     return path
+
+
+class RoutinePath(object):
+    """Keep the current planned path visible while its drone is armed or flying."""
+
+    def __init__(self, drone):
+        self.drone = drone
+        self.path = None
+        self.publisher = rospy.Publisher('/pidrone/routine/path', Path, queue_size=1, latch=True)
+        self.timer = rospy.Timer(rospy.Duration(1.0), self.publish)
+
+    def set(self, frame, points):
+        self.path = room_path(frame, points)
+        self.publish(None)
+
+    def publish(self, _event):
+        if self.path is not None and self.drone.mode in ('ARMED', 'FLYING'):
+            try:
+                self.publisher.publish(self.path)
+            except rospy.ROSException as error:
+                rospy.logwarn_throttle(5, 'Could not publish routine path: %s', error)
+
+    def shutdown(self):
+        self.timer.shutdown()

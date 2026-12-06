@@ -44,8 +44,11 @@ def flight_modules(actions, coordination, controller, run_log=None):
     package = ModuleType('flight')
     package.actions, package.coordination, package.drone_controller = actions, coordination, controller
     package.run_log = run_log
+    room_course = ModuleType('flight.room_course')
+    room_course.RoutinePath = mock.Mock()
     return {'flight': package, 'flight.actions': actions, 'flight.coordination': coordination,
-            'flight.drone_controller': controller, 'flight.run_log': run_log}
+            'flight.drone_controller': controller, 'flight.run_log': run_log,
+            'flight.room_course': room_course}
 
 
 def load(name, now=lambda: 100.0):
@@ -369,6 +372,7 @@ class WholeRoutineTest(unittest.TestCase):
         self.log.close.side_effect = lambda: calls.append('log close')
         run_log.start = lambda drone, routine_file, namespace: calls.append('log start') or self.log
         modules = flight_modules(actions, coordination, controller, run_log)
+        self.paths = modules['flight.room_course'].RoutinePath.return_value
         for patch in (mock.patch.dict(sys.modules, dict(modules, rospy=rospy)),
                       mock.patch.object(sys, 'argv', [SCRIPT, '--fly'] + list(argv))):
             patch.start()
@@ -437,6 +441,7 @@ class WholeRoutineTest(unittest.TestCase):
                 calls = self.run_main(role, fail_at=fail_at, argv=['--log'])
                 self.assertEqual(calls[0], 'log start')
                 self.assertEqual(calls[-2:], ['drone finish', 'log close'])
+                self.paths.shutdown.assert_called_once_with()
                 self.assertEqual(len(self.log.add_source.call_args_list), 1, 'the handshake joins the snapshot')
         self.assertNotIn('log start', self.run_main('drone1'))
 

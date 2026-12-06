@@ -60,6 +60,19 @@ class RoutineControlTest(unittest.TestCase):
         local = self.fusion.messages['pidrone/localization/odometry'][-1]
         self.drone._local_received(copy.deepcopy(local))
 
+    def enable_paths(self):
+        self.ros.ROSException = type('ROSException', (Exception,), {})
+        sys.modules['geometry_msgs.msg'].PoseStamped = lambda: NS(header=NS(), pose=Pose().pose.pose)
+        sys.modules['nav_msgs.msg'].Path = lambda: NS(header=NS(), poses=[])
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'flight', 'room_course.py')
+        self.drone.routine_path = runpy.run_path(script)['RoutinePath'](self.drone)
+        self.addCleanup(self.drone.routine_path.shutdown)
+        return self.fusion.messages['/pidrone/routine/path']
+
+    def path_points(self, path):
+        self.assertEqual(path.header.frame_id, 'map')
+        return [(p.pose.position.x, p.pose.position.y, p.pose.position.z) for p in path.poses]
+
     def test_console_hides_only_empty_handshake_warning_and_preserves_saved_logs(self):
         console_output, saved_output = io.StringIO(), io.StringIO()
         console = RosConsoleHandler(console_output)
@@ -365,6 +378,7 @@ class RoutineControlTest(unittest.TestCase):
 
     def test_landing_with_stale_local_position_keeps_hold_until_disarm(self):
         drone = self.drone
+        paths = self.enable_paths()
         drone.lock_xy()
         drone.mode = 'FLYING'
         drone.height, drone.ground_height = .25, .05
@@ -388,6 +402,10 @@ class RoutineControlTest(unittest.TestCase):
         self.ros.sleep = tick
         self.assertAlmostEqual(drone.landing_seconds(), .05 / .15 + .1 / .1 + 1)
         drone.land(hold_xy=True)
+        self.assertEqual(self.path_points(paths[-1]), [(1., 2., .25), (1., 2., .05)])
+        count = len(paths)
+        drone.routine_path.publish(None)
+        self.assertEqual(len(paths), count, 'disarmed drones stop announcing their route')
         self.assertEqual(drone.mode, 'DISARMED')
         self.assertIsNone(drone.xy_anchor)
         self.assertIsNone(controller.altitude.landing_ground)
@@ -666,6 +684,7 @@ class RoutineControlTest(unittest.TestCase):
 
     def test_timed_takeoff_flies_after_arming_and_logs_a_miss_at_the_plan_end(self):
         drone = self.drone
+        paths = self.enable_paths()
         self.globals['Mode'] = lambda name: NS(mode=name)
         outside = .5 - drone.altitude_tolerance - .05  # just outside the height band
         # (height reached, seconds after start it is reached, error)
@@ -691,6 +710,7 @@ class RoutineControlTest(unittest.TestCase):
                         receive(pose)
                     if drone.mode == 'FLYING':
                         drone.height = final if self.fusion.now > start + reached else .2
+                    drone.routine_path.publish(None)
 
                 drone.mode_pub.publish = mode
                 drone.takeoff_pub.publish = lambda msg: events.setdefault('height', (self.fusion.now, msg.data))
@@ -706,6 +726,7 @@ class RoutineControlTest(unittest.TestCase):
                     continue
                 self.assertAlmostEqual(drone.takeoff_seconds(.5), 1 + .45 / drone.takeoff_rate)
                 drone.takeoff_at(.5, start, start + 8.5, check)
+                self.assertEqual(self.path_points(paths[-1]), [(1., 2., .05), (1., 2., .5)])
                 self.assertEqual(events['ARMED'], start)
                 self.assertAlmostEqual(events['FLYING'], start + 1)
                 when, height = events['height']
@@ -963,7 +984,9 @@ class RoutineControlTest(unittest.TestCase):
 
     def test_paired_move_flies_straight_at_the_cap_and_fails_if_off_target_at_deadline(self):
         drone = self.drone
+        paths = self.enable_paths()
         drone.mode, drone.height, drone.voltage = 'FLYING', .5, 16.
+        drone.target_height = .5
         drone._anchors_received(NS(header=NS(frame_id='map'), anchor_ids=['1', '2', '3', '4'],
                                    positions=[NS(x=x, y=y) for x, y in ((0, 0), (4, 0), (4, 6), (0, 6))]))
         drone.check_in_room([(1.4, 2)])
@@ -995,6 +1018,11 @@ class RoutineControlTest(unittest.TestCase):
         x0 = drone.fused_pose.pose.pose.position.x
         check, start = mock.Mock(), self.fusion.now
         drone.move_to_at(x0 + .4, 2, .2, start + 30, check)  # 0.4 m at a 0.20 m/s cap
+        self.assertEqual(self.path_points(paths[-1]), [(x0, 2., .5), (x0 + .4, 2., .5)])
+        preview = paths[-1]
+        drone.routine_path.publish(None)
+        self.assertEqual(paths[-1].header.stamp.to_sec(), preview.header.stamp.to_sec(),
+                         'refresh the same plan without changing its creation time')
         p = drone.fused_pose.pose.pose.position
         self.assertLessEqual(max(abs(p.x - (x0 + .4)), abs(p.y - 2)), drone.MOVE_ARRIVE_M + 1e-9)
         self.assertLess(self.fusion.now - start, 8, 'done on arrival, long before the 30 s deadline')
@@ -1005,7 +1033,11 @@ class RoutineControlTest(unittest.TestCase):
         # Not moving: inside move_tolerance but never within MOVE_ARRIVE_M passes at the deadline.
         moving[0], start = False, self.fusion.now
         here = drone.fused_pose.pose.pose.position.x
-        drone.move_to_at(here + drone.MOVE_ARRIVE_M + .04, 2, .2, start + 3, check)
+        # A display transport failure must not abort the actual move.
+        with mock.patch.object(drone.routine_path.publisher, 'publish', side_effect=self.ros.ROSException('closed')):
+            drone.move_to_at(here + drone.MOVE_ARRIVE_M + .04, 2, .2, start + 3, check)
+        self.assertEqual(self.path_points(drone.routine_path.path)[-1],
+                         (here + drone.MOVE_ARRIVE_M + .04, 2., .5))
         self.assertGreaterEqual(self.fusion.now, start + 3, 'held to the deadline')
         self.assertIsNotNone(drone.xy_anchor)
         # Not moving and far off: stop and hold before raising for the routine's recovery.
@@ -1029,6 +1061,7 @@ class RoutineControlTest(unittest.TestCase):
 
     def test_pick_up_follows_one_timeline_lower_sweep_climb_without_waiting(self):
         drone = self.drone
+        paths = self.enable_paths()
         drone.mode, drone.height, drone.target_height, drone.voltage = 'FLYING', .75, .75, 16.
         poses = [(copy.deepcopy(drone.fused_pose), drone._fused_received),
                  (copy.deepcopy(drone.local_pose), drone._local_received)]
@@ -1073,6 +1106,10 @@ class RoutineControlTest(unittest.TestCase):
         check = mock.Mock()
         with mock.patch.object(drone, 'record') as record:
             drone.pick_up_at((x0, y0 + 1.0), .4, .75, times, end, check)
+        self.assertEqual(self.path_points(paths[0]),
+                         [(x0, y0, .75), (x0, y0, .4), (x0, y0 + 1., .4), (x0, y0 + 1., .75)])
+        self.assertEqual(self.path_points(paths[1])[-2:], [(x0, y0 + 1., .4), (x0, y0 + 1., .75)])
+        self.assertEqual([p[2] for p in self.path_points(paths[2])], [.4, .75])
         self.assertAlmostEqual(self.fusion.now, end, delta=.15, msg='ends on the shared clock, not on arrival')
         self.assertTrue(check.called)
         self.assertEqual([c for c in record.call_args_list if c[0][0] == 'missed'], [], 'on schedule: nothing missed')

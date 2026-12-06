@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from flight import actions, run_log  # actions registers the paired blocks
 from flight.coordination import LEADER, Follower, Leader, identity
 from flight.drone_controller import Drone
+from flight.room_course import RoutinePath
 
 # Between steps
 STEP_LEAD_S = 2.0  # notice before each step starts (1-60 s); the drones hover meanwhile
@@ -182,6 +183,7 @@ def main():
     rospy.init_node('paired_transport', disable_signals=True)
     drone = Drone()
     drone.ready()
+    drone.routine_path = RoutinePath(drone)
     log = run_log.start(drone, __file__, globals()) if args.log else None
     pair = None
     try:
@@ -222,6 +224,7 @@ def main():
         try:
             drone.finish(hold_xy=True)
         finally:
+            drone.routine_path.shutdown()
             if log is not None:
                 log.close()
 

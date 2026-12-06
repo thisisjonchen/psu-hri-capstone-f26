@@ -517,7 +517,7 @@ class FleetMap {
       const path = this.routinePaths[id];
       const dip = route.data.length && path && path.dip;
       [[marker, 'Drone ' + id.slice(-1), -12], [dataset.data[0], 'D' + id.slice(-1) + ' target', -12],
-        [route.data[0], 'D' + id.slice(-1) + ' Home', 18],
+        [route.data[0], 'D' + id.slice(-1) + ' path start', 18],
         [dip, dip && 'D' + id.slice(-1) + ' dip · ' + dip.z.toFixed(2) + ' m', -12]].forEach(([point, label, offset]) => {
         if (!point) return;
         const p = this.targetPixel(point);

@@ -90,6 +90,7 @@ class Drone(object):
         self.low_flight_v = flight['low_flight_v']
         self.land_disarm_clearance = flight['land_disarm_clearance_m']
         self.log = None  # run_log.RunLog when the routine runs with --log
+        self.routine_path = None  # optional room_course.RoutinePath for stage previews
         self.mode = None
         self.mode_at = 0
         self.height = None
@@ -546,6 +547,28 @@ class Drone(object):
         return (max(0.0, above - slow) / self.landing_rate
                 + final / self.landing_final_rate + self.TOUCHDOWN_STALL_SECONDS)
 
+    def _show_path(self, target_xy=None, heights=()):
+        """Preview a vertical move, XY move, or lower/sweep/climb using current room XY.
+
+        For an XY move, heights are the departure and arrival heights. The
+        preview uses existing telemetry and never changes a flight target.
+        """
+        if self.routine_path is None or self.fused_pose is None:
+            return
+        pose = self.fused_pose
+        p = pose.pose.pose.position
+        points = [(p.x, p.y, self.height)]
+        if target_xy is None:
+            points.extend((p.x, p.y, height) for height in heights)
+        else:
+            height = self.target_height if not heights else heights[0]
+            if heights:
+                points.append((p.x, p.y, height))
+            x, y = target_xy
+            points.append((x, y, height))
+            points.extend((x, y, height) for height in heights[1:])
+        self.routine_path.set(pose.header.frame_id, points)
+
     def takeoff_at(self, height, start, end, check):
         """Timed takeoff for paired plans: arm at start, fly at start + ARM_SECONDS
         holding X/Y, ramp to height at takeoff_rate, and return once the ramp is done and the
@@ -555,6 +578,7 @@ class Drone(object):
         self._check_ground_start()
         self._hold_pose(max_age=self.PLAN_POSE_SECONDS)              # EKF room estimate ready
         self._hold_pose(local=True, max_age=self.PLAN_POSE_SECONDS)  # EKF local estimate ready
+        self._show_path(heights=(height,))
         fly_at = start + self.ARM_SECONDS
         ramped = start + self.takeoff_seconds(height)
         self.takeoff_pub.publish(Float32(data=height))
@@ -594,6 +618,7 @@ class Drone(object):
         stops and waits, and raises only once it has been missing SENSOR_LOSS_SECONDS.
         check() is called every cycle."""
         frame = self._hold_pose(max_age=self.PLAN_POSE_SECONDS).header.frame_id
+        self._show_path(target_xy=(x, y))
         self.unlock_xy()
         settled_since = arrived = None
         try:
@@ -659,6 +684,8 @@ class Drone(object):
         if self.xy_anchor is None:
             self.lock_xy()
 
+        self._show_path(target_xy=target, heights=(low, high))
+
         def wait_until(deadline, height_target):
             while True:
                 check()
@@ -682,6 +709,7 @@ class Drone(object):
         # the setpoint's velocity plus move_gain x the remaining error.
         p0 = self._hold_pose(max_age=self.SENSOR_LOSS_SECONDS).pose.pose.position
         start_xy, target = np.array((p0.x, p0.y)), np.asarray(target, dtype=float)
+        self._show_path(target_xy=target, heights=(low, high))
         span = max(swept - sweep_at, 1e-6)
         feed = (target - start_xy) / span
         self.unlock_xy()
@@ -718,6 +746,7 @@ class Drone(object):
             raise RuntimeError('Pick-up sweep ended at ({:.2f}, {:.2f}), not within {:.2f} m of ({:.2f}, {:.2f})'.format(
                 p.x, p.y, self.move_tolerance, target[0], target[1]))
         # Pause, then climb, then hold until the end, holding X/Y.
+        self._show_path(heights=(high,))
         wait_until(end, lambda now: (low, high, climb_at, climbed - climb_at, now))
         check_height('climb', high)
         rospy.loginfo('Pick-up done at %.2f m', self.height)
@@ -731,6 +760,7 @@ class Drone(object):
         if self.xy_anchor is None:
             self.lock_xy()
         h0, span = self.target_height, arrive - start
+        self._show_path(heights=(height,))
         settled_since = None
         while True:
             check()
@@ -1042,6 +1072,7 @@ class Drone(object):
         self._check_flight('landing', check_battery=False)
         if not 0 <= self.ground_height <= self.max_floor_height:
             raise RuntimeError('Invalid preflight floor height')
+        self._show_path(heights=(self.ground_height,))
         if deadline is None:
             # Allow a slower-than-commanded descent before requiring manual recovery.
             deadline = time.time() + max(10.0, max(0.0, self.height - self.ground_height) / 0.05 + 5.0)
