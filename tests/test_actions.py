@@ -50,6 +50,49 @@ class ActionsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     land.validate(fake_drone(**dict(vars(drone), **change)), bad)
 
+    def test_pick_up_is_one_plan_with_a_fixed_timeline_each_drone_checks_its_share(self):
+        pick_up = self.actions['PickUp']()
+        room = []
+        leader = fake_drone(mode='FLYING', PLAN_POSE_SECONDS=2., target_height=.75, check_in_room=room.append,
+                            room_xy=lambda max_age: (1.11, .8), peer_xy=lambda max_age: (1.89, .8))
+        # Midpoint to (1.5, 2.5): each drone sweeps 1.7 m straight ahead (+Y).
+        params = pick_up.prepare(leader, [1.5, 2.5, .78, .4, .75, .2, .15, .5])
+        self.assertEqual(params[:6], [1.5, 2.5, .78, -1., .4, .75])
+        lower, sweep, climb, pause = params[6:]
+        self.assertAlmostEqual(lower, .35 / .15)
+        self.assertAlmostEqual(sweep, 1.7 / .2)
+        self.assertAlmostEqual(climb, .35 / .15)
+        self.assertEqual(pause, .5)
+        self.assertAlmostEqual(pick_up.duration(params), lower + sweep + climb + 1.5)
+        times, end = pick_up.times(100., params)
+        self.assertEqual(len(times), 6)
+        self.assertAlmostEqual(times[1], 100 + lower)
+        self.assertAlmostEqual(times[2], times[1] + .5, msg='pause after lowering')
+        self.assertAlmostEqual(times[4], times[3] + .5, msg='pause after the sweep')
+        self.assertAlmostEqual(end, times[5] + .5, msg='pause after the climb')
+        self.assertAlmostEqual(end, 100 + pick_up.duration(params))
+        pick_up.validate(leader, params)
+        self.assertEqual(room[-1], [(1.5 - .39, 2.5), (1.5 + .39, 2.5)])
+        # The follower runs the same plan from the other side.
+        self.role = 'drone2'
+        follower = fake_drone(**dict(vars(leader), room_xy=lambda max_age: (1.89, .8), peer_xy=lambda max_age: (1.11, .8)))
+        pick_up.validate(follower, params)
+        for change, bad, reason in [
+                ({}, params[:6] + [lower, sweep, climb, 6.], 'pauses'),
+                ({}, params[:4] + [.1] + params[5:], 'low height'),
+                ({'target_height': 1.0}, params, 'over 0.2 m/s'),          # its own descent would be too fast
+                ({'room_xy': lambda max_age: (1.89, -1.)}, params, 'sweep needs'),  # too far to sweep in time
+                ({'mode': 'HOVER'}, params, 'in flight'),
+                ({'room_xy': lambda max_age: (.5, .8)}, params, 'X order')]:
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(ValueError, reason):
+                    pick_up.validate(fake_drone(**dict(vars(follower), **change)), bad)
+        for bad, reason in [([1.5, 2.5, .78, .4, .75, .3, .15, .5], 'sweep speed'),
+                            ([1.5, 2.5, .78, .4, .75, .2, .25, .5], 'vertical speed')]:
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(ValueError, reason):
+                    pick_up.prepare(leader, bad)
+
     def test_move_plan_assigns_sides_by_x_order_and_targets_ignore_drift(self):
         move = self.actions['MoveTo']()
         room = []

@@ -73,37 +73,30 @@ class PickUpPayloadTest(unittest.TestCase):
         self.drone = drone_mock(tag_xy=lambda tag_id: self.tags[tag_id])
         self.drone.set_payload_attached.side_effect = lambda: self.calls.append(('attached',))
 
-        def block(name):
-            def run(*params, **timing):
-                self.calls.append((name,) + params)
-                self.assertGreaterEqual(timing['hold_s'], timing['lead_s'], 'hold covers the next lead')
-                self.tags[PAYLOAD] = (2.3, 3.4)  # a newer, different reading arrives meanwhile
-            return run
-        self.pair.move_to_altitude.side_effect = block('altitude')
-        self.pair.move_to.side_effect = block('move')
+        def pick_up(*params, **timing):
+            self.calls.append(('pick_up',) + params)
+            self.assertGreaterEqual(timing['hold_s'], timing['lead_s'], 'hold covers the next lead')
+            self.tags[PAYLOAD] = (2.3, 3.4)  # a newer, different reading arrives meanwhile
+        self.pair.pick_up.side_effect = pick_up
 
-    def test_lowers_sweeps_past_the_locked_payload_climbs_in_place_then_marks_attached(self):
+    def test_one_handshake_lowers_sweeps_past_the_locked_payload_climbs_then_marks_attached(self):
         self.step(self.pair, self.drone, D)
-        self.assertEqual(self.calls, [('altitude', .4), ('move', 2.0, 3.25, D, .2),
-                                      ('altitude', .75), ('attached',)])
+        self.assertEqual(self.calls, [('pick_up', 2.0, 3.25, D, .4, .75, .2, .15, .5), ('attached',)])
+        self.pair.move_to.assert_not_called()
+        self.pair.move_to_altitude.assert_not_called()
 
     def test_sweep_target_is_ahead_in_y_and_heights_are_inside_the_paired_limits(self):
         self.step(self.pair, self.drone, D)
-        sweep = self.calls[1]
-        self.assertGreaterEqual(sweep[2] - 3.0, .25, 'at least 0.25 m past the payload')
-        for call in (self.calls[0], self.calls[2]):
-            self.assertTrue(.25 <= call[1] <= 1.0)
-        self.assertLess(self.calls[0][1], self.calls[2][1], 'sweep is lower than the carry height')
+        _, x, y, d, low, high, speed, vz, pause = self.calls[0]
+        self.assertGreaterEqual(y - 3.0, .25, 'at least 0.25 m past the payload')
+        self.assertTrue(.25 <= low < high <= 1.0, 'sweep is lower than the carry height')
+        self.assertTrue(0 < speed <= .25 and 0 < vz <= .2 and 0 <= pause <= 5)
 
-    def test_failed_block_never_marks_the_payload_attached(self):
-        for failing in ('move_to_altitude', 'move_to'):
-            with self.subTest(failing=failing):
-                self.calls[:] = []
-                self.tags[PAYLOAD] = (2.0, 3.0)
-                getattr(self.pair, failing).side_effect = RuntimeError('Peer plan status is stale')
-                with self.assertRaisesRegex(RuntimeError, 'stale'):
-                    self.step(self.pair, self.drone, D)
-                self.assertNotIn(('attached',), self.calls)
+    def test_failed_pick_up_never_marks_the_payload_attached(self):
+        self.pair.pick_up.side_effect = RuntimeError('Peer plan status is stale')
+        with self.assertRaisesRegex(RuntimeError, 'stale'):
+            self.step(self.pair, self.drone, D)
+        self.assertNotIn(('attached',), self.calls)
 
     def test_unlocated_payload_fails_before_any_motion(self):
         self.tags.clear()

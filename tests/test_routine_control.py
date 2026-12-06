@@ -1024,5 +1024,78 @@ class RoutineControlTest(unittest.TestCase):
         self.assertLess(self.fusion.now - start, drone.SENSOR_LOSS_SECONDS + .5)
         poses.extend(poses_backup)
 
+    def test_pick_up_follows_one_timeline_lower_sweep_climb_without_waiting(self):
+        drone = self.drone
+        drone.mode, drone.height, drone.target_height, drone.voltage = 'FLYING', .75, .75, 16.
+        poses = [(copy.deepcopy(drone.fused_pose), drone._fused_received),
+                 (copy.deepcopy(drone.local_pose), drone._local_received)]
+        for pose, receive in poses:
+            q = pose.pose.pose.orientation
+            q.x, q.y, q.z, q.w = quaternion(yaw=math.pi / 2)  # body commands rotate into the room
+        heights, speeds, follow = [], [], [True]
+
+        def tick(seconds):
+            twist_msgs = self.fusion.messages.get('/pidrone/desired/twist') or [twist()]
+            command = twist_msgs[-1]
+            speeds.append((self.fusion.now, math.hypot(command.linear.x, command.linear.y)))
+            vx, vy = rotate((command.linear.x, command.linear.y), math.pi / 2)
+            self.fusion.now += seconds
+            self.fusion.ros_now += seconds
+            drone.battery_at = drone.mode_at = drone.height_at = self.fusion.now
+            if follow[0]:
+                drone.height = drone.target_height  # the altitude loop tracks the ramp
+            heights.append((self.fusion.now, drone.target_height))
+            for pose, receive in poses:
+                pose.pose.pose.position.x += vx * seconds
+                pose.pose.pose.position.y += vy * seconds
+                pose.header.stamp = Stamp(self.fusion.ros_now)
+                receive(pose)
+
+        tick(0)
+        self.ros.sleep = tick
+        p0 = drone.fused_pose.pose.pose.position
+        x0, y0 = p0.x, p0.y
+        start = self.fusion.now
+        lower, sweep, climb, pause = .35 / .15, 1.0 / .2, .35 / .15, .5
+        lowered = start + lower
+        swept = lowered + pause + sweep
+        climbed = swept + pause + climb
+        times, end = (start, lowered, lowered + pause, swept, swept + pause, climbed), climbed + pause
+        check = mock.Mock()
+        with mock.patch.object(drone, 'record') as record:
+            drone.pick_up_at((x0, y0 + 1.0), .4, .75, times, end, check)
+        self.assertAlmostEqual(self.fusion.now, end, delta=.15, msg='ends on the shared clock, not on arrival')
+        self.assertTrue(check.called)
+        self.assertEqual([c for c in record.call_args_list if c[0][0] == 'missed'], [], 'on schedule: nothing missed')
+        p = drone.fused_pose.pose.pose.position
+        self.assertLess(math.hypot(p.x - x0, p.y - (y0 + 1.0)), drone.move_tolerance)
+        self.assertIsNotNone(drone.xy_anchor, 'holds X/Y after the sweep')
+        # Height: constant-rate ramp down to 0.4 by `lowered`, held through the sweep, up to 0.75 by `climbed`.
+        at = lambda t: min(heights, key=lambda h: abs(h[0] - t))[1]
+        self.assertAlmostEqual(at(start + lower / 2), .75 - .175, delta=.03)
+        self.assertAlmostEqual(at(lowered + .2), .4, delta=1e-6)
+        self.assertAlmostEqual(at((lowered + swept) / 2), .4, delta=1e-6)
+        self.assertAlmostEqual(at(swept + pause + climb / 2), .4 + .175, delta=.03)
+        self.assertAlmostEqual(at(end - .1), .75, delta=1e-6)
+        steps = [abs(b[1] - a[1]) / max(b[0] - a[0], 1e-9) for a, b in zip(heights, heights[1:]) if b[0] > a[0]]
+        self.assertLessEqual(max(steps), .15 + 1e-6, 'never faster than the 0.15 m/s ramp')
+        # No planar motion before the sweep starts; the sweep runs near 0.2 m/s and never over the cap.
+        self.assertTrue(all(v < 1e-9 for t, v in speeds if t < lowered + pause - .05))
+        self.assertTrue(all(v <= drone.PICKUP_MAX_SPEED + 1e-9 for t, v in speeds))
+        mid = [v for t, v in speeds if lowered + pause + 1 < t < swept - 1]
+        self.assertAlmostEqual(sum(mid) / len(mid), .2, delta=.03)
+
+        # A drone whose altitude lags (stuck at 0.75) is logged as missed and still follows the clock.
+        follow[0] = False
+        drone.height, drone.target_height = .75, .75
+        shift = self.fusion.now - times[0]
+        times = tuple(t + shift for t in times)
+        end2 = times[5] + pause
+        with mock.patch.object(drone, 'record') as record:
+            drone.pick_up_at((x0, y0), .4, .75, times, end2, check)
+        missed = [c[1]['message'] for c in record.call_args_list if c[0][0] == 'missed']
+        self.assertTrue(any('Pick-up lower' in m for m in missed), missed)
+        self.assertAlmostEqual(self.fusion.now, end2, delta=.15)
+
 if __name__ == '__main__':
     unittest.main()

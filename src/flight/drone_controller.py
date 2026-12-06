@@ -50,6 +50,7 @@ class Drone(object):
     PLAN_POSE_SECONDS = 3.0 # Oldest own or peer position for planning, accepting and starting a paired plan
     SENSOR_LOSS_SECONDS = 3.0 # Flight continues through mode, range or position gaps up to this long
     MOVE_ARRIVE_M = 0.06 # A paired move is done once within this on each body axis (as on ai-int)
+    PICKUP_MAX_SPEED = 0.25 # Planar command cap during the timed pick-up sweep (setpoint speed plus correction)
     PEER_DISTANCE_SECONDS = 1.0 # Average the distance to the peer over this long
     YAW_GAIN = 2.0 # RC microseconds of yaw stick per degree of heading error
     YAW_COMMAND_LIMIT = 50.0 # Same stick deflection as the dashboard yaw keys
@@ -636,6 +637,88 @@ class Drone(object):
         else:
             self._missed('Move did not end within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
                 self.move_tolerance, x, y, p.x, p.y))
+
+    def _ramp_altitude(self, h0, height, start, seconds, now):
+        """Height target on a constant-rate ramp from h0 to height over seconds from start."""
+        u = min(1.0, max(0.0, (now - start) / seconds)) if seconds > 0 else 1.0
+        self._set_altitude(h0 + (height - h0) * u)
+
+    def pick_up_at(self, target, low, high, times, end, check):
+        """Timed paired pick-up on one shared clock, with no waiting between phases:
+        lower to `low` holding X/Y, sweep in a straight line to the room point `target`,
+        then climb to `high` holding X/Y, and hold until `end`. `times` is (lower start,
+        lowered, sweep start, swept, climb start, climbed); the gaps between them are the
+        pauses. The height ramps at a constant rate and the sweep follows a setpoint moving
+        at a constant speed, so both drones stay side by side. A drone off its timed path at
+        a phase end is logged as 'missed' and keeps following the clock. check() is called
+        every cycle."""
+        lower_at, lowered, sweep_at, swept, climb_at, climbed = times
+        h0 = self.target_height
+        if self.xy_anchor is None:
+            self.lock_xy()
+
+        def wait_until(deadline, height_target):
+            while True:
+                check()
+                self._check_flight('pick-up')
+                now = time.time()
+                if now >= deadline:
+                    return
+                self._ramp_altitude(*height_target(now))
+                self.twist_pub.publish(self._xy_hold_command())
+                rospy.sleep(min(0.1, deadline - now))
+
+        def check_height(phase, height):
+            if abs(self.height - height) > self.altitude_tolerance:
+                self._missed('Pick-up {}: at {:.2f} m, not within {:.2f} m of {:.2f} m'.format(
+                    phase, self.height, self.altitude_tolerance, height))
+
+        # Lower (and pause), holding X/Y.
+        wait_until(sweep_at, lambda now: (h0, low, lower_at, lowered - lower_at, now))
+        check_height('lower', low)
+        # Sweep: a setpoint moves from here to target at constant speed; fly at it with
+        # the setpoint's velocity plus move_gain x the remaining error.
+        p0 = self._hold_pose(max_age=self.SENSOR_LOSS_SECONDS).pose.pose.position
+        start_xy, target = np.array((p0.x, p0.y)), np.asarray(target, dtype=float)
+        span = max(swept - sweep_at, 1e-6)
+        feed = (target - start_xy) / span
+        self.unlock_xy()
+        try:
+            while True:
+                check()
+                self._check_flight('pick-up sweep')
+                now = time.time()
+                if now >= swept:
+                    break
+                msg = self._hold_pose(required=False, allow_prediction=True)
+                if msg is None:
+                    self._hold_pose(max_age=self.SENSOR_LOSS_SECONDS)  # raises once the gap is too long
+                    self.twist_pub.publish(Twist())
+                    rospy.sleep(0.1)
+                    continue
+                p, q = msg.pose.pose.position, msg.pose.pose.orientation
+                yaw = tf.transformations.euler_from_quaternion((q.x, q.y, q.z, q.w))[2]
+                u = min(1.0, max(0.0, (now - sweep_at) / span))
+                setpoint = start_xy + (target - start_xy) * u
+                world = (feed if u < 1.0 else 0.0) + self.move_gain * (setpoint - (p.x, p.y))
+                command = Twist()
+                command.linear.x, command.linear.y = rotate(world, -yaw)
+                self._limit_planar_speed(command, self.PICKUP_MAX_SPEED)
+                self.twist_pub.publish(command)
+                rospy.sleep(min(0.1, swept - now))
+        except Exception:
+            self.twist_pub.publish(Twist())
+            raise
+        self.twist_pub.publish(Twist())
+        self.lock_xy()
+        p = self.fused_pose.pose.pose.position
+        if math.hypot(target[0] - p.x, target[1] - p.y) > self.move_tolerance:
+            self._missed('Pick-up sweep ended at ({:.2f}, {:.2f}), not within {:.2f} m of ({:.2f}, {:.2f})'.format(
+                p.x, p.y, self.move_tolerance, target[0], target[1]))
+        # Pause, then climb, then hold until the end, holding X/Y.
+        wait_until(end, lambda now: (low, high, climb_at, climbed - climb_at, now))
+        check_height('climb', high)
+        rospy.loginfo('Pick-up done at %.2f m', self.height)
 
     def move_to_altitude_at(self, height, start, arrive, end, check):
         """Timed height change for paired plans: from start, ease the height target from

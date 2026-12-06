@@ -219,3 +219,86 @@ class MoveToAltitude(Action):
 
     def run(self, drone, start, end, params, check):
         drone.move_to_altitude_at(params[0], start, end - self.SETTLE_PAD_S, end, check)
+
+
+@register
+class PickUp(Action):
+    """Routine params [x, y, d, low, high, sweep speed, vertical speed, pause]; plan params
+    [x, y, d, drone1 side, low, high, lower s, sweep s, climb s, pause s].
+
+    One handshake for the whole pick-up, then a fixed timeline from the shared start:
+    lower to `low`, pause, sweep the pair's midpoint to (x, y) d apart along room X (sides
+    as in move_to), pause, climb to `high`, pause. The leader sets each phase's time: the
+    vertical phases from its own height change at the vertical speed, the sweep from the
+    longer of the two drones' paths at the sweep speed. Each drone checks its own share
+    fits under the speed limits. The drones follow the clock, not each other's progress.
+    """
+    name = 'pick_up'
+    MAX_VERTICAL_SPEED = 0.2  # the altitude controller's descent limit (m/s)
+    MIN_HEIGHT, MAX_HEIGHT = Takeoff.MIN_HEIGHT, Takeoff.MAX_HEIGHT
+    MAX_PAUSE_S = 5.0
+    MAX_SECONDS = 120.0
+
+    def prepare(self, drone, params):
+        if len(params) != 8:
+            raise ValueError('pick_up takes [x, y, d, low, high, sweep speed, vertical speed, pause]')
+        x, y, d, low, high, speed, vz, pause = params
+        if not 0 < speed <= MoveTo.MAX_SPEED:
+            raise ValueError('pick_up sweep speed must be above 0 and at most {} m/s'.format(MoveTo.MAX_SPEED))
+        if not 0 < vz <= self.MAX_VERTICAL_SPEED:
+            raise ValueError('pick_up vertical speed must be above 0 and at most {} m/s'.format(
+                self.MAX_VERTICAL_SPEED))
+        side = MoveTo()._side(drone)
+        (ox, oy), (px, py) = drone.room_xy(drone.PLAN_POSE_SECONDS), drone.peer_xy(drone.PLAN_POSE_SECONDS)
+        path = max(math.hypot(x + side * d / 2 - ox, y - oy), math.hypot(x - side * d / 2 - px, y - py))
+        return [x, y, d, side, low, high, abs(drone.target_height - low) / vz, path / speed,
+                abs(high - low) / vz, pause]
+
+    @staticmethod
+    def times(start, params):
+        """(lower start, lowered, sweep start, swept, climb start, climbed) and the end."""
+        lower, sweep, climb, pause = params[6:10]
+        lowered = start + lower
+        swept = lowered + pause + sweep
+        climbed = swept + pause + climb
+        return (start, lowered, lowered + pause, swept, swept + pause, climbed), climbed + pause
+
+    def validate(self, drone, params):
+        if len(params) != 10 or not finite(params):
+            raise ValueError('pick_up params are [x, y, d, side, low, high, lower s, sweep s, climb s, pause s]')
+        x, y, d, side, low, high, lower, sweep, climb, pause = params
+        for name, height in (('low', low), ('high', high)):
+            if not self.MIN_HEIGHT <= height <= self.MAX_HEIGHT:
+                raise ValueError('pick_up {} height must be {}-{} m'.format(name, self.MIN_HEIGHT, self.MAX_HEIGHT))
+        if d < MoveTo.MIN_SPACING:
+            raise ValueError('pick_up spacing must be at least {} m'.format(MoveTo.MIN_SPACING))
+        if side not in (-1.0, 1.0):
+            raise ValueError('pick_up side must be -1 or 1')
+        if not 0 <= pause <= self.MAX_PAUSE_S or min(lower, sweep, climb) <= 0:
+            raise ValueError('pick_up phase times must be positive and pauses 0-{:.0f} s'.format(self.MAX_PAUSE_S))
+        if self.duration(params) > self.MAX_SECONDS:
+            raise ValueError('pick_up takes {:.1f} s, over {:.0f} s'.format(self.duration(params), self.MAX_SECONDS))
+        if drone.mode != 'FLYING':
+            raise ValueError('pick_up starts in flight')
+        own_side = side if identity() == LEADER else -side
+        if MoveTo()._side(drone) != own_side:
+            raise ValueError('drone X order does not match the planned sides')
+        drone.check_in_room([(x - d / 2, y), (x + d / 2, y)])
+        # This drone's own share must fit its phase times.
+        for change, seconds in ((abs(drone.target_height - low), lower), (abs(high - low), climb)):
+            if change > self.MAX_VERTICAL_SPEED * seconds + 1e-9:
+                raise ValueError('pick_up needs {:.2f} m in {:.1f} s, over {} m/s'.format(
+                    change, seconds, self.MAX_VERTICAL_SPEED))
+        tx, ty = MoveTo._target(params)
+        (ox, oy) = drone.room_xy(drone.PLAN_POSE_SECONDS)
+        if math.hypot(tx - ox, ty - oy) > MoveTo.MAX_SPEED * sweep + 1e-9:
+            raise ValueError('pick_up sweep needs {:.2f} m in {:.1f} s, over {} m/s'.format(
+                math.hypot(tx - ox, ty - oy), sweep, MoveTo.MAX_SPEED))
+
+    def duration(self, params):
+        lower, sweep, climb, pause = params[6:10]
+        return lower + sweep + climb + 3 * pause
+
+    def run(self, drone, start, end, params, check):
+        times, _ = self.times(start, params)
+        drone.pick_up_at(MoveTo._target(params), params[4], params[5], times, end, check)

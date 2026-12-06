@@ -43,8 +43,10 @@ TRACKED_S = 1.0            # a payload reading this recent counts as still track
 # Step 3: pick up the payload by flying through it (the hooks sit left and right of the tag)
 SWEEP_HEIGHT_M = 0.4   # lower to this height (0.25-1.0 m) so the cord hangs below the hooks
 SWEEP_PAST_M = 0.25    # sweep forward (+Y) at least this far past the payload Y
-SWEEP_SPEED = 0.20     # sweep speed cap (m/s), as ai-int's moves; move_to accepts at most 0.25
+SWEEP_SPEED = 0.20     # sweep speed (m/s), as ai-int's moves; at most 0.25
 CARRY_HEIGHT_M = 0.75  # climb in place to this height (0.25-1.0 m) after the sweep
+PICKUP_VERTICAL_SPEED = 0.15  # lower and climb rate (m/s), constant; at most 0.2
+PICKUP_PAUSE_S = 0.5   # settle after lowering, after the sweep and after the climb
 
 # Steps 4-5: find the drop-off zone tag, then set the payload down on it
 SEARCH_HOP_M = 0.25  # forward hop while the drop-off is not seen
@@ -102,16 +104,15 @@ def center_on_payload(pair, drone, spacing):
 
 
 def pick_up_payload(pair, drone, spacing):
-    """Step 3 (SWEEP_HEIGHT_M, SWEEP_PAST_M, SWEEP_SPEED, CARRY_HEIGHT_M): lower, fly
-    forward through the payload so the cord catches both hooks, stop SWEEP_PAST_M past
+    """Step 3 (SWEEP_HEIGHT_M, SWEEP_PAST_M, SWEEP_SPEED, CARRY_HEIGHT_M,
+    PICKUP_VERTICAL_SPEED, PICKUP_PAUSE_S): one handshake, then a fixed timeline: lower,
+    fly forward through the payload so the cord catches both hooks, stop SWEEP_PAST_M past
     it, then climb in place. The newest payload reading at the start is the ground
     truth for the whole step; later readings keep updating the table but don't move it."""
     x, y = drone.tag_xy(Drone.PAYLOAD_TAG_ID)
     rospy.loginfo('Picking up the payload at (%.2f, %.2f)', x, y)
-    timing = dict(lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)
-    pair.move_to_altitude(SWEEP_HEIGHT_M, **timing)
-    pair.move_to(x, y + SWEEP_PAST_M, spacing, SWEEP_SPEED, **timing)
-    pair.move_to_altitude(CARRY_HEIGHT_M, **timing)
+    pair.pick_up(x, y + SWEEP_PAST_M, spacing, SWEEP_HEIGHT_M, CARRY_HEIGHT_M, SWEEP_SPEED,
+                 PICKUP_VERTICAL_SPEED, PICKUP_PAUSE_S, lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)
     # Pickup success is assumed for now. A neural-net check of the pickup goes here:
     # mark the payload attached only if it passes, otherwise handle the failed pickup.
     drone.set_payload_attached()
