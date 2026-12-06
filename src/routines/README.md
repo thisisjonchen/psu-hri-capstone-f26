@@ -47,7 +47,6 @@ Room frame: `map` (UWB), yaw counterclockwise, 0 = facing +Y, 180 = facing -Y.
 | `move(x, y, z)` | Move relative to the body (local odometry). Unlock X/Y first. |
 | `move_forward(m)` | `move(y=m)`. |
 | `move_to(x, y, 'map')` | Fly to a room waypoint (UWB pose), keeping height. Unlock X/Y first. |
-| `turn_to(yaw_deg)` | Turn in place to a room yaw; holds the `lock_xy()` anchor. Call while stopped. |
 | `land(hold_xy=False, check=None, deadline=None)` | Descend and disarm at ground + 5 cm, or after 1 s stalled below ground + 10 cm. Default timeout: at least 10 s. |
 | `finish(hold_xy=False)` | Land if flying, else disarm; the safe `finally` exit. |
 | `move_to_altitude_at(height, start, arrive, end, check)` | Timed height change used by the paired `move_to_altitude` action. |
@@ -57,7 +56,7 @@ Room frame: `map` (UWB), yaw counterclockwise, 0 = facing +Y, 180 = facing -Y.
 
 Movement calls block until done and raise `RuntimeError` on timeout, no progress,
 stale sensors, low battery or a mode change; `finally: drone.finish()` then lands.
-`move`, `move_to` and `turn_to` accept `check=` (called each cycle, raise to abort).
+`move` and `move_to` accept `check=` (called each cycle, raise to abort).
 
 ## AprilTags
 
@@ -176,7 +175,6 @@ peer poses only while both drones have valid, fresh localization on the same anc
 ## Limitations
 
 - Yaw drifts after initialization; UWB does not correct heading.
-- `turn_to` direction and yaw gain are not yet flight-verified.
 - No path planning: moves are straight lines toward the target.
 - Paired handshake: the clock offset check is not yet verified on the drones. Only
   `pair.land()` lands together; failure landings are per drone. Both land if the drones

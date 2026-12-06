@@ -200,6 +200,47 @@ class RoutineControlTest(unittest.TestCase):
         self.assertAlmostEqual(controller.desired_velocity.x, -.06)
         self.assertFalse(controller.position_control)
 
+    def test_hover_keeps_ten_hz_across_short_paired_waits(self):
+        drone = self.drone
+        drone.mode = 'FLYING'
+
+        def tick(seconds):
+            self.fusion.now += seconds
+            self.fusion.ros_now += seconds
+            drone.mode_at = drone.height_at = self.fusion.now
+            drone.local_pose.header.stamp = Stamp(self.fusion.ros_now)
+            drone.local_pose.pose.pose.position.x += .05 * seconds
+
+        self.ros.sleep = tick
+        for chunk in (.95, .05):
+            with self.subTest(hover_seconds=chunk):
+                drone.lock_xy()
+                anchor = drone.xy_anchor
+                start, sent = self.fusion.now, []
+                with mock.patch.object(drone.twist_pub, 'publish', side_effect=lambda command:
+                                       sent.append((self.fusion.now - start, command))):
+                    while self.fusion.now < start + .95:
+                        drone.hover(min(chunk, start + .95 - self.fusion.now))
+                    self.assertEqual(len(sent), 10)
+                    for index, (at, _) in enumerate(sent):
+                        self.assertAlmostEqual(at, index * .1)
+                    self.assertEqual(drone.xy_anchor, anchor)
+                    self.assertGreater(math.hypot(sent[-1][1].linear.x, sent[-1][1].linear.y), .01,
+                                       'each publication uses the latest position')
+                    # A new target is sent immediately, even before the next old-target tick.
+                    drone.lock_xy()
+                    drone.hover(.01)
+                    self.assertEqual(len(sent), 11)
+                    self.assertAlmostEqual(sent[-1][0], .95)
+                    self.assertAlmostEqual(math.hypot(sent[-1][1].linear.x, sent[-1][1].linear.y), 0.)
+
+        # Short waits still check flight state while publication is being paced.
+        drone.mode = 'DISARMED'
+        with self.assertRaisesRegex(RuntimeError, 'Flight mode changed during hover'), \
+                mock.patch.object(drone.twist_pub, 'publish') as publish:
+            drone.hover(.01)
+        publish.assert_not_called()
+
     def test_relative_move_tracks_local_target_through_heading_change(self):
         drone = self.drone
         # The positions below test the approach slowdown, which needs a tolerance under 0.12 m

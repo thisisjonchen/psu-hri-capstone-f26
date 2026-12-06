@@ -19,10 +19,9 @@ from localization.fusion import anchor_outline, inside_outline, rotate, target_v
 
 
 def eased(now, start, span):
-    """Fraction along an eased path s = (1 - cos(pi u)) / 2 at now, and its rate (1/s)."""
+    """Fraction along an eased path s = (1 - cos(pi u)) / 2 at now."""
     u = min(1.0, max(0.0, (now - start) / span)) if span > 0 else 1.0
-    rate = math.pi / 2 * math.sin(math.pi * u) / span if 0 < u < 1 else 0.0
-    return (1 - math.cos(math.pi * u)) / 2, rate
+    return (1 - math.cos(math.pi * u)) / 2
 
 
 class _RoutineConsoleFilter(logging.Filter):
@@ -52,9 +51,6 @@ class Drone(object):
     MOVE_ARRIVE_M = 0.06 # Paired arrival position window on each heading-level body axis
     PICKUP_MAX_SPEED = 0.25 # Planar command cap during the timed pick-up sweep (setpoint speed plus correction)
     PEER_DISTANCE_SECONDS = 1.0 # Average the distance to the peer over this long
-    YAW_GAIN = 2.0 # RC microseconds of yaw stick per degree of heading error
-    YAW_COMMAND_LIMIT = 50.0 # Same stick deflection as the dashboard yaw keys
-    YAW_SETTLE_SECONDS = 0.5 # How long heading must stay within tolerance
 
     # AprilTags (apriltag_detection_drone zones)
     PAYLOAD_TAG_ID = 0
@@ -100,6 +96,7 @@ class Drone(object):
         self.xy_anchor = None
         self.xy_frame = None
         self.xy_local = True
+        self._next_hover_command_at = 0.0
         self.fused_pose = None
         self.local_pose = None
         self.voltage = None
@@ -474,6 +471,7 @@ class Drone(object):
         self.xy_anchor = (x, y)
         self.xy_frame = frame
         self.xy_local = local
+        self._next_hover_command_at = 0.0
         # This routine supplies the position-to-velocity correction; do not add
         # the PID's separate local-position correction on top of it.
         self.position_mode_pub.publish(Bool(False))
@@ -482,6 +480,7 @@ class Drone(object):
     def unlock_xy(self):
         self.xy_anchor = None
         self.xy_frame = None
+        self._next_hover_command_at = 0.0
         self.twist_pub.publish(Twist())
 
     def _xy_hold_command(self):
@@ -507,13 +506,14 @@ class Drone(object):
         return command
 
     def hover(self, seconds=1.0):
-        """Publish the active XY hold command while hovering."""
-        self.twist_pub.publish(self._xy_hold_command())
+        """Publish fresh XY hold commands at 10 Hz, including across short paired waits."""
         deadline = time.time() + seconds
         while time.time() < deadline:
             self._check_flight('hover')
-            self.twist_pub.publish(self._xy_hold_command())
-            rospy.sleep(max(0.0, min(0.1, deadline - time.time())))
+            if time.time() >= self._next_hover_command_at:
+                self.twist_pub.publish(self._xy_hold_command())
+                self._next_hover_command_at = time.time() + 0.1
+            rospy.sleep(max(0.0, min(deadline, self._next_hover_command_at) - time.time()))
 
     def disarm(self):
         self._set_mode('DISARMED')
@@ -650,7 +650,6 @@ class Drone(object):
                     break
                 command = Twist()
                 command.linear.x, command.linear.y = target_velocity((x, y), (p.x, p.y), yaw, self.move_gain, speed)
-                self._limit_planar_speed(command, speed)
                 self.twist_pub.publish(command)
                 rospy.sleep(min(0.1, end - now))
         except Exception:
@@ -768,7 +767,7 @@ class Drone(object):
             self._check_flight('altitude change')
             self.twist_pub.publish(self._xy_hold_command())
             now = time.time()
-            self._set_altitude(h0 + (height - h0) * eased(now, start, span)[0])
+            self._set_altitude(h0 + (height - h0) * eased(now, start, span))
             settled_since = self._settled_since(height, settled_since, now)
             if now >= end:
                 break
@@ -993,49 +992,6 @@ class Drone(object):
             raise ValueError('Waypoint requires a frame and finite coordinates')
         return self.move(speed_limit=speed_limit, timeout=timeout,
                          room_target=(x, y, frame), check=check, strict=strict)
-
-    def turn_to(self, yaw_deg, tolerance_deg=5.0, timeout=20.0, check=None):
-        """Turn in place to a room yaw in degrees (CCW; 0 faces +Y, 180 faces -Y).
-
-        Call while stopped; an active lock_xy() anchor is held during the turn.
-        """
-        if self.mode != 'FLYING':
-            raise RuntimeError('Drone must be flying before turning')
-        values = (yaw_deg, tolerance_deg, timeout)
-        if any(math.isnan(v) or math.isinf(v) for v in values) or tolerance_deg <= 0 or timeout <= 0:
-            raise ValueError('Turn requires a finite yaw and positive tolerance and timeout')
-        target = math.radians(yaw_deg)
-        deadline = time.time() + timeout
-        settled_since = None
-        try:
-            while time.time() < deadline:
-                if check is not None:
-                    check()
-                self._check_flight('turn')
-                q = self._hold_pose(local=True).pose.pose.orientation
-                yaw = tf.transformations.euler_from_quaternion((q.x, q.y, q.z, q.w))[2]
-                error = math.degrees(math.atan2(math.sin(target - yaw), math.cos(target - yaw)))
-                now = time.time()
-                if abs(error) > tolerance_deg:
-                    settled_since = None
-                elif settled_since is None:
-                    settled_since = now
-                elif now - settled_since >= self.YAW_SETTLE_SECONDS:
-                    return
-                command = self._xy_hold_command()
-                # Positive RC yaw turns clockwise (dashboard "yaw right"), reducing room yaw.
-                command.angular.z = -max(-self.YAW_COMMAND_LIMIT,
-                                         min(self.YAW_COMMAND_LIMIT, self.YAW_GAIN * error))
-                rospy.loginfo_throttle(1, 'Turn: yaw=%.1f target=%.1f deg' % (
-                    math.degrees(yaw), yaw_deg))
-                self.twist_pub.publish(command)
-                rospy.sleep(0.1)
-            raise RuntimeError('Turn timed out')
-        except Exception as error:
-            rospy.logerr('Turn failed: %s', error)
-            raise
-        finally:
-            self.twist_pub.publish(self._xy_hold_command())
 
     def move_forward(self, meters, speed_limit=0.15, timeout=15.0):
         if meters <= 0:
