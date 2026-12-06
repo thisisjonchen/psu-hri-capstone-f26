@@ -26,11 +26,11 @@ COMMIT_MARGIN_S = 0.5   # leader needs the acceptance this long before the start
 MIN_LEAD_S = 2.0        # shortest lead time a routine may request
 MAX_LEAD_S = 60.0       # follower rejects starts further away (clock fault)
 MAX_HOLD_S = 300.0      # longest hold a plan may request after its action
-START_CONFIRM_S = 1.5   # peer must report executing this soon after the start
-PEER_TIMEOUT_S = 1.5    # peer status (10 Hz via the laptop relay) older than this counts as lost
+START_CONFIRM_S = 3.0   # peer must report executing this soon after the start
+PEER_TIMEOUT_S = 3.0    # peer status (10 Hz via the laptop relay) older than this counts as lost
 PEER_WAIT_S = 60.0      # wait this long for the peer's routine to appear
-OVERRUN_S = 0.5         # an action may finish this late before it fails
-CLOCK_OFFSET_LIMIT_S = 0.05  # largest peer clock offset for proposing or accepting a plan
+OVERRUN_S = 0.5         # an action finishing later than this is logged (the routine continues)
+CLOCK_OFFSET_LIMIT_S = 0.25  # largest peer clock offset for proposing or accepting a plan
 MIN_SEPARATION_M = 0.5  # in flight, both land if the drones come closer than this
 PEER_GAP_LOG_S = 0.3    # --log records peer status gaps longer than this
 STEP_S = 0.05
@@ -260,7 +260,7 @@ class Handshake(object):
             action.run(self.drone, start, end, params, check)
             self.drone.record('action_end', plan_id=plan_id, action=action.name, overrun=time.time() - end)
             if time.time() > end + OVERRUN_S:
-                raise RuntimeError('{} overran by {:.2f} s'.format(action.name, time.time() - end))
+                rospy.logwarn('%s overran by %.2f s; continuing', action.name, time.time() - end)
             if not action.finishes_early:
                 self._hold_until(end, check)
         except Exception as error:

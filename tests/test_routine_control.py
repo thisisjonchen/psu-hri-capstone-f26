@@ -348,7 +348,7 @@ class RoutineControlTest(unittest.TestCase):
 
     def test_initial_lock_requires_fresh_local_position(self):
         drone = self.drone
-        self.fusion.ros_now += .7  # Grace is for an existing hold, not a new lock.
+        self.fusion.ros_now += drone.SENSOR_LOSS_SECONDS + .5  # A new lock rides out a gap only up to SENSOR_LOSS_SECONDS.
         with self.assertRaisesRegex(RuntimeError, 'missing/stale'):
             drone.lock_xy()
         drone._local_received(None)
@@ -540,7 +540,7 @@ class RoutineControlTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Both drones are connected'):
             drone.takeoff()
         drone.peer_at = self.fusion.now - 2  # peer disconnected
-        drone.height_at = self.fusion.now - 2
+        drone.height_at = self.fusion.now - drone.SENSOR_LOSS_SECONDS - .5
         with self.assertRaisesRegex(RuntimeError, 'Downward range is missing/stale'):
             drone.takeoff()
         drone.mode_pub.publish.assert_not_called()
@@ -652,7 +652,7 @@ class RoutineControlTest(unittest.TestCase):
                 controller.current_mode_callback(NS(mode='ARMED'))
                 self.assertEqual(controller.desired_position.z, controller.takeoff_height)
 
-    def test_timed_takeoff_flies_after_arming_and_must_settle_by_the_plan_end(self):
+    def test_timed_takeoff_flies_after_arming_and_logs_a_miss_at_the_plan_end(self):
         drone = self.drone
         self.globals['Mode'] = lambda name: NS(mode=name)
         outside = .5 - drone.altitude_tolerance - .05  # just outside the height band
@@ -685,8 +685,12 @@ class RoutineControlTest(unittest.TestCase):
                 self.ros.sleep = tick
                 check = mock.Mock()
                 if error:
-                    with self.assertRaisesRegex(RuntimeError, error):
+                    # Not settled by the plan end: logged, and the routine continues.
+                    with mock.patch.object(drone, 'record') as record:
                         drone.takeoff_at(.5, start, start + 8.5, check)
+                    self.assertGreaterEqual(self.fusion.now, start + 8.5)
+                    self.assertEqual(record.call_args[0][0], 'missed')
+                    self.assertIn(error, record.call_args[1]['message'])
                     continue
                 self.assertAlmostEqual(drone.takeoff_seconds(.5), 1 + .45 / drone.takeoff_rate)
                 drone.takeoff_at(.5, start, start + 8.5, check)
@@ -703,7 +707,7 @@ class RoutineControlTest(unittest.TestCase):
                 self.assertEqual(drone.xy_anchor, (1, 2))
                 self.assertTrue(check.called)
 
-    def test_timed_altitude_eases_target_holds_xy_and_must_settle_by_the_plan_end(self):
+    def test_timed_altitude_eases_target_holds_xy_and_logs_a_miss_at_the_plan_end(self):
         drone = self.drone
         for h0, height, stuck, error in ((.75, .4, False, None), (.4, .75, False, None),
                                          (.75, .4, True, 'not settled')):
@@ -735,8 +739,12 @@ class RoutineControlTest(unittest.TestCase):
                 self.ros.sleep = tick
                 check = mock.Mock()
                 if error:
-                    with self.assertRaisesRegex(RuntimeError, error):
+                    # Not settled by the plan end: logged, and the routine continues.
+                    with mock.patch.object(drone, 'record') as record:
                         drone.move_to_altitude_at(height, start, arrive, end, check)
+                    self.assertGreaterEqual(self.fusion.now, end)
+                    self.assertEqual(record.call_args[0][0], 'missed')
+                    self.assertIn(error, record.call_args[1]['message'])
                     continue
                 drone.move_to_altitude_at(height, start, arrive, end, check)
                 self.assertAlmostEqual(commanded[-1], height)
@@ -935,7 +943,7 @@ class RoutineControlTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Flight mode changed'):
             drone.move_to(1, 3, 'map', strict=False)
 
-    def test_paired_move_flies_straight_at_the_cap_and_ends_on_arrival_or_fails_off_target(self):
+    def test_paired_move_flies_straight_at_the_cap_ends_on_arrival_and_continues_off_target(self):
         drone = self.drone
         drone.mode, drone.height, drone.voltage = 'FLYING', .5, 16.
         drone._anchors_received(NS(header=NS(frame_id='map'), anchor_ids=['1', '2', '3', '4'],
@@ -982,13 +990,25 @@ class RoutineControlTest(unittest.TestCase):
         drone.move_to_at(here + drone.MOVE_ARRIVE_M + .04, 2, .2, start + 3, check)
         self.assertGreaterEqual(self.fusion.now, start + 3, 'held to the deadline')
         self.assertIsNotNone(drone.xy_anchor)
-        # Not moving and far off: the deadline fails the move and stops the drone.
+        # Not moving and far off: the deadline logs the miss, stops and holds where it is.
         start = self.fusion.now
-        with self.assertRaisesRegex(RuntimeError, 'Move did not end within {:.2f} m'.format(drone.move_tolerance)):
+        with mock.patch.object(drone, 'record') as record:
             drone.move_to_at(here + .4, 2, .2, start + 3, check)
-        self.assertIsNone(drone.xy_anchor)
+        self.assertGreaterEqual(self.fusion.now, start + 3)
+        self.assertEqual(record.call_args[0][0], 'missed')
+        self.assertIn('Move did not end within {:.2f} m'.format(drone.move_tolerance), record.call_args[1]['message'])
+        self.assertAlmostEqual(drone.xy_anchor[0], here)
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
         self.assertEqual((final.linear.x, final.linear.y), (0, 0))
+        # A room position gap stops the drone and waits; it fails only past SENSOR_LOSS_SECONDS.
+        moving[0], start = True, self.fusion.now
+        poses_backup = list(poses)
+        del poses[:]  # no new poses arrive
+        with self.assertRaisesRegex(RuntimeError, 'missing/stale'):
+            drone.move_to_at(here + .4, 2, .2, start + 30, check)
+        self.assertGreater(self.fusion.now - start, drone.SENSOR_LOSS_SECONDS - .2)
+        self.assertLess(self.fusion.now - start, drone.SENSOR_LOSS_SECONDS + .5)
+        poses.extend(poses_backup)
 
 if __name__ == '__main__':
     unittest.main()

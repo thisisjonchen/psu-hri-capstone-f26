@@ -221,13 +221,13 @@ class HandshakeTest(unittest.TestCase):
             with self.subTest(reply=reply):
                 self.setUp()
                 if reply == 'clock':
-                    self.clock_offset = -.06
+                    self.clock_offset = -.3
                 leader = self.handshake('drone1')
                 start = self.now + 3
                 self.peer_says(leader, lambda now: (0, 'idle') if not self.proposed() else
                                (1, 'rejected') if reply == 'rejected' else
                                (1, 'accepted') if now >= start - .4 else (0, 'idle'))
-                with self.assertRaisesRegex(RuntimeError, '-60 ms off' if reply == 'clock' else 'cancelled'):
+                with self.assertRaisesRegex(RuntimeError, '-300 ms off' if reply == 'clock' else 'cancelled'):
                     leader.run('wait', [2], 3, 10)
                 self.assertEqual(self.states(leader)[-1], 'failed' if reply == 'clock' else 'cancelled')
                 self.assertEqual(self.proposed(), reply != 'clock')
@@ -248,7 +248,7 @@ class HandshakeTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.setUp()
                 if case == 'clock':
-                    self.clock_offset = .06
+                    self.clock_offset = .3
                 follower = self.handshake('drone2')
                 self.peer_says(follower, lambda now: (1, 'proposed'))
                 if case == 'unlocked':
@@ -268,7 +268,8 @@ class HandshakeTest(unittest.TestCase):
                 start = self.now + 5
                 self.peer_says(follower, lambda now: (1, 'proposed') if now < start or case == 'never_started'
                                else (1, 'executing') if now < start + 1 else None)
-                follower._plan_received(NS(plan_id=1, action='wait', params=[3], hold_s=10, start_time=Stamp(start)))
+                # The action outlasts the leader's silence, so the loss is caught mid-action.
+                follower._plan_received(NS(plan_id=1, action='wait', params=[6], hold_s=10, start_time=Stamp(start)))
                 with self.assertRaisesRegex(RuntimeError, 'failed'):
                     follower.run()
                 self.assertEqual(self.states(follower)[-1], 'failed')

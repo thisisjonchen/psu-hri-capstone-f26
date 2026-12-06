@@ -76,7 +76,7 @@ from `ROS_MASTER_URI` (`coordination.identity()`): drone1 leads, drone2 follows.
 dashboard server's peer relay forwards plans and status between them, so both must
 stay connected. The leader proposes each step; both start it at the same wall-clock
 time. Clocks must be synchronized (`tools/clock/README.md`): plans are proposed and
-accepted only while the relay's measured offset is within 50 ms. `paired_hover.py` is the reference routine:
+accepted only while the relay's measured offset is within 250 ms. `paired_hover.py` is the reference routine:
 
 ```python
 from flight import actions             # registers the blocks; required on both drones
@@ -102,10 +102,15 @@ finally:
   `end + hold_s`, both land. Propose the next plan right away; use `lead_s` to wait.
   Don't call `drone.hover()` or other `Drone` motion between blocks.
 - Plans are proposed and accepted only while held: disarmed on the ground, or flying
-  with `lock_xy()`. Each drone must see the other report `executing` within 1.5 s of
-  the start, with peer status never older than 1.5 s.
-- Any failure (rejection, late acceptance, lost or failed peer, overrun) raises
-  `RuntimeError`, tells the peer, and `finally: drone.finish()` lands each drone.
+  with `lock_xy()`. Each drone must see the other report `executing` within 3 s of
+  the start, with peer status never older than 3 s.
+- A step that ends short of its target (takeoff or altitude not settled, a move off
+  target, an overrun) is logged as `missed` and the routine continues. Gaps in the
+  mode, downward range or room position are ridden out for up to 3 s
+  (`Drone.SENSOR_LOSS_SECONDS`); a move stops and waits while its position is missing.
+- Failures that end the routine (rejection, late acceptance, lost or failed peer,
+  a sensor gap over 3 s, low battery, drones closer than 0.5 m) raise `RuntimeError`,
+  tell the peer, and `finally: drone.finish()` lands each drone.
 - Both routines must start within 60 s of each other (`PEER_WAIT_S`).
 
 Adding a block: follow the architecture, contract and checklist in `../flight/README.md`.
@@ -142,15 +147,15 @@ Read the routine's terminal output (and the PID/FC windows for refusals). Common
 | `drone2 cannot run the leader handshake` | `Leader` was created on drone2; branch on `identity()` as in `paired_hover.py`. |
 | `No actions registered` | The routine did not `from flight import actions`. |
 | `Peer routine or clock offset did not appear within 60 s` | The other drone's routine is not running, or the relay is down (dashboard server stopped, a drone disconnected). |
-| `Peer plan status is stale` / `missing` | Relay or Wi-Fi dropped status for more than 1.5 s; each drone lands itself. |
-| `Peer clock is X ms off` / `Clock offset to the peer is missing/stale` | Clocks differ by over 50 ms, or the relay has too few plan statuses; check chrony on both drones (`tools/clock/`). |
+| `Peer plan status is stale` / `missing` | Relay or Wi-Fi dropped status for more than 3 s; each drone lands itself. |
+| `Peer clock is X ms off` / `Clock offset to the peer is missing/stale` | Clocks differ by over 250 ms, or the relay has too few plan statuses; check chrony on both drones (`tools/clock/`). |
 | `Plan N rejected: …` (other) | The follower failed the block's `validate` (not held, battery, stale EKF, plan shorter than its own descent); the reason text says which. |
 | `Plan N cancelled: no acceptance 0.5 s before start` | The follower's acceptance arrived late; increase `lead_s` or check the relay. |
 | `No new plan started within the hold` | The leader did something other than propose the next block before `end + hold_s`. |
 | `Drones are X m apart, closer than 0.5 m` | The drones came within 0.5 m of each other in flight (checked every cycle of every plan and hold, using the relay's peer position); both land. |
 | `X order does not match` / `not side by side` / `outside the anchor outline` | The drones are out of formation or the midpoint is too close to a wall; reposition, or choose a midpoint with both `x ± d/2` inside the anchors. `Peer position is missing/stale` means the relay is not streaming poses. |
-| `Move did not end within 0.15 m …` | A drone did not reach its target by the plan end (logged position vs. target); both land. |
-| `Takeoff was not settled …` / `Landing was not confirmed` | The block's physical timing did not fit the plan; the drone lands itself. Compare the logged heights with `takeoff_seconds` / `landing_seconds`. |
+| `Move did not end within 0.15 m …; continuing` | A drone did not reach its target by the plan end (logged position vs. target); it holds where it is and the routine continues. |
+| `Takeoff was not settled …; continuing` / `Landing was not confirmed` | The block's physical timing did not fit the plan; a takeoff miss is logged and the routine continues, a landing that is not confirmed needs manual recovery. Compare the logged heights with `takeoff_seconds` / `landing_seconds`. |
 | FC `Refusing ARMED: preflight_unavailable` / `local_estimate_unavailable` | The PID's preflight readiness (`/pidrone/coordination/preflight`) is missing or the EKF local estimate is not ready. |
 
 The relay status line in the dashboard server log (`Relaying peer telemetry.` or

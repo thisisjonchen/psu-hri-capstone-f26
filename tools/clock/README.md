@@ -2,7 +2,7 @@
 
 Paired plans start at a shared wall-clock time, so both drones follow the laptop's clock
 with chrony. The laptop's peer relay measures the drone-to-drone offset from the plan
-status stamps; the handshake proposes and accepts plans only while it is within 50 ms
+status stamps; the handshake proposes and accepts plans only while it is within 250 ms
 (`CLOCK_OFFSET_LIMIT_S` in `coordination.py`).
 
 Why: until 2026-12-05 the drones set their clocks independently from internet NTP servers
@@ -33,7 +33,7 @@ It installs chrony, turns off systemd-timesyncd (and removes the 2026-12-05 time
 stopgap), writes `/etc/chrony/chrony.conf` from `drone.conf` with the laptop's address
 (default `Jacobs-MacBook-Air.local`; the laptop's IP changes between sessions), and waits until
 `chronyc sources` marks the laptop `^*`. The drones follow the laptop only: without it their
-clocks free-run and the 50 ms check refuses paired plans. Restart the ROS nodes afterwards.
+clocks free-run and the 250 ms check refuses paired plans. Restart the ROS nodes afterwards.
 
 ## Before a paired run
 

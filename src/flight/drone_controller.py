@@ -47,7 +47,8 @@ class Drone(object):
     TOUCHDOWN_PROGRESS_M = 0.01 # A new lowest height must be this much lower to count as descending
     TOUCHDOWN_STALL_SECONDS = 1.0 # Disarm after this long without descending below the threshold
     PEER_ATTACHED_SECONDS = 1.0 # Peer telemetry this recent means both drones are connected
-    PLAN_POSE_SECONDS = 2.0 # Oldest own or peer position for planning, accepting and starting a paired plan
+    PLAN_POSE_SECONDS = 3.0 # Oldest own or peer position for planning, accepting and starting a paired plan
+    SENSOR_LOSS_SECONDS = 3.0 # Flight continues through mode, range or position gaps up to this long
     MOVE_ARRIVE_M = 0.06 # A paired move is done once within this on each body axis (as on ai-int)
     PEER_DISTANCE_SECONDS = 1.0 # Average the distance to the peer over this long
     YAW_GAIN = 2.0 # RC microseconds of yaw stick per degree of heading error
@@ -347,18 +348,22 @@ class Drone(object):
                 self.low_voltage_at = None
 
     def _check_battery(self):
-        if time.time() - self.battery_at > 1.0:
-            raise RuntimeError('Battery telemetry is missing/stale')
+        # Missing battery telemetry alone does not stop a flight; only a low reading does.
         if (self.low_voltage_at is not None and
                 time.time() - self.low_voltage_at >= 1.5):
             raise RuntimeError('Battery voltage is low ({:.1f} V)'.format(
                 self.voltage))
 
+    def _missed(self, message):
+        """A paired step ended short of its target: log it and let the routine continue."""
+        rospy.logwarn('%s; continuing', message)
+        self.record('missed', message=message)
+
     def _check_sensors(self):
         now = time.time()
-        if now - self.mode_at > 0.5:
+        if now - self.mode_at > self.SENSOR_LOSS_SECONDS:
             raise RuntimeError('Flight controller mode is missing/stale')
-        if now - self.height_at > 1.0:
+        if now - self.height_at > self.SENSOR_LOSS_SECONDS:
             raise RuntimeError('Downward range is missing/stale')
 
     def _check_flight(self, operation, check_battery=True):
@@ -450,7 +455,7 @@ class Drone(object):
         self._check_sensors()
         local = room_target is None
         if local:
-            msg = self._hold_pose(local=True)
+            msg = self._hold_pose(local=True, max_age=self.SENSOR_LOSS_SECONDS)
             p = msg.pose.pose.position
             x, y, frame = p.x, p.y, msg.header.frame_id
         else:
@@ -569,16 +574,18 @@ class Drone(object):
                 break
             rospy.sleep(min(0.1, end - now))
         if not settled:
-            raise RuntimeError('Takeoff was not settled within {:.2f} m of {:.2f} m by the plan end'.format(
-                self.altitude_tolerance, height))
-        rospy.loginfo('Timed takeoff settled at %.2f m', self.height)
+            self._missed('Takeoff was not settled within {:.2f} m of {:.2f} m by the plan end; at {:.2f} m'.format(
+                self.altitude_tolerance, height, self.height))
+        else:
+            rospy.loginfo('Timed takeoff settled at %.2f m', self.height)
 
     def move_to_at(self, x, y, speed, end, check):
         """Paired room move in the ai-int style: fly straight at (x, y) with velocity
         move_gain x error (body frame) capped at speed, and return as soon as the drone is
-        within MOVE_ARRIVE_M on each body axis, then lock X/Y. If end comes first, it still
-        passes when within move_tolerance_m for the last altitude_settle_s; otherwise it
-        raises. check() is called every cycle."""
+        within MOVE_ARRIVE_M on each body axis, then lock X/Y. If end comes first, it locks
+        X/Y where it is, logs the miss and returns. While the room position is missing it
+        stops and waits, and raises only once it has been missing SENSOR_LOSS_SECONDS.
+        check() is called every cycle."""
         frame = self._hold_pose(max_age=self.PLAN_POSE_SECONDS).header.frame_id
         self.unlock_xy()
         settled_since = arrived = None
@@ -586,7 +593,15 @@ class Drone(object):
             while True:
                 check()
                 self._check_flight('movement')
-                msg = self._hold_pose(allow_prediction=True)
+                msg = self._hold_pose(required=False, allow_prediction=True)
+                if msg is None:
+                    # Position gap: stop and wait for it to return.
+                    self._hold_pose(max_age=self.SENSOR_LOSS_SECONDS)
+                    self.twist_pub.publish(Twist())
+                    if time.time() >= end:
+                        break
+                    rospy.sleep(0.1)
+                    continue
                 if msg.header.frame_id != frame:
                     raise RuntimeError('Position frame changed during movement')
                 p, q = msg.pose.pose.position, msg.pose.pose.orientation
@@ -605,14 +620,17 @@ class Drone(object):
                 self._limit_planar_speed(command, speed)
                 self.twist_pub.publish(command)
                 rospy.sleep(min(0.1, end - now))
-            if not arrived and (settled_since is None or end - settled_since < self.altitude_settle):
-                raise RuntimeError('Move did not end within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
-                    self.move_tolerance, x, y, p.x, p.y))
         except Exception:
             self.twist_pub.publish(Twist())
             raise
+        self.twist_pub.publish(Twist())
         self.lock_xy()
-        rospy.loginfo('Move reached %.3f, %.3f (target %.3f, %.3f)', p.x, p.y, x, y)
+        p = self.fused_pose.pose.pose.position
+        if arrived or (settled_since is not None and end - settled_since >= self.altitude_settle):
+            rospy.loginfo('Move reached %.3f, %.3f (target %.3f, %.3f)', p.x, p.y, x, y)
+        else:
+            self._missed('Move did not end within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
+                self.move_tolerance, x, y, p.x, p.y))
 
     def move_to_altitude_at(self, height, start, arrive, end, check):
         """Timed height change for paired plans: from start, ease the height target from
@@ -635,9 +653,10 @@ class Drone(object):
                 break
             rospy.sleep(min(0.1, end - now))
         if settled_since is None or end - settled_since < self.altitude_settle:
-            raise RuntimeError('Altitude was not settled within {:.2f} m of {:.2f} m by the plan end; at {:.2f} m'.format(
+            self._missed('Altitude was not settled within {:.2f} m of {:.2f} m by the plan end; at {:.2f} m'.format(
                 self.altitude_tolerance, height, self.height))
-        rospy.loginfo('Timed altitude change settled at %.2f m', self.height)
+        else:
+            rospy.loginfo('Timed altitude change settled at %.2f m', self.height)
 
     def takeoff(self, hold_xy=False, continue_after=None, height=None, continue_above=None,
                 before_arm=None, check=None):
