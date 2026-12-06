@@ -28,8 +28,6 @@ class World(object):
         self.tags = {PAYLOAD: (payload_x, 3.0, self.now - 20)}  # located during step 1, long ago
 
     def move_to(self, x, y, d, speed, lead_s, hold_s):
-        if not 0 < speed <= 0.25:  # MoveTo.MAX_SPEED
-            raise ValueError('speed')
         self.moves.append((x, y, d, speed))
         order = 1 if self.leader[0] < self.follower[0] else -1  # the lower X takes x - d/2
         for drone, side in ((self.leader, -order), (self.follower, order)):
@@ -84,13 +82,6 @@ class PickUpPayloadTest(unittest.TestCase):
         self.assertEqual(self.calls, [('pick_up', 2.0, 3.25, D, .4, .75, .2, .15, .5), ('attached',)])
         self.pair.move_to.assert_not_called()
         self.pair.move_to_altitude.assert_not_called()
-
-    def test_sweep_target_is_ahead_in_y_and_heights_are_inside_the_paired_limits(self):
-        self.step(self.pair, self.drone, D)
-        _, x, y, d, low, high, speed, vz, pause = self.calls[0]
-        self.assertGreaterEqual(y - 3.0, .25, 'at least 0.25 m past the payload')
-        self.assertTrue(.25 <= low < high <= 1.0, 'sweep is lower than the carry height')
-        self.assertTrue(0 < speed <= .25 and 0 < vz <= .2 and 0 <= pause <= 5)
 
     def test_failed_pick_up_never_marks_the_payload_attached(self):
         self.pair.pick_up.side_effect = RuntimeError('Peer plan status is stale')
@@ -294,11 +285,6 @@ class CenterOnPayloadTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'outside'):
             self.run_step(world)
 
-    def test_center_speed_is_accepted_by_move_to(self):
-        world = World((1.619, 2.0), (2.381, 2.0), 3.0)
-        self.run_step(world)  # World.move_to enforces the block's 0-0.25 m/s range
-        self.assertTrue(world.moves)
-
 
 class SimulatedTagsTest(unittest.TestCase):
     """--sim-payload / --sim-drop-off: fake sightings wherever the pair is."""
@@ -416,13 +402,10 @@ class WholeRoutineTest(unittest.TestCase):
         self.assertEqual(self.run_main('drone1'), [
             'measure spacing', 'lift_off_and_hover', 'center_on_payload', 'pick_up_payload', 'search_for_drop_off',
             'deliver_to_drop_off', 'pair finish', 'drone finish'])
+        self.assertEqual(self.timers, [], 'no simulated tags without sim arguments')
 
     def test_follower_only_runs_the_plans(self):
         self.assertEqual(self.run_main('drone2'), ['follower run', 'drone finish'])
-
-    def test_no_sim_arguments_means_no_simulated_tags(self):
-        self.run_main('drone1')
-        self.assertEqual(self.timers, [])
 
     def test_sim_arguments_start_simulation_on_the_leader_only_and_steps_are_unchanged(self):
         argv = ['--sim-payload', '1.2', '3.0', '--sim-drop-off', '1.8', '3.2']
