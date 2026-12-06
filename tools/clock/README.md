@@ -5,48 +5,35 @@ with chrony. The laptop's peer relay measures the drone-to-drone offset from the
 status stamps; the handshake proposes and accepts plans only while it is within 50 ms
 (`CLOCK_OFFSET_LIMIT_S` in `coordination.py`).
 
-Not yet verified on the drones or with chrony on macOS.
+Why: until 2026-12-05 the drones set their clocks independently from internet NTP servers
+over the hotspot (about 190 ms of network delay) and drifted 50-70 ms apart; the leader then
+refused to plan after takeoff. A timesyncd stopgap (both drones on `time.google.com`) did not
+hold them within 50 ms, so this setup replaced it.
 
-## Current setup: both drones follow one internet time server (in use since 2026-12-05)
-
-Until chrony is set up, both drones keep `systemd-timesyncd` but follow the **same**
-server, `time.google.com`. Before this, each drone used a different
-`2.debian.pool.ntp.org` server and the drones ended up 65-70 ms apart, over the 50 ms limit
-(the leader refused to plan after takeoff). With one server they measured about 2 ms apart.
-
-Install on each drone (Pi host; needs internet through the hotspot). The file stays in
-place across reboots and node restarts:
-
-```sh
-sudo mkdir -p /etc/systemd/timesyncd.conf.d
-sudo cp ~/catkin_ws/psu-hri-capstone-f26/tools/clock/timesyncd-pals.conf /etc/systemd/timesyncd.conf.d/pals.conf
-sudo systemctl restart systemd-timesyncd
-timedatectl show-timesync | grep ServerName   # expect time.google.com
-timedatectl timesync-status | grep Offset      # both drones should show about the same offset
-```
-
-To undo: `sudo rm /etc/systemd/timesyncd.conf.d/pals.conf && sudo systemctl restart systemd-timesyncd`.
-The chrony setup below replaces this when the laptop serves time.
-
-## Laptop (macOS)
+## Laptop (macOS): always-on time server
 
 ```sh
 brew install chrony
-sudo chronyd -x -d -f tools/clock/laptop.conf   # keep running during flights
+sudo bash tools/clock/install_laptop.sh
 ```
 
-Allow incoming connections if the macOS firewall asks (UDP 123).
+This installs a launchd service (`edu.psu.pals.chronyd`) that starts at boot and serves the
+laptop's clock on UDP 123 with `chronyd -x`, so it never adjusts the laptop's own clock.
+Allow incoming connections if the macOS firewall asks. Log: `/var/log/pals-chronyd.log`.
+Uninstall: `sudo launchctl bootout system/edu.psu.pals.chronyd` and delete
+`/Library/LaunchDaemons/edu.psu.pals.chronyd.plist`.
 
 ## Each drone (Pi host, not the ROS container; the container uses the host clock)
 
-Replace `LAPTOP_ADDRESS` in `drone.conf` with the laptop's IP address or `.local` name, then:
-
 ```sh
-sudo timedatectl set-ntp false   # stop systemd-timesyncd
-sudo apt-get install chrony
-sudo cp drone.conf /etc/chrony/chrony.conf
-sudo systemctl restart chrony
+sudo bash ~/catkin_ws/psu-hri-capstone-f26/tools/clock/install_drone.sh   # or pass the laptop's IP
 ```
+
+It installs chrony, turns off systemd-timesyncd (and removes the 2026-12-05 timesyncd
+stopgap), writes `/etc/chrony/chrony.conf` from `drone.conf` with the laptop's address
+(default `Jacobs-MacBook-Air.local`; the laptop's IP changes between sessions), and waits until
+`chronyc sources` marks the laptop `^*`. The drones follow the laptop only: without it their
+clocks free-run and the 50 ms check refuses paired plans. Restart the ROS nodes afterwards.
 
 ## Before a paired run
 
