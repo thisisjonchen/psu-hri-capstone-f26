@@ -45,6 +45,8 @@ CLOCK_MIN_SAMPLES = 10
 status_listeners = []
 last_status = None
 STATE_TIMEOUT = load_coordination_settings()['state_timeout_s']
+SEND_TIMEOUT_S = .1      # a relay send slower than this is dropped; the next comes 0.1 s later
+MAX_BACKLOG_BYTES = 65536  # skip sends while this much is still queued for a drone (no stale bursts)
 
 
 def stamp(header):
@@ -55,6 +57,7 @@ class Client:
     def __init__(self, socket):
         self.socket, self.latest, self.error = socket, {}, None
         self.peer = None
+        self.skipped = 0  # periodic sends dropped because this drone was not keeping up
         self.delays = deque(maxlen=100)  # (laptop receipt time, receipt time - drone stamp)
 
     async def start(self):
@@ -74,6 +77,21 @@ class Client:
 
     async def send(self, message):
         await self.socket.send(json.dumps(message, allow_nan=False))
+
+    async def send_or_skip(self, message):
+        """Send one periodic message, or drop it if this drone is not keeping up: a slow
+        or backed-up connection costs that one message, not both drones' connections.
+        A connection that is really gone is closed by the ping timeout and reconnected."""
+        transport = getattr(self.socket, 'transport', None)
+        if transport is not None and transport.get_write_buffer_size() > MAX_BACKLOG_BYTES:
+            self.skipped += 1
+            return False
+        try:
+            await asyncio.wait_for(self.send(message), timeout=SEND_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            self.skipped += 1
+            return False
+        return True
 
     async def receive(self):
         keys = {value[0]: key for key, value in TOPICS.items()}
@@ -236,16 +254,18 @@ async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:90
                     # Independent of localization: the handshake needs it on the ground too.
                     offsets = clock_offsets([c.delays for c in clients], time.time())
                     if offsets is not None:
-                        await asyncio.wait_for(asyncio.gather(*(
-                            client.send({'op': 'publish', 'topic': CLOCK_TOPIC, 'msg': {'data': offset}})
-                            for client, offset in zip(clients, offsets))), timeout=.1)
+                        await asyncio.gather(*(
+                            client.send_or_skip({'op': 'publish', 'topic': CLOCK_TOPIC, 'msg': {'data': offset}})
+                            for client, offset in zip(clients, offsets)))
                     try:
                         messages = peer_messages([c.snapshot() for c in clients], time.time(), time.monotonic())
-                        # Both sends start together; a stalled connection ends this pair.
-                        await asyncio.wait_for(asyncio.gather(*(
-                            client.send({'op': 'publish', 'topic': PEER_TOPIC, 'msg': message})
-                            for client, message in zip(clients, messages))), timeout=.1)
-                        status = 'Relaying peer telemetry.'
+                        # Both sends start together; a drone that is not keeping up misses this one.
+                        sent = await asyncio.gather(*(
+                            client.send_or_skip({'op': 'publish', 'topic': PEER_TOPIC, 'msg': message})
+                            for client, message in zip(clients, messages)))
+                        slow = [url for url, ok in zip(endpoints, sent) if not ok]
+                        status = ('Relaying peer telemetry.' if not slow else
+                                  'Relaying peer telemetry; skipped a send to ' + ', '.join(slow))
                     except (ValueError, KeyError, TypeError, IndexError, OverflowError) as error:
                         status = 'Peer relay paused: ' + str(error)
                     report(status)

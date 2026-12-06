@@ -181,6 +181,16 @@ class TerminalBridgeTest(unittest.TestCase):
                 client.exec_command.assert_not_called()
 
 
+REAL_SEND_OR_SKIP = peer_relay.Client.send_or_skip  # the tests patch Client itself
+
+
+def real_send_or_skip(client):
+    """Give a mocked relay Client the real skip-on-stall send, over its mocked send()."""
+    client.socket.transport = None
+    client.skipped = 0
+    client.send_or_skip = lambda message: REAL_SEND_OR_SKIP(client, message)
+
+
 class PeerRelayLifecycleTest(unittest.TestCase):
     def test_waits_for_pair_skips_invalid_data_and_reconnects_after_loss(self):
         stop = threading.Event()
@@ -191,6 +201,7 @@ class PeerRelayLifecycleTest(unittest.TestCase):
             client.delays = []  # no plan statuses, so no clock offset is sent
             client.start = mock.AsyncMock()
             client.send = mock.AsyncMock()
+            real_send_or_skip(client)
         # First attempt: drone2 is offline. Second: valid pair, then a lost
         # connection. Third: both reconnect with new telemetry subscriptions.
         clients[1].snapshot.side_effect = [{}, {}, RuntimeError('connection lost')]
@@ -234,6 +245,7 @@ class PeerRelayLifecycleTest(unittest.TestCase):
             client.send = send
             client.snapshot.return_value = {}
             client.delays = []
+            real_send_or_skip(client)
         async def wait(_):
             stop.set()
         with mock.patch('websockets.asyncio.client.connect', side_effect=[mock.MagicMock(), mock.MagicMock()]), \

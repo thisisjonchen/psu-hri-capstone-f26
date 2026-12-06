@@ -110,6 +110,34 @@ class PeerRelayTest(unittest.TestCase):
             {'op': 'publish', 'topic': '/pidrone/coordination/peer_plan', 'msg': plan}])
         self.assertEqual(leader.socket.sent, [])
 
+    def test_a_slow_or_backed_up_drone_misses_one_send_without_ending_the_connection(self):
+        class Socket:
+            def __init__(self, stall=False, backlog=0):
+                self.stall, self.sent = stall, []
+                self.transport = mock.Mock(get_write_buffer_size=lambda: backlog)
+
+            async def send(self, packet):
+                if self.stall:
+                    await asyncio.sleep(10)  # a drone whose rosbridge is not reading
+                self.sent.append(json.loads(packet))
+
+        message = {'op': 'publish', 'topic': '/pidrone/coordination/peer', 'msg': {}}
+        healthy, stalled = self.module['Client'](Socket()), self.module['Client'](Socket(stall=True))
+        backed_up = self.module['Client'](Socket(backlog=self.module['MAX_BACKLOG_BYTES'] + 1))
+
+        async def both():
+            started = asyncio.get_running_loop().time()
+            sent = await asyncio.gather(*(c.send_or_skip(message) for c in (healthy, stalled, backed_up)))
+            return sent, asyncio.get_running_loop().time() - started
+        sent, took = asyncio.run(both())
+        self.assertEqual(sent, [True, False, False])
+        self.assertLess(took, self.module['SEND_TIMEOUT_S'] + .1, 'a stalled drone does not hold up the pair')
+        self.assertEqual(healthy.socket.sent, [message])
+        self.assertEqual(backed_up.socket.sent, [], 'nothing is queued behind a backlog')
+        self.assertEqual((healthy.skipped, stalled.skipped, backed_up.skipped), (0, 1, 1))
+        healthy.snapshot()  # still usable: no error recorded, so the relay keeps both connections
+        stalled.snapshot()
+
     def test_pose_and_odometry_come_from_the_unthrottled_10hz_copies(self):
         class Socket:
             def __init__(self):
