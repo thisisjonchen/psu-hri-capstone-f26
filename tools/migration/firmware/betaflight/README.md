@@ -5,12 +5,12 @@ and [integrated IMU telemetry](imu-integration.patch). It accumulates rotation
 and specific force between acknowledged replies, with FC timestamps and durations.
 Standard MSP readings remain unchanged. The serial setting is 250 Hz.
 
-Drone2 uses this build with the matching ROS package. Drone1 is unverified.
+Drone 2 has flown the `imuavxyz` build described below. Drone 1 is unverified.
 
 ## Apply to a drone
 
-Keep the flight controller connected to its Pi by USB, remove the props, and
-keep the drone disarmed. From this repository on the laptop, run:
+Keep the flight controller connected to its Pi by USB and the drone disarmed.
+From this repository on the laptop, run:
 
 ```sh
 python3 tools/pals.py migrate --drone drone1
@@ -77,3 +77,9 @@ The bundled DFU is `betaflight_2026.6.1_SPEEDYBEEF405V3_imu100001.dfu`.
 Rebuilds can differ because Betaflight embeds the build date and time. Betaflight
 is distributed under the included [GPL license](LICENSE); its pinned upstream
 source and local patches are linked above. A stock reflash removes both patches.
+
+For the three-axis attitude block-averaging build, apply
+[`imu-attitude-average.patch`](imu-attitude-average.patch) after the two base
+patches and set `REVISION=imuavxyz` in the build command. Use the Pi ROS package
+with the version 5 MSP decoder and `ImuAttitudeTrace` message. Pass
+`--imu-trace` to the telemetry recorder to capture the detailed attitude trace.

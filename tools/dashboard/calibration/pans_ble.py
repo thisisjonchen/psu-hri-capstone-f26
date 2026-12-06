@@ -58,15 +58,16 @@ class PansBLE:
         guard()
         address = board['ble']
         label = board.get('id', address)
-        device = self.devices.get(address)
-        if device is None:
-            device = await BleakScanner.find_device_by_address(address, timeout=5)
-        if device is None:
-            raise ValueError('Anchor %s is not visible from the laptop; scan again' % label)
-        self.devices[address] = device
         timeout = 30
         for retrying in (False, True):
             guard()
+            device = self.devices.get(address)
+            if device is None:
+                device = await BleakScanner.find_device_by_address(address, timeout=5)
+                guard()
+                if device is None:
+                    raise ValueError('Anchor %s is not visible from the laptop; scan again' % label)
+                self.devices[address] = device
             phase = 'connecting'
             try:
                 client = BleakClient(device, timeout=timeout)
@@ -81,6 +82,9 @@ class PansBLE:
                     raise
             except (BleakError, OSError, asyncio.TimeoutError) as error:
                 detail = str(error) or 'operation timed out'
+                if phase == 'connecting':
+                    # A failed CoreBluetooth connect can leave a stale peripheral handle.
+                    self.devices.pop(address, None)
                 if retrying:
                     raise RuntimeError('Bluetooth anchor %s (%s): %s' % (label, phase, detail)) from error
                 guard()

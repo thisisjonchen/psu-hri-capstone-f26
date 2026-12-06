@@ -60,6 +60,7 @@ class Drone(object):
         self.target_height = self.takeoff_height
         self.xy_anchor = None
         self.xy_frame = None
+        self.xy_local = True
         self.fused_pose = None
         self.local_pose = None
         self.voltage = None
@@ -262,19 +263,35 @@ class Drone(object):
             rospy.sleep(0.1)
         raise RuntimeError('Mode {} was not confirmed'.format(name))
 
-    def lock_xy(self):
-        """Hold the current local (IMU/flow odometry) position through the velocity PID."""
+    def room_position(self):
+        """Return the latest fresh room X/Y position and frame."""
+        msg = self._hold_pose()
+        p = msg.pose.pose.position
+        return p.x, p.y, msg.header.frame_id
+
+    def lock_xy(self, room_target=None):
+        """Hold the current local position or a fixed (x, y, frame) room target."""
         if self.mode not in ('ARMED', 'FLYING'):
             raise RuntimeError('Arm before locking X/Y')
         self._check_sensors()
-        msg = self._hold_pose(local=True)
-        p = msg.pose.pose.position
-        self.xy_anchor = (p.x, p.y)
-        self.xy_frame = msg.header.frame_id
+        local = room_target is None
+        if local:
+            msg = self._hold_pose(local=True)
+            p = msg.pose.pose.position
+            x, y, frame = p.x, p.y, msg.header.frame_id
+        else:
+            x, y, frame = room_target
+            if not np.all(np.isfinite((x, y))):
+                raise ValueError('Room hold coordinates must be finite')
+            if frame != self._hold_pose().header.frame_id:
+                raise RuntimeError('Hold target frame does not match fused position')
+        self.xy_anchor = (x, y)
+        self.xy_frame = frame
+        self.xy_local = local
         # This routine supplies the position-to-velocity correction; do not add
         # the PID's separate local-position correction on top of it.
         self.position_mode_pub.publish(Bool(False))
-        rospy.loginfo('Local X/Y hold enabled at %.3f, %.3f', p.x, p.y)
+        rospy.loginfo('%s X/Y hold enabled at %.3f, %.3f', 'Local' if local else 'Room', x, y)
 
     def unlock_xy(self):
         self.xy_anchor = None
@@ -285,7 +302,7 @@ class Drone(object):
         command = Twist()
         if self.xy_anchor is None:
             return command
-        msg = self._hold_pose(required=False, local=True)
+        msg = self._hold_pose(required=False, local=self.xy_local)
         if msg is None:
             # Preserve the anchor; stop requesting motion until odometry resumes.
             return command
@@ -297,14 +314,14 @@ class Drone(object):
         yaw = tf.transformations.euler_from_quaternion((q.x, q.y, q.z, q.w))[2]
         command.linear.x, command.linear.y = target_velocity(
             self.xy_anchor, (p.x, p.y), yaw, self.xy_hold_gain, self.xy_speed_limit)
-        rospy.loginfo_throttle(1,
+        rospy.logdebug_throttle(1,
             'XY hold: error=(%.3f, %.3f) m body_command=(%.3f, %.3f) m/s' % (
                 self.xy_anchor[0] - p.x, self.xy_anchor[1] - p.y,
                 command.linear.x, command.linear.y))
         return command
 
     def hover(self, seconds=1.0):
-        """Publish the local XY hold command while hovering."""
+        """Publish the active XY hold command while hovering."""
         self.twist_pub.publish(self._xy_hold_command())
         deadline = time.time() + seconds
         while time.time() < deadline:
@@ -316,10 +333,12 @@ class Drone(object):
         self._set_mode('DISARMED')
         self.unlock_xy()
 
-    def takeoff(self, hold_xy=False, continue_after=None, height=None, continue_above=None):
+    def takeoff(self, hold_xy=False, continue_after=None, height=None, continue_above=None,
+                before_arm=None, check=None):
         """Take off; optionally continue after a timed climb, or once the measured
         height reaches continue_above, instead of settling. The climb toward
-        height carries on either way."""
+        height carries on either way. Run before_arm after the start signal
+        while still disarmed. Run check before mode changes and during climb."""
         height = self.takeoff_height if height is None else height
         if math.isnan(height) or math.isinf(height) or height <= 0:
             raise ValueError('Takeoff height must be finite and positive')
@@ -333,6 +352,12 @@ class Drone(object):
         if self.ground_height is None or self.mode != 'DISARMED':
             raise RuntimeError('Call ready() while the drone is disarmed before takeoff')
         self.wait_for_start(hold_xy=hold_xy)
+        if before_arm is not None:
+            before_arm()
+            if self.mode != 'DISARMED':
+                raise RuntimeError('Flight mode changed during preflight')
+        if check is not None:
+            check()
         self._check_sensors()
         self._check_battery()
         if abs(self.height - self.ground_height) > 0.02:
@@ -346,6 +371,8 @@ class Drone(object):
         self._set_mode('ARMED')
         self.target_height = height
         rospy.sleep(1.0)
+        if check is not None:
+            check()
         self._check_sensors()
         self._check_battery()
         self.twist_pub.publish(self._xy_hold_command())
@@ -356,6 +383,8 @@ class Drone(object):
         deadline = started + timeout
         settled_since = None
         while time.time() < deadline:
+            if check is not None:
+                check()
             self._check_flight('takeoff')
             if hold_xy:
                 self.twist_pub.publish(self._xy_hold_command())

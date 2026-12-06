@@ -24,10 +24,12 @@ add_message_files(
   TagDetection.msg
   TagMap.msg
   AnchorLayout.msg
+  UwbRanges.msg
   PeerState.msg
   FlightReadiness.msg
   MspImu.msg
   IntegratedImu.msg
+  ImuAttitudeTrace.msg
   EkfVerticalTrace.msg
 )
 

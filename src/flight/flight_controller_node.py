@@ -9,18 +9,16 @@ import traceback
 
 import numpy as np
 import rospy
-import rospkg
 import tf
-import yaml
 
 from serial import SerialException
 from sensor_msgs.msg import Imu, Range
 from std_msgs.msg import Header, Empty, Bool, String
 from pidrone_pkg.msg import Battery, Mode, RC, State, FlightReadiness, MspImu, IntegratedImu
+from pidrone_pkg.msg import ImuAttitudeTrace
 from flight.multiwii import MultiWii
 from flight.settings import load_coordination_settings, load_flight_settings
-from localization import monotonic
-from flight.distance_guard import fresh
+from localization import monotonic, stamp_fresh
 from flight.imu_clock import ImuClock
 
 
@@ -33,7 +31,6 @@ class FlightController(object):
     def __init__(self):
         coordination = load_coordination_settings()
         self.state_timeout = coordination['state_timeout_s']
-        self.selection_timeout = coordination['selection_timeout_s']
         presets = load_flight_settings()['rc']
         if not isinstance(presets, dict):
             raise ValueError('RC presets must be a mapping')
@@ -49,8 +46,6 @@ class FlightController(object):
         self.curr_mode = 'DISARMED'
         self.mode_lock = threading.RLock()
         self.preflight = self.preflight_received = self.preflight_stamp = None
-        self.coordination_selection = self.selection_received = None
-        self.flight_paired = None
         self.calibration_owner = rospy.get_param('/pidrone/localization/calibration_owner', '')
         self.calibration_request = ''
         # Clear the retired flight lock when upgrading an existing ROS session.
@@ -75,14 +70,6 @@ class FlightController(object):
         self.battery_message = Battery()
         self.battery_message.vbat = None
         self.battery_message.amperage = None
-        rospack = rospkg.RosPack()
-        path = rospack.get_path('pidrone_pkg')
-        with open(os.path.join(path, 'params', 'multiwii.yaml')) as stream:
-            means = yaml.safe_load(stream)
-        self.accRawToMss = 9.8 / means["az"]
-        self.accZeroX = means["ax"] * self.accRawToMss
-        self.accZeroY = means["ay"] * self.accRawToMss
-        self.accZeroZ = means["az"] * self.accRawToMss
 
     def desired_mode_callback(self, msg):
         """Check readiness before accepting an arm or takeoff request."""
@@ -100,24 +87,14 @@ class FlightController(object):
                 if reason:
                     rospy.logwarn_throttle(1, 'Refusing %s: %s' % (msg.mode, reason))
                     return
-                if self.curr_mode == 'DISARMED':
-                    self.flight_paired = self.preflight.paired
             previous = self.curr_mode
             if previous != msg.mode:
                 self.preflight = self.preflight_received = self.preflight_stamp = None
             if msg.mode == 'DISARMED':
-                self.flight_paired = None
                 self.command = self.disarm_command
             elif msg.mode == 'ARMED':
                 self.command = self.arm_command if previous == 'DISARMED' else self.idle_command
             self.curr_mode = msg.mode
-
-    def coordination_selection_callback(self, msg):
-        with self.mode_lock:
-            if self.curr_mode == 'DISARMED':
-                if self.coordination_selection != msg.data:
-                    self.preflight = self.preflight_received = None
-                self.coordination_selection, self.selection_received = msg.data, monotonic()
 
     def preflight_callback(self, msg):
         with self.mode_lock:
@@ -133,18 +110,10 @@ class FlightController(object):
     def preflight_failure(self):
         report = self.preflight
         if (report is None or self.preflight_received is None
-                or not fresh(report.header.stamp.to_sec(), rospy.get_time(), self.state_timeout)
+                or not stamp_fresh(report.header.stamp.to_sec(), rospy.get_time(), self.state_timeout)
                 or not 0 <= monotonic() - self.preflight_received <= self.state_timeout
                 or report.mode != self.curr_mode):
             return 'preflight_unavailable'
-        if self.curr_mode == 'DISARMED':
-            if self.selection_received is None or not 0 <= monotonic() - self.selection_received <= self.selection_timeout:
-                return 'flight_setup_unavailable'
-            paired = self.coordination_selection
-        else:
-            paired = self.flight_paired
-        if report.paired != paired:
-            return 'flight_setup_changed'
         return '' if report.ready else (report.reason or 'preflight_not_ready')
 
     def calibration_owner_callback(self, msg):
@@ -203,6 +172,8 @@ class FlightController(object):
                         integrated = self.integrated_imu_sample(reply)
                         if integrated is not None:
                             publish_integrated(integrated)
+                            if integrated.valid and 'attitude_trace' in reply:
+                                reply['attitude_trace_header'] = integrated.header
                     self.imu_pending = None
                     received.append((code, reply))
             elif code == MultiWii.ANALOG and self.battery_pending is not None:
@@ -257,21 +228,18 @@ class FlightController(object):
         previous_roll, previous_pitch, previous_heading = tf.transformations.euler_from_quaternion(quaternion_array)
 
         quaternion = tf.transformations.quaternion_from_euler(roll, pitch, heading)
-        lin_acc_x = raw['ax'] * self.accRawToMss - self.accZeroX
-        lin_acc_y = raw['ay'] * self.accRawToMss - self.accZeroY
-        lin_acc_z = raw['az'] * self.accRawToMss - self.accZeroZ
-
-        # Convert forward/left/up to right/forward/up.
-        lin_acc_x_drone_body = -lin_acc_y
-        lin_acc_y_drone_body = lin_acc_x
-        lin_acc_z_drone_body = lin_acc_z
-
-        # Remove gravity after applying the level calibration offsets.
+        # Convert MSP counts (2048 per g) from forward/left/up to right/forward/up.
         g = 9.8
+        scale = g / 2048.0
+        lin_acc_x_drone_body = -raw['ay'] * scale
+        lin_acc_y_drone_body = raw['ax'] * scale
+        lin_acc_z_drone_body = raw['az'] * scale
+
+        # Remove gravity in the body frame.
         roll_cos, pitch_cos = np.cos(roll), np.cos(pitch)
         lin_acc_x_drone_body += g*np.sin(roll)*pitch_cos
         lin_acc_y_drone_body -= g*roll_cos*np.sin(pitch)
-        lin_acc_z_drone_body += g*(1 - roll_cos*pitch_cos)
+        lin_acc_z_drone_body -= g*roll_cos*pitch_cos
 
         time = rospy.Time.now()
         dt = time.to_sec() - self.time.to_sec()
@@ -336,7 +304,9 @@ class FlightController(object):
         message.valid = reply['valid']
         message.delta_rotation = reply['rotation']
         message.delta_velocity = reply['velocity']
-        if reply['valid'] or not self.integrated_started:
+        # An unacknowledged invalid interval poisons all later FC replies. While
+        # disarmed, discard it so the FC can deliver a fresh interval again.
+        if reply['valid'] or not self.integrated_started or self.curr_mode == 'DISARMED':
             self.imu_ack = reply['sequence']
         self.integrated_started = self.integrated_started or reply['valid']
         return message
@@ -418,6 +388,7 @@ def main():
     msp_imupub = rospy.Publisher('/pidrone/imu_msp', MspImu, queue_size=1, tcp_nodelay=False)
     batpub = rospy.Publisher('/pidrone/battery', Battery, queue_size=1, tcp_nodelay=False)
     integral_pub = rospy.Publisher('/pidrone/imu_integrated', IntegratedImu, queue_size=100, tcp_nodelay=True)
+    attitude_trace_pub = rospy.Publisher('/pidrone/imu_attitude_trace', ImuAttitudeTrace, queue_size=10)
     modepub = rospy.Publisher('/pidrone/mode', Mode, queue_size=1, tcp_nodelay=False)
     calibration_pub = rospy.Publisher('/pidrone/localization/calibration_locked', Bool, queue_size=1, latch=True)
     calibration_owner_pub = rospy.Publisher('/pidrone/localization/calibration_owner/status', String, queue_size=1, latch=True)
@@ -427,7 +398,6 @@ def main():
     print('/pidrone/battery')
 
     rospy.Subscriber("/pidrone/desired/mode", Mode, fc.desired_mode_callback)
-    rospy.Subscriber('/pidrone/coordination/paired', Bool, fc.coordination_selection_callback, queue_size=1)
     rospy.Subscriber('/pidrone/coordination/preflight', FlightReadiness, fc.preflight_callback, queue_size=1)
     rospy.Subscriber('/pidrone/localization/calibration_owner/request', String, fc.calibration_owner_callback, queue_size=1)
     rospy.Subscriber('/pidrone/fly_commands', RC, fc.fly_commands_callback,
@@ -460,6 +430,9 @@ def main():
                 if not isinstance(reply, dict) or reply.get('cmd') != MultiWii.INTEGRATED_IMU:
                     rospy.logwarn_throttle(1, 'Missing integrated IMU reply; imu100001 firmware is required')
                     continue
+                if 'attitude_trace_header' in reply and attitude_trace_pub.get_num_connections() > 0:
+                    attitude_trace_pub.publish(ImuAttitudeTrace(
+                        header=reply['attitude_trace_header'], sequence=reply['sequence'], **reply['attitude_trace']))
                 # The decoder supplies attitude and raw counts in this order.
                 samples = reply.get('legacy')
                 if (not isinstance(samples, list) or len(samples) != 2

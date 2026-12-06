@@ -51,7 +51,7 @@ class FusionNodeTest(unittest.TestCase):
         ros_doubles.NodeTest.setUp(self)
         self.ros.get_time = lambda: self.ros_now
         self.ros.loginfo = self.ros.logwarn = mock.Mock()
-        self.ros.loginfo_throttle = mock.Mock()
+        self.ros.loginfo_throttle = self.ros.logdebug_throttle = mock.Mock()
         self.ros.init_node = mock.Mock()
         self.ros.set_param = self.params.__setitem__
         tf = ModuleType('tf')
@@ -84,11 +84,10 @@ class FusionNodeTest(unittest.TestCase):
         self.node.step()
 
     def refresh(self, yaw=math.pi/2, height=.5, velocity=(0, 0, 0), omega=(0, 0, 0),
-                position=(1, 2), roll=0, pitch=0, ready=True, frame='map'):
+                position=(1, 2), roll=0, pitch=0, ready=True):
         self.node.range_callback(NS(range=height, min_range=.01, max_range=4,
                                    header=NS(stamp=Stamp(self.ros_now))))
         msg = self.ekf_message(yaw, height, velocity, omega, position, roll, pitch)
-        msg.header.frame_id = frame
         self.node.update_ekf(msg)
         self.node.ekf_ready_callback(NS(data=ready))
 
@@ -113,27 +112,26 @@ class FusionNodeTest(unittest.TestCase):
 
     def test_ekf_motion_and_readiness_without_anchors(self):
         self.node = type(self.node)()
-        self.tick(height=.05, frame='odom')
+        self.tick(height=.05)
         self.node.step()
         self.assertTrue(self.messages['pidrone/localization/local_ready'][-1].data)
         self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)
         self.assertEqual(self.messages['pidrone/localization/fused'], [])
-        self.tick(yaw=math.pi/2, velocity=(.1, .2, .03), frame='odom')
-        self.report_anchors()
+        self.tick(yaw=math.pi/2, velocity=(.1, .2, .03))
         self.node.step()
         msg = self.messages['pidrone/state'][-1]
-        self.assertEqual(msg.header.frame_id, 'odom')
-        self.assertEqual(self.messages['pidrone/localization/odometry'][-1].header.frame_id, 'odom')
+        self.assertEqual(msg.header.frame_id, 'map')
+        self.assertEqual(self.messages['pidrone/localization/odometry'][-1].header.frame_id, 'map')
         self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)
         self.assertEqual(self.messages['pidrone/localization/fused'], [])
-        self.assertEqual(self.node.broadcaster.sendTransform.call_args[0][-1], 'odom')
+        self.assertEqual(self.node.broadcaster.sendTransform.call_args[0][-1], 'map')
         self.assertAlmostEqual(msg.twist_with_covariance.twist.linear.x, .1)
         self.assertAlmostEqual(msg.twist_with_covariance.twist.linear.y, .2)
         self.assertAlmostEqual(msg.twist_with_covariance.twist.linear.z, .03)
         self.assertAlmostEqual(msg.pose_with_covariance.pose.position.x, 1, delta=.005)
         self.assertTrue(self.messages['pidrone/localization/local_ready'][-1].data)
         before = msg.pose_with_covariance.pose.position.x
-        self.tick(ready=False, position=(.4, 2), frame='odom')
+        self.tick(ready=False, position=(.4, 2))
         self.node.step()
         self.assertFalse(self.messages['pidrone/localization/local_ready'][-1].data)
         after = self.messages['pidrone/state'][-1].pose_with_covariance.pose.position.x
@@ -145,11 +143,11 @@ class FusionNodeTest(unittest.TestCase):
         self.assertFalse(self.messages['pidrone/localization/local_ready'][-1].data)
 
 
-    def report_anchors(self, shift=0):
+    def report_anchors(self, shift=0, count=4):
         msg = Layout()
         msg.header.frame_id, msg.header.stamp = 'map', Stamp(self.ros_now)
-        msg.anchor_ids = ['0001', '0002', '0003', '0004']
-        msg.positions = [NS(x=x+shift, y=y, z=2) for x, y in [(0, 0), (3, 0), (3, 6), (0, 6)]]
+        msg.anchor_ids = ['0001', '0002', '0003', '0004'][:count]
+        msg.positions = [NS(x=x+shift, y=y, z=2) for x, y in [(0, 0), (3, 0), (3, 6), (0, 6)][:count]]
         self.node.anchors_callback(msg)
         return msg
 
@@ -199,7 +197,7 @@ class FusionNodeTest(unittest.TestCase):
             msg = self.ekf_message()
             if change == 'stale': msg.header.stamp = Stamp(self.ros_now-1)
             elif change == 'future': msg.header.stamp = Stamp(self.ros_now+.1)
-            elif change == 'frame': msg.header.frame_id = 'ekf_odom'
+            elif change == 'frame': msg.header.frame_id = 'odom'
             elif change == 'body': msg.child_frame_id = 'wrong_body'
             elif change == 'nan': msg.twist.twist.linear.x = float('nan')
             elif change == 'quaternion': msg.pose.pose.orientation.w = 2
@@ -278,7 +276,7 @@ class FusionNodeTest(unittest.TestCase):
             self.assertAlmostEqual(x - before, speed/60.)
             before = x
 
-    def test_ekf_keeps_local_origin_but_withholds_state_when_tof_is_missing(self):
+    def test_ekf_keeps_its_origin_but_withholds_state_when_tof_is_missing(self):
         topics = [call.args[0] for call in self.ros.Subscriber.call_args_list]
         self.assertIn('pidrone/ekf/odometry', topics)
         self.assertNotIn('pidrone/picamera/twist', topics)
@@ -322,12 +320,81 @@ class FusionNodeTest(unittest.TestCase):
                 controller.desired_velocity.x = .1
                 self.assertEqual(controller.step()[:2], [1500, 1500])
 
+    def test_airborne_uwb_aiding_can_only_be_changed_while_disarmed(self):
+        forwarded = self.messages['pidrone/ekf/uwb']
+        ranges = self.messages['pidrone/ekf/uwb_ranges']
+
+        def report_fix():
+            self.now += .1
+            self.ros_now += .1
+            layout = self.report_anchors()
+            self.node.uwb_ranges_callback(NS(header=layout.header, anchor_ids=layout.anchor_ids,
+                                             positions=layout.positions, distances=[2.] * 4))
+            fix = Pose()
+            fix.header.frame_id, fix.header.stamp = 'map', Stamp(self.ros_now)
+            self.node.uwb_callback(fix)
+
+        self.node.mode_callback(NS(mode='FLYING'))
+        self.node.uwb_airborne_aiding_callback(NS(data=False))
+        report_fix()
+        self.assertEqual(len(forwarded), 1)
+        self.assertEqual(len(ranges), 1)
+
+        self.node.mode_callback(NS(mode='DISARMED'))
+        self.node.uwb_airborne_aiding_callback(NS(data=False))
+        report_fix()
+        self.assertEqual(len(forwarded), 2)
+        self.assertEqual(len(ranges), 2)
+
+        for mode in ('ARMED', 'FLYING'):
+            self.node.mode_callback(NS(mode=mode))
+            self.node.uwb_airborne_aiding_callback(NS(data=True))
+            report_fix()
+            self.assertEqual(len(forwarded), 2)
+            self.assertEqual(len(ranges), 2)
+
+        self.node.mode_callback(NS(mode='DISARMED'))
+        self.now += 1.
+        self.node.uwb_airborne_aiding_callback(NS(data=True))
+        report_fix()
+        self.assertEqual(len(forwarded), 2)
+
+        self.node.mode_callback(NS(mode='DISARMED'))
+        self.node.uwb_airborne_aiding_callback(NS(data=True))
+        self.node.mode_callback(NS(mode='FLYING'))
+        report_fix()
+        self.assertEqual(len(forwarded), 3)
+        self.assertEqual(len(ranges), 3)
+
     def test_layout_change_and_clock_reset_invalidate_xy(self):
+        forwarded = self.messages['pidrone/ekf/uwb']
+        fix = Pose()
+        fix.header.frame_id, fix.header.stamp = 'map', Stamp(self.ros_now)
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 1)
+
+        self.ros_now += .1
+        fix.header.stamp = Stamp(self.ros_now)
+        self.node.uwb_callback(fix)
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 1)
+        self.report_anchors(shift=.015)
+        self.assertEqual(len(forwarded), 2)
+        self.assertEqual(forwarded[-1].header.stamp.to_nsec(), fix.header.stamp.to_nsec())
+
         generation = self.node.generation
         self.ros_now += .1
-        self.report_anchors(shift=.1)
+        fix.header.stamp = Stamp(self.ros_now)
+        self.node.uwb_callback(fix)
+        self.report_anchors(shift=.03)
         self.assertGreater(self.node.generation, generation)
         self.assertTrue(self.node.layout_changed)
+        self.assertEqual(len(forwarded), 2)
+        self.ros_now += .1
+        self.report_anchors()
+        fix.header.stamp = Stamp(self.ros_now)
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 2)
         self.refresh()
         self.node.step()
         self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)
@@ -339,12 +406,139 @@ class FusionNodeTest(unittest.TestCase):
         self.assertIsNone(self.node.range_stamp)
 
     def test_partial_anchor_reports_keep_surveyed_geometry(self):
-        report = self.report_anchors()
-        report.anchor_ids.pop()
-        report.positions.pop()
-        self.node.anchors_callback(report)
+        self.node = type(self.node)()
+        forwarded = self.messages['pidrone/ekf/uwb']
+        ranges = self.messages['pidrone/ekf/uwb_ranges']
+
+        def report_partial(shift=0):
+            layout = self.report_anchors(shift=shift, count=3)
+            self.node.uwb_ranges_callback(NS(header=layout.header, anchor_ids=layout.anchor_ids,
+                                             positions=layout.positions, distances=[2.] * 3))
+            return layout.header.stamp
+
+        fix = Pose()
+        fix.header.frame_id = 'map'
+        fix.header.stamp = report_partial()
+        self.node.uwb_callback(fix)
+        self.assertEqual(forwarded, [])
+        self.assertEqual(ranges, [])
+
+        self.tick()
+        self.report_anchors()
+        self.tick()
+        fix.header.stamp = report_partial()
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 1)
+        self.assertEqual(len(ranges), 1)
+
+        self.tick()
+        fix.header.stamp = report_partial(shift=.03)
+        self.node.uwb_callback(fix)
+        self.assertEqual(len(forwarded), 1)
+        self.assertEqual(len(ranges), 1)
+        self.assertEqual(len(self.node.layout), 4)
         self.node.step()
         self.assertTrue(self.messages['pidrone/localization/ready'][-1].data)
+
+    def test_range_velocity_conflict_pauses_xy_but_keeps_altitude_and_recovers(self):
+        controller = self.controller()
+        fault_topic = 'pidrone/localization/horizontal_velocity_fault'
+        self.node.mode_callback(NS(mode='FLYING'))
+        layout = self.report_anchors()
+        ids = layout.anchor_ids[::-1]
+        positions = layout.positions[::-1]
+        tag = np.array([1., 3., .5])
+        controller.velocity.integral = [.12, -.08]
+
+        def sample(speed, count=4, bad_link=False):
+            tag[1] += speed * .1
+            self.tick(.1, velocity=(0, .12, 0))
+            distances = [np.linalg.norm(tag - [a.x, a.y, a.z]) for a in positions[:count]]
+            if bad_link:
+                distances[0] += 1.
+            self.node.uwb_ranges_callback(NS(header=NS(frame_id='map', stamp=Stamp(self.ros_now)),
+                                             anchor_ids=ids[:count], positions=positions[:count],
+                                             distances=distances))
+            self.node.step()
+            return self.messages['pidrone/localization/local_ready'][-1].data
+
+        for i in range(24):
+            self.assertTrue(sample(.12, bad_link=i == 12))
+        self.assertFalse(self.messages[fault_topic][-1].data)
+        controller.current_state_callback(self.messages['pidrone/state'][-1])
+        controller.local_ready_callback(self.messages['pidrone/localization/local_ready'][-1])
+        previous_command = controller.step()[:2]
+        self.assertNotEqual(previous_command, [1500., 1500.])
+        for _ in range(20):
+            self.assertTrue(sample(-.55, count=3))
+        for _ in range(22):
+            ready = sample(-.55)
+        self.assertFalse(ready)
+        odom_count = len(self.messages['pidrone/localization/odometry'])
+        for _ in range(18):
+            self.assertFalse(sample(.12, count=3))
+        self.assertEqual(len(self.messages['pidrone/localization/odometry']), odom_count)
+        self.assertFalse(self.messages['pidrone/localization/ready'][-1].data)
+        self.assertIn('UWB', self.messages['pidrone/localization/fusion_status'][-1].status[0].message)
+        controller.current_state_callback(self.messages['pidrone/state'][-1])
+        fault = self.messages[fault_topic][-1]
+        self.assertTrue(fault.data)
+        controller.horizontal_velocity_fault_callback(fault)
+        self.assertIsNone(controller.altitude_state_issue(self.ros_now))
+        self.assertEqual(controller.current_position.z, .5)
+        self.assertFalse(controller.calc_error())
+        self.assertEqual((controller.pid_error.x, controller.pid_error.y), (0., 0.))
+        self.assertEqual(controller.step()[:2], previous_command)
+        controller.local_ready_callback(self.messages['pidrone/localization/local_ready'][-1])
+        for i in range(3):
+            self.assertFalse(sample(.12, count=3))
+            controller.current_state_callback(self.messages['pidrone/state'][-1])
+            command = controller.step()[:2]
+            if i == 0:
+                self.assertTrue(all(min(a, 1500.) < b < max(a, 1500.)
+                                    for a, b in zip(previous_command, command)))
+        self.assertEqual(command, [1500., 1500.])
+        self.assertEqual(controller.velocity.integral, [.12, -.08])
+        for _ in range(22):
+            ready = sample(.12)
+        self.assertTrue(ready)
+        self.assertGreater(len(self.messages['pidrone/localization/odometry']), odom_count)
+        fault = self.messages[fault_topic][-1]
+        self.assertFalse(fault.data)
+        controller.horizontal_velocity_fault_callback(fault)
+        controller.current_state_callback(self.messages['pidrone/state'][-1])
+        self.assertEqual(controller.step()[:2], [1500., 1500.])
+        controller.local_ready_callback(self.messages['pidrone/localization/local_ready'][-1])
+        self.assertEqual(controller.step()[:2], [1500., 1500.])
+        for _ in range(3):
+            sample(.12)
+            controller.current_state_callback(self.messages['pidrone/state'][-1])
+            command = controller.step()[:2]
+        self.assertNotEqual(command, [1500., 1500.])
+
+    def test_velocity_check_compensates_height_and_tag_rotation_at_radio_stamp(self):
+        from localization.uwb_velocity import UwbVelocityCheck
+        # Both opposite edges rise in +X. Pure climb therefore changes both range differences.
+        ids = ['nw', 'se', 'ne', 'sw']
+        anchors = np.array([[0., 2., 0.], [2., 0., 1.5], [2.2, 2., 1.5], [0., 0., 0.]])
+        check = UwbVelocityCheck(dict(zip(ids, anchors)), .15)
+
+        def tag_offset(s):
+            return np.array([.15 * math.sin(s), .15 * math.cos(s), 0.])
+
+        for i in range(65):
+            t = i * .1
+            radio_stamp = t - .05
+            # Deliver each range before its bracketing odometry sample.
+            position = np.array([1., 1., .25 + .6 * radio_stamp]) + tag_offset(radio_stamp)
+            if t >= 3.:
+                position[0] -= .65 * (radio_stamp - 3.)
+            distances = np.linalg.norm(anchors - position, axis=1)
+            check.add_ranges(radio_stamp, ids, distances)
+            check.add_odometry(t, np.zeros(3), .25 + .6*t, tag_offset(t))
+            if t < 3.:
+                self.assertFalse(check.unreliable)
+        self.assertTrue(check.unreliable)
 
     def controller(self):
         script = os.path.join(os.path.dirname(__file__), '..', 'src', 'flight', 'pid_controller.py')
@@ -357,6 +551,17 @@ class FusionNodeTest(unittest.TestCase):
         controller.room_pose_callback(self.messages['pidrone/localization/fused'][-1])
         controller.room_anchors_callback(self.report_anchors())
         return controller
+
+    def test_preflight_uses_fresh_local_state_without_room_readiness(self):
+        controller = self.controller()
+        controller.current_mode_callback(NS(mode='DISARMED'))
+        controller.room_ready_callback(NS(data=False))
+        report = controller.flight_readiness()
+        self.assertTrue(report.ready)
+        self.assertFalse(report.paired)
+        self.assertEqual(report.header.stamp.to_sec(), self.ros_now)
+        self.ros_now += .51
+        self.assertEqual(controller.flight_readiness().reason, 'local_estimate_unavailable')
 
     def test_room_navigation_pauses_on_sensor_loss_and_cancels_on_manual_input(self):
         controller = self.controller()
@@ -396,7 +601,7 @@ class FusionNodeTest(unittest.TestCase):
         self.assertIsNone(controller.room_target)
         controller.local_ready_callback(NS(data=False))
         controller.calc_error()
-        self.assertTrue(controller.position_control)
+        self.assertFalse(controller.position_control)
         self.assertEqual((controller.pid_error.x, controller.pid_error.y), (0, 0))
 
     def test_room_commands_reject_wrong_frame_outside_or_invalid_outline_and_disarmed_mode(self):
@@ -455,6 +660,58 @@ class FusionNodeTest(unittest.TestCase):
         self.assertEqual(controller.desired_yaw_velocity, 0)
         self.assertIsNone(controller.velocity_deadline)
         self.assertIsNone(controller.yaw_deadline)
+
+    def test_position_mode_switch_clears_motion_and_preserves_repeated_hold(self):
+        controller = self.controller()
+        command = twist()
+        command.linear.x, command.linear.y = .1, -.1
+        controller.desired_twist_callback(command)
+        controller.velocity.integral = [.1, -.1]
+        controller.position_control_callback(NS(data=True))
+        controller.calc_error()
+        self.assertEqual((controller.pid_error.x, controller.pid_error.y), (0., 0.))
+        self.assertIsNone(controller.velocity_deadline)
+        self.assertEqual(controller.velocity.integral, [.1, -.1])
+        current = controller.current_state
+        current.pose_with_covariance.pose.position.x += .2
+        controller.current_state_callback(current)
+        controller.position_control_callback(NS(data=True))
+        controller.calc_error()
+        self.assertAlmostEqual(controller.pid_error.x, -.06)
+        controller.position_control_callback(NS(data=False))
+        controller.calc_error()
+        self.assertEqual((controller.pid_error.x, controller.pid_error.y), (0., 0.))
+        self.assertIsNone(controller.velocity_deadline)
+        controller.room_target_callback(NS(header=NS(frame_id='map', stamp=Stamp(self.ros_now)),
+                                          pose=NS(position=NS(x=1.4, y=2.))))
+        self.assertIsNotNone(controller.room_target)
+        # A velocity command takes over directly from the map waypoint.
+        controller.desired_twist_callback(command)
+        controller.calc_error()
+        self.assertIsNone(controller.room_target)
+        self.assertFalse(controller.position_control)
+        self.assertEqual((controller.pid_error.x, controller.pid_error.y), (.1, -.1))
+        controller.desired_twist_callback(twist())
+        controller.calc_error()
+        self.assertEqual((controller.pid_error.x, controller.pid_error.y), (0., 0.))
+
+    def test_yaw_expires_while_following_room_target(self):
+        controller = self.controller()
+        command = twist()
+        command.angular.z = 20
+        controller.desired_twist_callback(command)
+        controller.room_target_callback(NS(header=NS(frame_id='map', stamp=Stamp(self.ros_now)),
+                                          pose=NS(position=NS(x=1.2, y=2.))))
+        self.assertEqual(controller.step()[2], 1520)
+        self.ros_now += .3
+        self.refresh()
+        self.node.step()
+        controller.current_state_callback(self.messages['pidrone/state'][-1])
+        controller.room_pose_callback(self.messages['pidrone/localization/fused'][-1])
+        self.assertEqual(controller.step()[2], 1500)
+        self.assertIsNone(controller.yaw_deadline)
+        np.testing.assert_array_equal(controller.room_target, (1.2, 2.))
+        self.assertGreater(controller.desired_velocity.x, 0)
 
     def test_xy_learns_a_constant_push_from_local_flow_without_uwb(self):
         controller = self.controller()

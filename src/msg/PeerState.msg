@@ -1,4 +1,4 @@
-# Peer telemetry only: no route, target, flight mode, or heartbeat commands.
+# Peer localization used by Out and Back before takeoff.
 # header.frame_id is the common map; stamp is the oldest source measurement.
 std_msgs/Header header
 string drone_id

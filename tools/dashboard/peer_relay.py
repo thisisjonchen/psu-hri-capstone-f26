@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relay map-frame peer telemetry between drone1 and drone2."""
+"""Relay preflight localization and routine progress between the drones."""
 import argparse
 import asyncio
 from contextlib import AsyncExitStack
@@ -11,8 +11,8 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-from flight.distance_guard import fresh, finite, uncertainty
 from flight.settings import load_coordination_settings
+from localization import stamp_fresh
 
 
 TOPICS = {
@@ -23,37 +23,72 @@ TOPICS = {
     'generation': ('/pidrone/localization/generation', 'std_msgs/UInt32'),
     'mode': ('/pidrone/mode', 'pidrone_pkg/Mode'),
 }
-PEER_TOPIC = '/pidrone/coordination/peer'
+STAGE_TOPIC = '/pidrone/routine/stage'
+PEER_STAGE_TOPIC = '/pidrone/routine/peer_stage'
+SUBSCRIPTIONS = dict(TOPICS, stage=(STAGE_TOPIC, 'std_msgs/String'))
 PREVIEW_TOPIC = '/pidrone/coordination/peer_preview'
-STATE_TIMEOUT = load_coordination_settings()['state_timeout_s']
+PREVIEW_KEYS = tuple(key for key in TOPICS if key != 'mode')
+TIMING = load_coordination_settings()
+STATE_TIMEOUT = TIMING['state_timeout_s']
+PREFLIGHT_PEER_TIMEOUT = TIMING['preflight_peer_timeout_s']
+SENSOR_KEYS = ('pose', 'odom', 'anchors')
 
 
 def stamp(header):
     return float(header['stamp']['secs']) + float(header['stamp']['nsecs']) * 1e-9
 
 
+class SensorTimeError(ValueError):
+    def __init__(self, drone, topic, sensor_stamp, age, receipt_age, timeout):
+        if not all(map(math.isfinite, (sensor_stamp, age))) or sensor_stamp <= 0:
+            kind, detail = 'invalid', 'is invalid'
+        elif age < 0:
+            kind, detail = 'future', f'is {-age:.3f} s ahead of the laptop clock'
+        else:
+            kind, detail = 'old', f'is {age:.3f} s old (limit {timeout:.3f} s)'
+        self.status_key = (drone, topic, kind)
+        super().__init__(f'{drone} {topic} timestamp {detail}; message received {receipt_age:.3f} s ago')
+
+
 class Client:
     def __init__(self, socket):
         self.socket, self.latest, self.error = socket, {}, None
+        self.preview_active = False
 
     async def start(self):
-        for key, (topic, kind) in TOPICS.items():
-            await self.send({'op': 'subscribe', 'id': key, 'topic': topic, 'type': kind,
-                             'queue_length': 1, 'throttle_rate': 100})
-        for topic in (PEER_TOPIC, PREVIEW_TOPIC):
-            await self.send({'op': 'advertise', 'topic': topic, 'type': 'pidrone_pkg/PeerState'})
+        for key in ('mode', 'stage'):
+            await self.subscribe(key)
+        await self.send({'op': 'advertise', 'topic': PREVIEW_TOPIC, 'type': 'pidrone_pkg/PeerState'})
+        await self.send({'op': 'advertise', 'topic': PEER_STAGE_TOPIC, 'type': 'std_msgs/String'})
         self.receiver = asyncio.create_task(self.receive())
+
+    async def subscribe(self, key):
+        topic, kind = SUBSCRIPTIONS[key]
+        await self.send({'op': 'subscribe', 'id': key, 'topic': topic, 'type': kind,
+                         'queue_length': 1, 'throttle_rate': 100})
+
+    async def set_preview(self, active):
+        if self.preview_active == active:
+            return
+        self.preview_active = active
+        for key in PREVIEW_KEYS:
+            self.latest.pop(key, None)
+            if active:
+                await self.subscribe(key)
+            else:
+                await self.send({'op': 'unsubscribe', 'id': key, 'topic': TOPICS[key][0]})
 
     async def send(self, message):
         await self.socket.send(json.dumps(message, allow_nan=False))
 
     async def receive(self):
-        keys = {value[0]: key for key, value in TOPICS.items()}
+        keys = {value[0]: key for key, value in SUBSCRIPTIONS.items()}
         try:
             async for packet in self.socket:
                 message = json.loads(packet)
-                if message.get('op') == 'publish' and message.get('topic') in keys:
-                    self.update(keys[message['topic']], message['msg'])
+                key = keys.get(message.get('topic'))
+                if message.get('op') == 'publish' and key and (self.preview_active or key not in PREVIEW_KEYS):
+                    self.update(key, message['msg'])
         except Exception as error:
             self.error = str(error)
         finally:
@@ -68,7 +103,7 @@ class Client:
                 if (len(previous['anchor_ids']) == len(previous['positions']) == len(known) == 4
                         and len(ids) == len(positions) == len(set(ids)) < 4
                         and message['header']['frame_id'] == previous['header']['frame_id']
-                        and fresh(stamp(message['header']), time.time(), STATE_TIMEOUT)
+                        and stamp_fresh(stamp(message['header']), time.time(), STATE_TIMEOUT)
                         and all(name in known and all(float(p[axis]) == float(known[name][axis])
                                                      for axis in ('x', 'y', 'z'))
                                 for name, p in zip(ids, positions))):
@@ -86,29 +121,36 @@ class Client:
         return dict(self.latest)
 
 
-def read_state(snapshot, now, received_now):
+def read_state(drone, snapshot, now, received_now, sensor_timeout):
     # Generation is latched metadata; live measurements must still arrive promptly.
     for key in TOPICS:
+        timeout = sensor_timeout if key in SENSOR_KEYS else STATE_TIMEOUT
         if key not in snapshot or (key != 'generation' and
-                                   not 0 <= received_now - snapshot[key][1] <= STATE_TIMEOUT):
-            raise ValueError('missing/stale ' + key)
+                                   not 0 <= received_now - snapshot[key][1] <= timeout):
+            raise ValueError(f'{drone} missing/stale {key}')
     data = {key: snapshot[key][0] for key in TOPICS}
     pose, odom, anchors = (data[key] for key in ('pose', 'odom', 'anchors'))
     if not data['ready']['data']:
         raise ValueError('both drones need fresh localization')
-    for message in (pose, odom, anchors):
-        if not fresh(stamp(message['header']), now, STATE_TIMEOUT):
-            raise ValueError('old/future sensor timestamp; check clock synchronization')
+    for key in SENSOR_KEYS:
+        sensor_stamp = stamp(data[key]['header'])
+        if not stamp_fresh(sensor_stamp, now, sensor_timeout):
+            raise SensorTimeError(drone, key, sensor_stamp, now - sensor_stamp,
+                                  received_now - snapshot[key][1], sensor_timeout)
     frame = pose['header']['frame_id']
     if not frame or anchors['header']['frame_id'] != frame or odom['child_frame_id'] != 'pidrone_body':
         raise ValueError('inconsistent map/body frames')
     if abs(stamp(pose['header']) - stamp(odom['header'])) > .15:
         raise ValueError('pose/velocity timestamp skew')
-    uncertainty(pose['pose']['covariance'])
+    covariance = pose['pose']['covariance']
+    xx, xy, yx, yy = (covariance[i] for i in (0, 1, 6, 7))
+    if (not all(map(math.isfinite, (xx, xy, yx, yy))) or xx < 0 or yy < 0
+            or abs(xy - yx) > 1e-6 or xx * yy < xy * xy - 1e-12):
+        raise ValueError('invalid XY covariance')
     q = pose['pose']['pose']['orientation']
     qx, qy, qz, qw = (float(q[k]) for k in ('x', 'y', 'z', 'w'))
     norm = math.hypot(math.hypot(qx, qy), math.hypot(qz, qw))
-    if not finite((norm,)) or norm < 1e-6:
+    if not math.isfinite(norm) or norm < 1e-6:
         raise ValueError('invalid attitude')
     qx, qy, qz, qw = (v / norm for v in (qx, qy, qz, qw))
     yaw = math.atan2(2*(qw*qz+qx*qy), 1-2*(qy*qy+qz*qz))
@@ -117,26 +159,30 @@ def read_state(snapshot, now, received_now):
     world = {'x': math.cos(yaw)*vx-math.sin(yaw)*vy,
              'y': math.sin(yaw)*vx+math.cos(yaw)*vy, 'z': 0.0}
     p = pose['pose']['pose']['position']
-    if not finite(tuple(float(p[k]) for k in ('x', 'y', 'z')) + (world['x'], world['y'])):
+    if not all(map(math.isfinite, (float(p['x']), float(p['y']), float(p['z']), world['x'], world['y']))):
         raise ValueError('invalid position/velocity')
     if len(set(anchors['anchor_ids'])) != 4 or len(anchors['anchor_ids']) != 4 or len(anchors['positions']) != 4:
         raise ValueError('four distinct surveyed anchors required')
     layout = sorted((key, tuple(float(p[k]) for k in ('x', 'y', 'z')))
                     for key, p in zip(anchors['anchor_ids'], anchors['positions']))
-    if not finite(tuple(v for _, p in layout for v in p)):
+    if not all(math.isfinite(v) for _, p in layout for v in p):
         raise ValueError('invalid anchor geometry')
     oldest = min((pose['header'], odom['header']), key=stamp)
     return {'header': dict(oldest, frame_id=frame), 'pose': pose['pose'], 'velocity': world,
-            'generation': data['generation']['data'], 'layout': layout, 'mode': data['mode']['mode']}
+            'generation': data['generation']['data'], 'layout': layout}
+
+
+def both_disarmed(snapshots, received_now):
+    for snapshot in snapshots:
+        mode = snapshot.get('mode')
+        if mode is None or not 0 <= received_now - mode[1] <= STATE_TIMEOUT or mode[0].get('mode') != 'DISARMED':
+            return False
+    return True
 
 
 def peer_messages(snapshots, now, received_now):
-    states = [read_state(snapshot, now, received_now) for snapshot in snapshots]
-    modes = [state['mode'] for state in states]
-    if any(mode not in ('DISARMED', 'ARMED', 'FLYING') for mode in modes):
-        raise ValueError('both drones need a known flight mode')
-    topics = [PEER_TOPIC if mode == 'FLYING' and 'DISARMED' not in modes else PREVIEW_TOPIC
-              for mode in modes]
+    states = [read_state(f'drone{index}', snapshot, now, received_now, PREFLIGHT_PEER_TIMEOUT)
+              for index, snapshot in enumerate(snapshots, start=1)]
     if (states[0]['layout'] != states[1]['layout'] or
             states[0]['header']['frame_id'] != states[1]['header']['frame_id']):
         raise ValueError('drones must share the same surveyed anchor map')
@@ -146,7 +192,7 @@ def peer_messages(snapshots, now, received_now):
         messages.append({'header': peer['header'], 'pose': peer['pose'], 'velocity': peer['velocity'],
                          'drone_id': 'drone%d' % (2-recipient), 'recipient_id': 'drone%d' % (recipient+1),
                          'recipient_generation': states[recipient]['generation']})
-    return topics, messages
+    return messages
 
 
 async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:9090')):
@@ -155,11 +201,12 @@ async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:90
     from websockets.exceptions import WebSocketException
     previous = None
 
-    def report(status):
+    def report(status, key=None):
         nonlocal previous
-        if status != previous:
+        key = status if key is None else key
+        if key != previous:
             print(status, flush=True)
-            previous = status
+            previous = key
 
     while not stop.is_set():
         try:
@@ -170,23 +217,42 @@ async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:90
                         return
                     # Connect directly to the drones; telemetry still expires after 0.5 s.
                     clients.append(Client(await stack.enter_async_context(connect(
-                        url, proxy=None, open_timeout=3, close_timeout=.3, ping_interval=1, ping_timeout=5))))
+                        url, proxy=None, happy_eyeballs_delay=.25, open_timeout=3, close_timeout=.3,
+                        ping_interval=1, ping_timeout=5))))
                     await asyncio.wait_for(clients[-1].start(), timeout=1)
                     stack.callback(clients[-1].receiver.cancel)
                 deadline = time.monotonic()
+                preview_active = False
                 while not stop.is_set():
-                    try:
-                        topics, messages = peer_messages([c.snapshot() for c in clients], time.time(), time.monotonic())
-                        # Both sends start together; a stalled connection ends this pair.
+                    snapshots = [client.snapshot() for client in clients]
+                    received_now = time.monotonic()
+                    packets = [[], []]
+                    status, status_key = 'Peer relay waiting for preflight.', None
+                    preview = both_disarmed(snapshots, received_now)
+                    if preview != preview_active:
+                        await asyncio.wait_for(asyncio.gather(*(client.set_preview(preview) for client in clients)), .3)
+                        preview_active = preview
+                    if preview:
+                        try:
+                            for outgoing, message in zip(packets, peer_messages(snapshots, time.time(), received_now)):
+                                outgoing.append({'op': 'publish', 'topic': PREVIEW_TOPIC, 'msg': message})
+                            status = 'Relaying preflight peer telemetry.'
+                        except (ValueError, KeyError, TypeError, IndexError, OverflowError) as error:
+                            status = 'Peer relay paused: ' + str(error)
+                            status_key = getattr(error, 'status_key', None)
+                    # Stage progress remains useful if peer localization is temporarily unavailable.
+                    for outgoing, peer in zip(packets, reversed(snapshots)):
+                        stage = peer.get('stage')
+                        if stage is not None and 0 <= received_now - stage[1] <= STATE_TIMEOUT:
+                            outgoing.append({'op': 'publish', 'topic': PEER_STAGE_TOPIC, 'msg': stage[0]})
+                            if not preview:
+                                status = 'Relaying routine progress.'
+                    # Both recipients start together; a stalled connection ends this pair.
+                    if any(packets):
                         await asyncio.wait_for(asyncio.gather(*(
-                            client.send({'op': 'publish', 'topic': topic, 'msg': message})
-                            for client, topic, message in zip(clients, topics, messages))), timeout=.1)
-                        status = ('Relaying preflight peer telemetry.' if all(t == PREVIEW_TOPIC for t in topics)
-                                  else 'Relaying flight peer telemetry.' if all(t == PEER_TOPIC for t in topics)
-                                  else 'Relaying takeoff-transition peer telemetry.')
-                    except (ValueError, KeyError, TypeError, IndexError, OverflowError) as error:
-                        status = 'Peer relay paused: ' + str(error)
-                    report(status)
+                            client.send(packet) for client, outgoing in zip(clients, packets)
+                            for packet in outgoing)), timeout=.1)
+                    report(status, status_key)
                     deadline = max(deadline + .1, time.monotonic())
                     await asyncio.sleep(max(0., deadline - time.monotonic()))
         except (OSError, RuntimeError, asyncio.TimeoutError, WebSocketException) as error:
@@ -209,7 +275,7 @@ def main():
     try:
         run(stop, (args.drone1, args.drone2))
     except KeyboardInterrupt:
-        print('\nRelay stopped; paired flights will request XY braking on stale peer data.')
+        print('\nRelay stopped.')
     finally:
         stop.set()
     return 0

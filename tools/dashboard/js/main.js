@@ -23,6 +23,7 @@ class FleetMap {
     this.anchorReports = {};
     this.anchorStamps = {};
     this.tagReports = {};
+    this.routinePaths = {};
     this.layoutUsable = false;
     const datasets = Object.keys(drones).flatMap(id => [0, 1, 2].map(segment => ({
       droneId: id, segment, label: 'Drone ' + id.slice(-1) + ' · Fused position',
@@ -38,12 +39,16 @@ class FleetMap {
       label: 'Drone ' + id.slice(-1) + ' · Target', data: [], showLine: false,
       pointStyle: 'circle', pointRadius: 7, pointHoverRadius: 8,
       pointBackgroundColor: '#fff', pointBorderColor: droneColor(id), pointBorderWidth: 2 }));
+    Object.keys(drones).forEach(id => datasets.push({ key: 'routine-path', routineDrone: id,
+      label: 'Drone ' + id.slice(-1) + ' · Planned route', data: [], borderColor: droneColor(id),
+      pointBackgroundColor: '#fff', pointBorderColor: droneColor(id), pointRadius: 3,
+      borderDash: [6, 4], borderWidth: 2, fill: false, lineTension: 0 }));
     this.chart = new Chart(document.getElementById('fleet-xyChart').getContext('2d'), {
       type: 'line', data: { datasets }, plugins: [{
         afterLayout: chart => this.equalizeScale(chart),
         afterDatasetsDraw: chart => { this.drawAnchorLabels(chart); this.drawTagLabels(chart); this.drawTargetLabels(chart); }
       }], options: {
-        responsive: true, maintainAspectRatio: false, animation: { duration: 0 },
+        responsive: false, maintainAspectRatio: false, animation: { duration: 0 },
         scales: {
           xAxes: [{ id: 'room-x', type: 'linear', display: false, ticks: { min: 0, max: 1, maxRotation: 0,
             callback: roomTick },
@@ -63,6 +68,7 @@ class FleetMap {
         }, legend: { display: false }
       }
     });
+    new ResizeObserver(() => this.chart.resize()).observe(document.getElementById('map-frame'));
     document.getElementById('room-fit').addEventListener('click', () => { this.zoom = 1; this.render(); });
     document.getElementById('room-zoom-in').addEventListener('click', () => this.setZoom(this.zoom * 1.25));
     document.getElementById('room-zoom-out').addEventListener('click', () => this.setZoom(this.zoom / 1.25));
@@ -86,7 +92,6 @@ class FleetMap {
     document.getElementById('target-stop').addEventListener('click', () => {
       if (!this.selectedTarget) return;
       drones[this.selectedTarget].publish('cancelRoomTarget', {});
-      document.getElementById('target-command-status').textContent = 'Target stopped.';
     });
     this.refreshAnchors();
   }
@@ -228,6 +233,28 @@ class FleetMap {
     const report = this.anchorReports[id];
     return report && !report.error && report.anchors.length && Date.now() - report.receivedAt <= 1500 &&
       this.matchesRoom(this.room, report);
+  }
+
+  updateRoutinePath(id, message) {
+    const header = message.header, poses = message.poses;
+    const stamp = header && header.stamp;
+    const time = stamp && stamp.secs + stamp.nsecs / 1e9;
+    const frame = roomFrame(header && header.frame_id);
+    if (!frame || !Number.isFinite(time) || time <= 0 || !Array.isArray(poses) || poses.length < 2) return;
+    const previous = this.routinePaths[id];
+    if (previous && time < previous.stamp) return;
+    const points = poses.map(p => p && p.pose && p.pose.position);
+    if (!points.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))) return;
+    const dip = points.find((point, i) => {
+      if (!Number.isFinite(point.z) || i === 0 || i === points.length - 1) return false;
+      return [points[i - 1], points[i + 1]].every(neighbor =>
+        neighbor.x === point.x && neighbor.y === point.y && Number.isFinite(neighbor.z) && neighbor.z > point.z);
+    });
+    this.routinePaths[id] = { frame, stamp: time, receivedAt: Date.now(),
+      room: previous && time === previous.stamp ? previous.room : null,
+      dip: dip ? { x: dip.x, y: dip.y, z: dip.z } : null,
+      points: points.map(p => ({ x: p.x, y: p.y })) };
+    this.requestRender();
   }
 
   setZoom(zoom) {
@@ -390,7 +417,6 @@ class FleetMap {
     if (!drones[id]) return;
     this.selectedTarget = id;
     this.targetFeedback = '';
-    document.getElementById('target-command-status').textContent = '';
     this.drag = { id: this.selectedTarget, pointerId: event.pointerId, room: this.room,
       start: point.pixel, hit: !!hit, point: null };
     canvas.setPointerCapture(event.pointerId);
@@ -453,7 +479,6 @@ class FleetMap {
     this.selectedTarget = id;
     this.targets[id] = { x, y };
     this.targetFeedback = '';
-    document.getElementById('target-command-status').textContent = '';
     this.render();
   }
 
@@ -466,11 +491,16 @@ class FleetMap {
     Object.keys(drones).forEach(id => {
       const marker = this.markerPosition(id);
       const dataset = chart.data.datasets.find(d => d.targetDrone === id);
-      [[marker, 'Drone ' + id.slice(-1)], [dataset.data[0], 'D' + id.slice(-1) + ' target']].forEach(([point, label]) => {
+      const route = chart.data.datasets.find(d => d.routineDrone === id);
+      const path = this.routinePaths[id];
+      const dip = route.data.length && path && path.dip;
+      [[marker, 'Drone ' + id.slice(-1), -12], [dataset.data[0], 'D' + id.slice(-1) + ' target', -12],
+        [route.data[0], 'D' + id.slice(-1) + ' Home', 18],
+        [dip, dip && 'D' + id.slice(-1) + ' dip · ' + dip.z.toFixed(2) + ' m', -12]].forEach(([point, label, offset]) => {
         if (!point) return;
         const p = this.targetPixel(point);
         const x = Math.max(area.left + 4, Math.min(p.x + 12, area.right - ctx.measureText(label).width - 4));
-        const y = Math.max(area.top + 14, p.y - 12);
+        const y = Math.max(area.top + 14, Math.min(p.y + offset, area.bottom - 4));
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeText(label, x, y);
         ctx.fillStyle = droneColor(id); ctx.fillText(label, x, y);
       });
@@ -494,7 +524,6 @@ class FleetMap {
     drone.publish('roomTarget', { header: drone.fusedPose.header,
       pose: { position: { x: target.x, y: target.y, z: drone.fusedPose.pose.pose.position.z },
         orientation: { x: 0, y: 0, z: 0, w: 1 } } });
-    document.getElementById('target-command-status').textContent = 'Target sent to Drone ' + id.slice(-1) + '.';
   }
 
   requestRender() {
@@ -540,6 +569,14 @@ class FleetMap {
         dataset.pointRadius = dataset.targetDrone === selected ? 10 : 7;
         dataset.pointBorderColor = dragging && (!dragging.inPlot || !this.targetInsideRoom(dragging.x, dragging.y))
           ? '#b84339' : droneColor(dataset.targetDrone);
+      } else if (dataset.key === 'routine-path') {
+        const drone = drones[dataset.routineDrone], path = this.routinePaths[drone.id];
+        const active = ['ARMED', 'FLYING'].includes(drone.field('flightMode').textContent);
+        const age = path && Date.now() - path.receivedAt;
+        const showPath = path && this.room && this.layoutUsable && path.frame === this.room.frame &&
+          drone.connected && active && age >= 0 && age <= 2500;
+        if (showPath && !path.room) path.room = this.room;
+        dataset.data = showPath && path.room === this.room ? path.points : [];
       } else {
         const drone = drones[dataset.droneId];
         const aligned = this.room && drone.connected && roomFrame(drone.fusedFrame) === this.room.frame;
@@ -551,6 +588,8 @@ class FleetMap {
         else if (live) dataset.data = points;
       }
     });
+    document.getElementById('routine-path-legend').hidden =
+      !this.chart.data.datasets.some(dataset => dataset.key === 'routine-path' && dataset.data.length);
     document.getElementById('target-status').textContent = this.targetFeedback;
     const omitted = this.room ? Object.values(drones)
       .filter(drone => drone.fusedMarker.length && roomFrame(drone.fusedFrame) !== this.room.frame)
@@ -576,6 +615,7 @@ class FleetMap {
     delete this.anchorReports[id];
     delete this.anchorStamps[id];
     delete this.tagReports[id];
+    delete this.routinePaths[id];
     this.refreshAnchors();
   }
 }
@@ -596,7 +636,6 @@ class DroneSession {
     this.fusionReadyAt = null;
     this.fusionGeneration = null;
     this.modeReceivedAt = null;
-    this.coordinationReceivedAt = null;
     this.preflightReceivedAt = null;
     this.preflightStamp = null;
     this.preflightReady = false;
@@ -608,7 +647,7 @@ class DroneSession {
     this.heartbeat = null;
     this.waitUntil = 0;
     this.retryTimer = null;
-    this.positionMode = false;
+    this.controlStatusTimer = null;
     this.startTime = null;
     this.verticalHeightSamples = [];
     this.verticalSampleAt = null;
@@ -623,12 +662,39 @@ class DroneSession {
   }
 
   field(name) {
-    if (name === 'camera') return document.getElementById(this.id + '-camera');
-    if (name === 'detection') return document.getElementById(this.id + '-detection');
-    if (['tagOverlay', 'tagOutline'].includes(name)) return document.getElementById(this.id + '-' + name);
+    if (['camera', 'cameraStatus', 'detection', 'tagOverlay', 'tagOutline'].includes(name)) {
+      return document.getElementById(this.id + '-' + name);
+    }
     return this.root.querySelector('[data-field="' + name + '"]');
   }
   get connected() { return !!(this.ros && this.ros.isConnected); }
+
+  reportControlStatus(message, state, duration = 8000) {
+    if (!message) return;
+    const prefix = this.id + ': ';
+    if (message.startsWith(prefix)) message = message.slice(prefix.length);
+    const status = document.getElementById(this.id + '-controlStatus');
+    clearTimeout(this.controlStatusTimer);
+    if (status.textContent !== message) status.textContent = message;
+    status.title = message;
+    status.dataset.state = state;
+    status.hidden = false;
+    this.controlStatusTimer = duration ? setTimeout(() => {
+      status.hidden = true;
+      this.controlStatusTimer = null;
+    }, duration) : null;
+  }
+
+  updateCameraPreview() {
+    const enabled = document.getElementById('camera-previews').checked;
+    this.field('cameraStatus').textContent = enabled ? 'Camera unavailable' : 'Preview off';
+    const camera = this.field('camera');
+    const source = enabled && this.connected
+      ? 'http://' + this.host + ':8080/stream?topic=/raspicam_node/image&quality=70&type=ros_compressed'
+      : 'nocamera.svg';
+    if (camera.getAttribute('src') !== source) camera.src = source;
+    if (source === 'nocamera.svg') this.clearTagOverlay();
+  }
 
   setDetection(text, state) {
     const status = this.field('detection');
@@ -698,29 +764,12 @@ class DroneSession {
         (this.fusionReadyAt !== null && Date.now() - this.fusionReadyAt > 500)) this.clearFusion();
   }
 
-  setCoordination(value) {
-    const labels = { clear: 'Active · clear', inactive: 'Standby', solo: 'Solo flight',
-      disabled: 'Disabled on drone', tracking_spacing: 'Maintaining spacing', limited: 'Limiting motion',
-      unavailable: 'Unavailable' };
-    const status = this.field('coordination');
-    status.dataset.state = ['disabled', 'unavailable'].includes(value) ? value
-      : ['clear', 'tracking_spacing'].includes(value) ? 'active'
-      : ['inactive', 'solo'].includes(value) ? 'standby' : 'warning';
-    status.title = 'Separation guard: ' + (labels[value] || value.replace(/_/g, ' '));
-    status.setAttribute('aria-label', status.title);
-  }
-
-  refreshCoordination() {
+  refreshPreflight() {
     if (this.preflightReceivedAt !== null &&
         (Date.now() < this.preflightReceivedAt || Date.now() - this.preflightReceivedAt > 500)) {
       this.preflightReceivedAt = null;
       this.preflightReady = false;
       this.field('flightMode').title = 'Preflight unavailable';
-    }
-    if (this.coordinationReceivedAt !== null &&
-        (Date.now() - this.coordinationReceivedAt < 0 || Date.now() - this.coordinationReceivedAt > 500)) {
-      this.coordinationReceivedAt = null;
-      this.setCoordination('unavailable');
     }
   }
 
@@ -771,7 +820,6 @@ class DroneSession {
     button.setAttribute('aria-label', button.textContent + ' Drone ' + this.id.slice(-1));
     this.field('telemetry').hidden = !connected;
     this.field('batteryStatus').hidden = !connected;
-    this.field('coordination').hidden = !connected;
     status.disabled = !active;
     status.querySelector('[data-connection-action]').textContent = connected ? 'Disconnect' : 'Cancel';
     if (connected && document.activeElement === button) status.focus();
@@ -789,7 +837,6 @@ class DroneSession {
     this.tagOverlayStamp = null;
     this.fusedFrame = null;
     this.startTime = null;
-    this.positionMode = false;
     this.verticalHeightSamples = [];
     this.verticalSampleAt = null;
     this.rangeStamp = null;
@@ -798,8 +845,6 @@ class DroneSession {
     this.fusedStamp = null;
     this.fusionGeneration = null;
     this.clearFusion();
-    this.coordinationReceivedAt = null;
-    this.setCoordination('unavailable');
     this.preflightReceivedAt = null;
     this.preflightStamp = null;
     this.field('flightMode').title = 'Preflight unavailable';
@@ -810,7 +855,7 @@ class DroneSession {
     });
     this.field('batteryFill').setAttribute('width', 0);
     this.field('batteryStatus').title = 'Battery voltage unavailable';
-    this.field('camera').src = 'nocamera.svg';
+    this.updateCameraPreview();
     if (fleetMap) fleetMap.clearDrone(this.id);
   }
 
@@ -829,7 +874,7 @@ class DroneSession {
       this.waitUntil = 0;
       this.setStatus('Connected', true);
       this.setupTopics(ros);
-      this.field('camera').src = 'http://' + this.host + ':8080/stream?topic=/raspicam_node/image&quality=70&type=ros_compressed';
+      this.updateCameraPreview();
       updateLayout();
     });
     ros.on('error', error => {
@@ -889,7 +934,6 @@ class DroneSession {
     if (ros) ros.close();
     this.resetTelemetry();
     this.setStatus(status);
-    publishCoordinationSelection();
     updateLayout();
   }
 
@@ -899,15 +943,12 @@ class DroneSession {
     };
     publisher('mode', '/pidrone/desired/mode', 'pidrone_pkg/Mode');
     publisher('heartbeat', '/pidrone/heartbeat/web_interface', 'std_msgs/Empty');
-    publisher('guardEnabled', '/pidrone/coordination/enabled', 'std_msgs/Bool');
-    publisher('coordination', '/pidrone/coordination/paired', 'std_msgs/Bool');
     publisher('positionMode', '/pidrone/position_control', 'std_msgs/Bool');
     publisher('twist', '/pidrone/desired/twist', 'geometry_msgs/Twist');
     publisher('pose', '/pidrone/desired/pose', 'geometry_msgs/Pose');
     publisher('roomTarget', '/pidrone/desired/room_target', 'geometry_msgs/PoseStamped');
     publisher('cancelRoomTarget', '/pidrone/desired/cancel_room_target', 'std_msgs/Empty');
     publisher('reset', '/pidrone/reset_transform', 'std_msgs/Empty');
-    publisher('map', '/pidrone/map', 'std_msgs/Empty');
     publisher('routineStart', '/pidrone/routine/start', 'std_msgs/Empty');
     // ROSLIB advertises on first publish, and the routine would miss that first start.
     this.publishers.routineStart.advertise();
@@ -949,6 +990,7 @@ class DroneSession {
       if (status.level !== 0) this.clearFusion();
     });
     subscribe('/pidrone/localization/anchors', 'pidrone_pkg/AnchorLayout', message => fleetMap.updateAnchors(this.id, message));
+    subscribe('/pidrone/routine/path', 'nav_msgs/Path', message => fleetMap.updateRoutinePath(this.id, message));
     subscribe('/pidrone/battery', 'pidrone_pkg/Battery', message => {
       if (!Number.isFinite(message.vbat)) return;
       const battery = this.field('battery');
@@ -960,19 +1002,17 @@ class DroneSession {
       battery.classList.toggle('alert-success', message.vbat > 14);
     }, { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/mode', 'pidrone_pkg/Mode', message => {
-      if (this.field('flightMode').textContent !== message.mode) {
+      const mode = this.field('flightMode');
+      const changed = mode.textContent !== message.mode;
+      if (changed) {
         this.preflightReceivedAt = null;
         this.preflightReady = false;
-        this.field('flightMode').title = 'Preflight unavailable';
+        mode.title = 'Preflight unavailable';
+        if (message.mode === 'DISARMED') delete fleetMap.routinePaths[this.id];
       }
-      this.field('flightMode').textContent = message.mode;
+      mode.textContent = message.mode;
       this.modeReceivedAt = Date.now();
-      publishCoordinationSelection();
-    });
-    subscribe('/pidrone/coordination/status', 'std_msgs/String', message => {
-      if (typeof message.data !== 'string' || !message.data.trim()) return;
-      this.coordinationReceivedAt = Date.now();
-      this.setCoordination(message.data);
+      if (changed) fleetMap.requestRender();
     });
     subscribe('/pidrone/coordination/preflight', 'pidrone_pkg/FlightReadiness', message => {
       if (typeof message.reason !== 'string' || message.mode !== this.field('flightMode').textContent) return;
@@ -987,8 +1027,7 @@ class DroneSession {
         this.preflightStamp = time;
         this.preflightReceivedAt = Date.now();
       }
-      this.preflightReady = message.ready === true && message.paired === coordinationPaired &&
-        (newer || this.preflightReady);
+      this.preflightReady = message.ready === true && (newer || this.preflightReady);
       const current = this.preflightReady;
       const status = this.field('flightMode');
       if (message.mode === 'FLYING') {
@@ -996,20 +1035,17 @@ class DroneSession {
       } else if (message.ready !== true) {
         status.title = 'Preflight blocked · ' + (message.reason || 'unavailable').replace(/_/g, ' ');
       } else if (current) {
-        status.title = 'Preflight ready · ' + (message.paired ? 'paired' : 'solo');
+        status.title = 'Preflight ready';
       } else {
         status.title = 'Preflight unavailable';
       }
-      this.refreshCoordination();
+      this.refreshPreflight();
       releaseSyncStart();
     });
 
     subscribe('/pidrone/routine/ready', 'std_msgs/Empty', () => {
       this.routineReadyAt = Date.now();
       releaseSyncStart();
-    });
-    subscribe('/pidrone/position_control', 'std_msgs/Bool', message => {
-      this.positionMode = !!message.data;
     });
     subscribe('/pidrone/range', 'sensor_msgs/Range', message => {
       const time = this.time(message);
@@ -1081,33 +1117,30 @@ class DroneSession {
     return true;
   }
 
-  setMode(position) {
-    if (this.publish('positionMode', { data: position })) this.positionMode = position;
-  }
-
   twist(x = 0, y = 0, z = 0, yaw = 0) {
     this.publish('twist', { linear: { x, y, z }, angular: { x: 0, y: 0, z: yaw } });
   }
 
-  pose(x = 0, y = 0, z = 0) {
-    this.publish('pose', { position: { x, y, z }, orientation: { x: 0, y: 0, z: 0, w: 1 } });
+  pose(z = 0) {
+    this.publish('positionMode', { data: false });
+    this.publish('pose', { position: { x: 0, y: 0, z }, orientation: { x: 0, y: 0, z: 0, w: 1 } });
   }
 
   command(action) {
     if (!this.connected) return;
-    if (action === 'position') return this.setMode(true);
-    if (action === 'velocity') return this.setMode(false);
-    if (action === 'reset' || action === 'map') return this.publish(action, {});
+    if (action === 'reset') {
+      this.twist();
+      return this.publish(action, {});
+    }
     if (action === 'stop') return this.twist();
     if (action === 'arm' || action === 'disarm' || action === 'takeoff') {
       this.twist();
-      if (this.positionMode) this.pose();
       return this.publish('mode', { mode: { arm: 'ARMED', disarm: 'DISARMED', takeoff: 'FLYING' }[action] });
     }
-    if (action === 'up' || action === 'down') return this.pose(0, 0, action === 'up' ? 0.05 : -0.05);
+    if (action === 'up' || action === 'down') return this.pose(action === 'up' ? 0.05 : -0.05);
     if (action === 'yawLeft' || action === 'yawRight') return this.twist(0, 0, 0, action === 'yawLeft' ? -50 : 50);
     const offset = { left: [-0.1, 0], right: [0.1, 0], forward: [0, 0.1], backward: [0, -0.1] }[action];
-    if (offset) return this.positionMode ? this.pose(...offset, 0) : this.twist(...offset, 0);
+    if (offset) return this.twist(...offset, 0);
   }
 }
 
@@ -1115,29 +1148,21 @@ const drones = {};
 let fleetMap = null;
 let anchorCalibration = null;
 const heldKeys = new Map();
-const movementKeys = { j: 'left', l: 'right', i: 'forward', k: 'backward', w: 'up', s: 'down', a: 'yawLeft', d: 'yawRight' };
-const actionKeys = { ';': 'arm', t: 'takeoff', r: 'reset', p: 'position', v: 'velocity', m: 'map' };
+const movementKeys = { w: 'forward', s: 'backward', a: 'left', d: 'right', i: 'up', k: 'down', j: 'yawLeft', l: 'yawRight' };
+const actionKeys = { ';': 'arm', t: 'takeoff', r: 'reset' };
 
 function sessionsFor(target) { return target === 'both' ? Object.values(drones) : [drones[target]]; }
 function currentTarget() {
   const connected = Object.values(drones).filter(drone => drone.connected);
   return connected.length === 1 ? connected[0].id : 'both';
 }
-function feedback(message) {
-  const status = document.getElementById('commandFeedback');
-  status.textContent = message;
-  status.hidden = !message;
-}
-
 function updateLayout() {
   const connected = Object.values(drones).filter(drone => drone.connected);
   const grid = document.getElementById('fleetGrid');
   const countChanged = Number(grid.dataset.count) !== connected.length;
   grid.dataset.count = String(connected.length);
-  if (fleetMap) fleetMap.chart.resize();
   if (countChanged) {
     stopHeldKeys();
-    feedback('');
     document.dispatchEvent(new CustomEvent('drone-connections-changed'));
   }
 }
@@ -1166,7 +1191,6 @@ function confirmSyncStart() {
 function releaseSyncStart() {
   if (!syncStart || !syncStart.dispatched) return;
   if (Date.now() > syncStart.expires) { awaitSyncStart(null); return; }
-  publishCoordinationSelection();
   const group = syncStart.ids.map(id => drones[id]);
   if (!group.every(drone => drone.connected && drone.routineReadyAt !== null &&
       Date.now() - drone.routineReadyAt >= 0 && Date.now() - drone.routineReadyAt <= 500 &&
@@ -1175,13 +1199,19 @@ function releaseSyncStart() {
   const blocked = group.filter(drone => !drone.preflightReady || drone.preflightReceivedAt === null ||
     Date.now() - drone.preflightReceivedAt < 0 || Date.now() - drone.preflightReceivedAt > 500);
   if (blocked.length) {
-    feedback('Waiting for ' + blocked.map(drone => drone.id + ': ' +
-      (drone.preflightReady ? 'Preflight unavailable' : drone.field('flightMode').title)).join('; '));
+    group.forEach(drone => {
+      const message = blocked.includes(drone)
+        ? (drone.preflightReady ? 'Preflight unavailable' : drone.field('flightMode').title)
+        : 'Preflight ready · waiting to start';
+      drone.reportControlStatus(message, 'progress');
+    });
     return;
   }
   syncStart = null;
-  group.forEach(drone => drone.publish('routineStart', {}));
-  feedback('Synchronized start sent to ' + group.map(drone => drone.id).join(' and ') + '.');
+  group.forEach(drone => {
+    drone.publish('routineStart', {});
+    drone.reportControlStatus('Synchronized start sent', 'success');
+  });
 }
 
 function dispatch(action, target = currentTarget()) {
@@ -1189,20 +1219,21 @@ function dispatch(action, target = currentTarget()) {
   const sessions = sessionsFor(target);
   const available = sessions.filter(drone => drone.connected);
   // Stop and disarm can still reach a remaining drone if its partner is offline.
-  if (!available.length || (available.length !== sessions.length && action !== 'disarm' && action !== 'stop')) {
-    feedback('Command not sent. Connect ' + sessions.filter(drone => !drone.connected).map(drone => drone.id).join(' and ') + ' first.');
-    return [];
-  }
-  available.forEach(drone => drone.command(action));
+  const blocked = available.length !== sessions.length && action !== 'disarm' && action !== 'stop';
   const label = {
     arm: 'Arm', disarm: 'Disarm', takeoff: 'Takeoff', stop: 'Stop motion',
-    position: 'Position mode',
-    velocity: 'Velocity mode', reset: 'Reset position hold', map: 'Toggle mapping',
+    reset: 'Stop motion',
     up: 'Up', down: 'Down', yawLeft: 'Yaw left', yawRight: 'Yaw right',
     left: 'Left', right: 'Right', forward: 'Forward', backward: 'Backward'
   }[action];
-  feedback(label + ' sent to ' + available.map(drone => drone.id).join(' and ') + '.');
-  return available;
+  const targets = blocked ? [] : available;
+  targets.forEach(drone => drone.command(action));
+  sessions.forEach(drone => {
+    if (!drone.connected) drone.reportControlStatus(label + ' skipped · offline', 'error');
+    else if (blocked) drone.reportControlStatus(label + ' held · connect all targets', 'error');
+    else drone.reportControlStatus(label + ' command sent', 'success');
+  });
+  return targets;
 }
 
 function stopHeldKeys() {
@@ -1212,58 +1243,16 @@ function stopHeldKeys() {
   heldKeys.clear();
 }
 
-// Select automatic pairing before arming unless the operator disables the guard.
-let separationGuardEnabled = false;
-let coordinationPaired = false;
-
-function publishCoordinationSelection() {
-  const previous = coordinationPaired;
-  const connected = Object.values(drones).filter(drone => drone.connected);
-  const now = Date.now();
-  const freshModes = connected.every(drone => drone.modeReceivedAt !== null &&
-    now - drone.modeReceivedAt >= 0 && now - drone.modeReceivedAt <= 1500);
-  const disarmed = freshModes && connected.every(drone => drone.field('flightMode').textContent === 'DISARMED');
-  document.getElementById('separation-guard').disabled = !disarmed;
-  if (!connected.length) { coordinationPaired = separationGuardEnabled; return; }
-  if (!freshModes) return;
-  if (disarmed) {
-    coordinationPaired = separationGuardEnabled && connected.length === 2 && connected.every(drone =>
-      drone.fusedPose && drone.fusionReadyAt !== null && drone.fusedReceivedAt !== null &&
-      // Arrival times only: updateFusion already requires each pose stamp to advance.
-      [drone.fusionReadyAt, drone.fusedReceivedAt].every(stamp =>
-        Number.isFinite(stamp) && now - stamp >= 0 && now - stamp <= 500));
-  }
-  if (previous !== coordinationPaired) connected.forEach(drone => {
-    drone.preflightReceivedAt = null;
-    drone.preflightReady = false;
-    drone.field('flightMode').title = 'Preflight unavailable';
-  });
-  connected.forEach(drone => {
-    if (drone.field('flightMode').textContent === 'DISARMED') {
-      drone.publish('guardEnabled', { data: separationGuardEnabled });
-    }
-    drone.publish('coordination', { data: coordinationPaired });
-  });
-}
-
 function isFormControl(target) {
   return target && (target.isContentEditable || !!target.closest('input, textarea, select, summary'));
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  const guardToggle = document.getElementById('separation-guard');
-  guardToggle.checked = separationGuardEnabled;
-  guardToggle.addEventListener('change', () => {
-    // Recheck freshness at the click, including time since the last UI refresh.
-    publishCoordinationSelection();
-    if (guardToggle.disabled) {
-      guardToggle.checked = separationGuardEnabled;
-      return;
-    }
-    separationGuardEnabled = guardToggle.checked;
-    publishCoordinationSelection();
-  });
+  const cameraToggle = document.getElementById('camera-previews');
+  cameraToggle.checked = true;
+  cameraToggle.addEventListener('change', () => Object.values(drones).forEach(drone => drone.updateCameraPreview()));
   const fullscreenButton = document.getElementById('fullscreen-toggle');
+  const fullscreenStatus = document.getElementById('fullscreen-status');
   fullscreenButton.hidden = !document.fullscreenEnabled;
   const updateFullscreen = () => {
     const active = !!document.fullscreenElement;
@@ -1275,11 +1264,12 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('fullscreenchange', updateFullscreen);
   fullscreenButton.addEventListener('click', async () => {
     fullscreenButton.disabled = true;
+    fullscreenStatus.textContent = '';
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
     } catch (_) {
-      feedback('Could not change full screen. Try your browser’s full-screen control.');
+      fullscreenStatus.textContent = 'Could not change full screen. Try your browser’s full-screen control.';
     } finally {
       fullscreenButton.disabled = false;
       updateFullscreen();
@@ -1293,8 +1283,7 @@ document.addEventListener('DOMContentLoaded', () => {
   fleetMap = new FleetMap();
   anchorCalibration = new AnchorCalibration();
   setInterval(() => {
-    publishCoordinationSelection();
-    Object.values(drones).forEach(drone => { drone.expireConnection(); drone.refreshDetection(); drone.refreshVerticalSpeed(); drone.refreshLocalization(); drone.refreshCoordination(); });
+    Object.values(drones).forEach(drone => { drone.expireConnection(); drone.refreshDetection(); drone.refreshVerticalSpeed(); drone.refreshLocalization(); drone.refreshPreflight(); });
     fleetMap.refreshAnchors();
     anchorCalibration.refresh();
   }, 250);

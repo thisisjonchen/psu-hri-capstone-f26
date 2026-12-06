@@ -1,11 +1,12 @@
-# Horizontal center-to-center spacing (m).
+# Minimum starting lane spacing along map X for Out and Back (m).
 min_distance: 0.85
-nominal_separation_m: 1.0
-max_distance: 1.15
 # Vertical drop between the drone and payload attachment points (m), for planning.
 # Taut equal ropes meeting below the midpoint are about 0.707 m each before knots.
 payload_drop_m: 0.5
 
-# Maximum ages for peer state and preflight reports, and for the paired/solo selection (s).
+# Maximum age for local readiness and confirmation to start a stage (s).
 state_timeout_s: 0.5
-selection_timeout_s: 2.0
+# Allow this age for peer localization only while both drones are disarmed (s).
+preflight_peer_timeout_s: 0.75
+# Land on a sustained lapse in staged coordination (s, measured from the peer's stamp).
+stage_loss_timeout_s: 1.5

@@ -98,19 +98,31 @@ class AltitudeControllerTest(unittest.TestCase):
     def test_launch_throttle_ramp_is_independent_of_target_height(self):
         for target in (.10, .25, .75):
             with self.subTest(target=target):
-                c = AltitudeController(hover_throttle=1540., rate_i=0.)
+                # Isolate the base throttle ramp from the tracking corrections.
+                c = AltitudeController(hover_throttle=1540., rate_p=1.e-8, rate_i=0.)
                 c.start_takeoff(.05, 10.)
                 commands = []
                 for i in range(151):
                     elapsed = i / RATE
-                    height = min(target, .05 + .1 * elapsed)
-                    climb = .1 if height < target else 0.
-                    commands.append(c.step(target, height, climb, 1., 10. + elapsed))
-                self.assertAlmostEqual(commands[0], 1490.)
-                self.assertAlmostEqual(commands[120], 1540.)
-                self.assertAlmostEqual(commands[-1], 1540.)
+                    commands.append(c.step(target, .05, 0., 1., 10. + elapsed))
+                self.assertAlmostEqual(commands[0], 1490., places=5)
+                self.assertAlmostEqual(commands[120], 1540., places=5)
+                self.assertAlmostEqual(commands[-1], 1540., places=5)
                 self.assertLess(largest_step(commands), 1., 'launch throttle jumped')
-                self.assertAlmostEqual(c.target, min(target, .30))
+
+    def test_takeoff_transitions_to_hold_without_a_throttle_step(self):
+        for target in (.05, .10, .25, .75):
+            with self.subTest(target=target):
+                c = AltitudeController(rate_i=0., takeoff_rate=.15)
+                c.start_takeoff(.05, 10.)
+                commands, heights = [], []
+                for i in range(6 * int(RATE)):
+                    commands.append(c.step(target, target, 0., 1., 10. + i / RATE))
+                    heights.append(c.target)
+                self.assertLess(largest_step(commands), 1., 'takeoff throttle jumped')
+                self.assertTrue(all(.05 <= a <= b <= target for a, b in zip(heights, heights[1:])))
+                self.assertAlmostEqual(commands[-1], c.hover_throttle)
+                self.assertIsNone(c.takeoff)
 
     def test_no_integration_into_throttle_saturation(self):
         c = AltitudeController(throttle_range=(1200., 1520.), rate_i_limit=5.)
@@ -121,9 +133,56 @@ class AltitudeControllerTest(unittest.TestCase):
     def test_invalid_settings_are_rejected(self):
         for settings in (dict(thrust_expo=1), dict(hover_throttle=1100), dict(rate_p=float('nan')),
                          dict(rate_i=float('nan')), dict(throttle_range=(1600, 1500)),
-                         dict(takeoff_throttle_ramp_s=0), dict(landing_final_rate=.2)):
+                         dict(takeoff_throttle_ramp_s=0), dict(landing_final_rate=.2),
+                         dict(landing_final_rate_i=-1.), dict(landing_throttle_trim_us=-1.),
+                         dict(rate_i_limit=.71, landing_downward_correction_limit=.6),
+                         dict(landing_throttle_trim_us=8., landing_throttle_trim_start_height_m=.15,
+                              landing_throttle_trim_full_height_m=.15)):
             with self.assertRaises(ValueError):
                 AltitudeController(**settings)
+
+    def test_final_descent_builds_integral_faster_with_same_limit(self):
+        c = AltitudeController(rate_i=.55, rate_i_limit=.20, landing_final_rate_i=1.1,
+                               landing_throttle_trim_us=0.)
+        c.start_landing(.05)
+        self.step(c, height=.21, now=10.)
+        self.step(c, height=.21, now=11.)
+        self.assertAlmostEqual(c.integral, -.0825)
+        self.step(c, height=.19, now=12.)
+        self.assertAlmostEqual(c.integral, -.1925)
+        self.step(c, height=.19, now=13.)
+        self.assertAlmostEqual(c.integral, -.20)
+
+    def test_landing_throttle_trim_tapers_and_shares_downward_limit(self):
+        c = AltitudeController(landing_throttle_trim_us=8., landing_throttle_trim_start_height_m=.20,
+                               landing_throttle_trim_full_height_m=.08)
+        self.assertAlmostEqual(self.step(c, target=.13, height=.13), c.hover_throttle)
+        c.start_landing(.05)
+        self.assertAlmostEqual(self.step(c, height=.26, climb=-.15), c.hover_throttle)
+        early = self.step(c, height=.23, climb=-.15)
+        partial = self.step(c, height=.165, climb=-.10)
+        self.assertLess(early, c.hover_throttle)
+        self.assertLess(partial, early)
+        self.assertGreater(partial, c.hover_throttle - 8.)
+        self.assertAlmostEqual(self.step(c, height=.13, climb=-.10), c.hover_throttle - 8.)
+
+        untrimmed = AltitudeController(landing_throttle_trim_us=0.)
+        untrimmed.start_landing(.05)
+        self.step(untrimmed, height=.13)
+        full_correction = self.step(untrimmed, height=.13, now=30.)
+        self.assertAlmostEqual(self.step(c, height=.13, now=30.), full_correction)
+
+    def test_extra_downward_correction_builds_only_near_floor_during_landing(self):
+        c = AltitudeController(rate_i_limit=.71, landing_downward_correction_limit=.80,
+                               landing_throttle_trim_us=0., landing_throttle_trim_full_height_m=.08)
+        c.start_landing(.05)
+        self.step(c, height=.21, now=10.)
+        high = self.step(c, height=.21, now=30.)
+        middle = self.step(c, height=.165, now=50.)
+        low = self.step(c, height=.13, now=70.)
+        self.assertLess(low, middle)
+        self.assertAlmostEqual(self.step(c, height=.21, now=90.), high)
+        self.assertAlmostEqual(c.integral, -.71)
 
     # Adversarial flight tests against the simulated drone.
 

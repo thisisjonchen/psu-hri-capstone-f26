@@ -12,3 +12,7 @@ except ImportError:
 
 def finite(value):
     return not (math.isnan(value) or math.isinf(value))
+
+
+def stamp_fresh(stamp, now, timeout):
+    return finite(stamp) and finite(now) and stamp > 0 and 0 <= now - stamp <= timeout

@@ -18,21 +18,15 @@ Assuming that the base environment is already set up on the DD24 by following th
    Run the command again to replace an existing dashboard on the same port; restart while disarmed.
 3. Place each drone disarmed on a level floor, stationary and facing the top of the map (+Y).
 4. Click **Connect** in the drone's panel. This sets up SSH if needed, starts its nodes, and opens its terminal. Repeat for the other drone if needed.
-5. Keep it still for at least eight seconds while the EKF initializes; wait for localization readiness. Under **Routines**, select a script, enter its arguments, and click **Run**.
+5. Keep it still while the EKF initializes. It needs at least eight seconds of floor rest and 40 valid UWB fixes in the latest eight-second window. Once localization is ready, select a routine, enter its arguments, and click **Run**.
 6. Read all instructions carefully and be ready to disarm at all times.
 
 Add flight routines to `routines/` to make them available in the dashboard.
 Tune XY hold, routine movement, and routine settling in `params/position.yaml`.
 Find altitude and velocity tuning, shared flight limits, and RC presets in `params/flight.yaml`.
-Set paired spacing limits and coordination timeouts in `params/coordination.yaml`.
+Set Out and Back starting lane spacing and coordination timeouts in `params/coordination.yaml`.
 After updating to this layout, run `catkin_make` on each drone and use the
 dashboard from the same revision before restarting the nodes.
-
-**Separation guard** defaults off onboard and in the dashboard, bypassing spacing
-corrections and peer checks for both drones. Confirm
-**Disabled on drone** in each status panel before flight. Local estimate checks and
-disarm/watchdog behavior remain active. Re-enable it under **Controls** while the
-connected drones are disarmed. The dashboard resets the switch off when reopened.
 
 For the complete firmware, driver and code rollout, see the
 [drone update guide](../tools/migration/DRONE_UPDATE.md).
@@ -44,7 +38,7 @@ firmware and ROS package together; the older `usb2ms001` build does not supply
 integrated IMU telemetry.
 
 To install the firmware and save the 250 Hz serial setting together,
-run from the laptop with the drone disarmed and props removed:
+run from the laptop with the drone disarmed:
 
 ```sh
 python3 tools/pals.py migrate --drone drone1
@@ -103,7 +97,7 @@ cmake --build .venv/ekf-native
 Add `.venv/ekf-native` to `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS)
 before running Python.
 
-Record from the laptop with props removed:
+Record from the laptop with the drone disarmed:
 
 ```sh
 python3 tools/diagnostics/capture.py ekf --drone drone2 --seconds 40
@@ -122,6 +116,23 @@ fusion; it leaves recorded timestamps unchanged.
 If PID reports altitude unavailable, compare state and raw range ages on
 `/pidrone/localization/fusion_status` with the last accepted range age and
 correction result on `/pidrone/ekf/status`.
+
+The EKF publishes height with 100 ms smoothing and climb rate with 50 ms smoothing.
+`/pidrone/ekf/vertical_trace` logs the delayed range correction, both smoothing
+settings, and the IMU, bias, and range contributions to the current projection.
+While disarmed at confirmed floor rest, the EKF uses averaged accelerometer
+gravity to constrain roll and pitch. `/pidrone/ekf/status` counts accepted updates.
+Pass `--vertical-noise-trace` to the recorder to use
+`/pidrone/ekf/vertical_noise_trace`, which adds the shadow projection to the
+same message schema. For A/B tests, switch the active projection to 0.60 while
+disarmed using
+
+```sh
+rostopic pub -1 /pidrone/desired/vertical_projection_accel_noise_stddev std_msgs/Float64 'data: 0.60'
+```
+
+Use `data: 0.30` to restore the startup setting. Verify
+`active_vertical_accel_noise_stddev` on `/pidrone/ekf/status` before the run.
 
 Provide a JSON replay calibration profile, then run:
 
@@ -142,8 +153,8 @@ changes. Save or stash local changes in their terminals, or use **Clear local ch
 to discard uncommitted changes and untracked files on both drones after confirmation.
 Clearing keeps commits and ignored files. Switching fetches origin,
 updates each tracking branch without discarding commits, and leaves nodes running.
-Rebuild if native code changed, then use **Restart** with props removed, stationary
-on the floor facing +Y. **Refresh** shows each drone's current branch and revision.
+Rebuild if native code changed, then use **Restart** with each drone disarmed and
+stationary on the floor facing +Y. **Refresh** shows each drone's current branch and revision.
    
    
 ## Cloning the Repo
@@ -208,6 +219,9 @@ NOTE: IF CAMERA IS CALIBRATED, DO NOT TOUCH THE FOCUS RING.
 Start each drone facing the top of the map (+Y) before starting its flight controller.
 Set fusion freshness and anchor limits in `params/fusion.yaml` and
 UWB reader settings in `params/uwb.yaml`.
+
+In **Calibrate anchors**, enter the shared antenna height above the floor in meters
+after choosing **Measure** or **Adjust**, then click **Save**.
 
 When calibrating:
 - 4D12: Tag 6

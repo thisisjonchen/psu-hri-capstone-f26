@@ -2,6 +2,7 @@
 import copy
 import contextlib
 import io
+import json
 import logging
 import math
 import os
@@ -51,10 +52,8 @@ class RoutineControlTest(unittest.TestCase):
         self.drone.mode = 'ARMED'
         self.drone.mode_at = self.drone.height_at = self.fusion.now
         self.drone._fused_received(copy.deepcopy(self.fusion.messages['pidrone/localization/fused'][-1]))
-        # Hold and relative moves use local odometry; reuse the fused numbers in its frame.
-        local = copy.deepcopy(self.fusion.messages['pidrone/localization/fused'][-1])
-        local.header.frame_id = 'odom'
-        self.drone._local_received(local)
+        local = self.fusion.messages['pidrone/localization/odometry'][-1]
+        self.drone._local_received(copy.deepcopy(local))
 
     def test_console_hides_only_empty_handshake_warning_and_preserves_saved_logs(self):
         console_output, saved_output = io.StringIO(), io.StringIO()
@@ -197,11 +196,11 @@ class RoutineControlTest(unittest.TestCase):
         final = self.fusion.messages['/pidrone/desired/twist'][-1]
         self.assertEqual((final.linear.x, final.linear.y), (0, 0))
 
-    def test_hold_and_relative_moves_work_without_uwb_but_waypoints_require_it(self):
+    def test_hold_uses_odometry_when_room_pose_is_unavailable(self):
         drone = self.drone
-        drone._fused_received(None)  # No UWB anchors at all.
+        drone._fused_received(None)
         drone.lock_xy()
-        self.assertEqual(drone.xy_frame, 'odom')
+        self.assertEqual(drone.xy_frame, 'map')
         pose = copy.deepcopy(drone.local_pose)
         pose.pose.pose.position.x += .2
         drone._local_received(pose)
@@ -211,6 +210,25 @@ class RoutineControlTest(unittest.TestCase):
         drone.mode, drone.height, drone.battery_at = 'FLYING', .5, self.fusion.now
         with self.assertRaisesRegex(RuntimeError, 'Fused position is missing/stale'):
             drone.move_to(1, 2.2, 'map')
+
+    def test_room_hold_uses_the_commanded_target_through_a_pose_gap(self):
+        drone = self.drone
+        pose = copy.deepcopy(drone.fused_pose)
+        q = pose.pose.pose.orientation
+        q.x, q.y, q.z, q.w = quaternion()
+        pose.pose.pose.position.x = 1.05
+        drone._fused_received(pose)
+        drone.lock_xy(room_target=(1, 2, 'map'))
+        self.assertAlmostEqual(drone._xy_hold_command().linear.x, -.015)
+
+        drone._fused_received(None)
+        self.assertEqual(drone._xy_hold_command().linear.x, 0.)
+        pose.pose.pose.position.x = 1.2
+        drone._fused_received(pose)
+        self.assertAlmostEqual(drone._xy_hold_command().linear.x, -.06)
+        with self.assertRaisesRegex(RuntimeError, 'Hold target frame'):
+            drone.lock_xy(room_target=(1, 2, 'other'))
+        self.assertEqual(drone.xy_anchor, (1, 2))
 
     def test_hold_rejects_invalid_or_different_frame_pose(self):
         self.drone.lock_xy()
@@ -530,6 +548,20 @@ class RoutineControlTest(unittest.TestCase):
                     self.assertLess(flying_seconds[0], timeout)
                 self.assertEqual(drone.mode, 'FLYING', 'the routine owns landing after timeout')
 
+    def test_takeoff_preflight_rejection_leaves_the_drone_disarmed(self):
+        drone = self.drone
+        drone.mode, drone.height, drone.ground_height = 'DISARMED', .05, .05
+        drone.wait_for_start = mock.Mock()
+
+        def reject():
+            drone.wait_for_start.assert_called_once_with(hold_xy=True)
+            raise RuntimeError('Continuous UWB unavailable')
+
+        with self.assertRaisesRegex(RuntimeError, 'Continuous UWB unavailable'):
+            drone.takeoff(hold_xy=True, before_arm=reject)
+        self.assertEqual(self.fusion.messages['/pidrone/desired/mode'], [])
+        self.assertEqual(self.fusion.messages['/pidrone/desired/takeoff_height'], [])
+
     def test_requested_takeoff_height_survives_mode_resets_without_canceling_ramp(self):
         for delivery in ('DISARMED', 'ARMED', 'FLYING'):
             with self.subTest(delivery=delivery):
@@ -560,7 +592,7 @@ class RoutineControlTest(unittest.TestCase):
         drone.mode = 'FLYING'
         drone.finish = type(self.drone).finish.__get__(drone)
         self.ros.init_node = mock.Mock()
-        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'prototype-1-forward.py')
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'prototype_1.py')
         with mock.patch.dict(sys.modules, {'flight.drone_controller': module}), \
                 mock.patch.object(sys, 'argv', [script, '--fly', '--distance', '.3']):
             main = runpy.run_path(script)['main']
@@ -578,7 +610,7 @@ class RoutineControlTest(unittest.TestCase):
             drone.land.assert_called_once_with(hold_xy=True, disarm_height=None)
 
     def test_hover_height_precedes_timed_hold_and_preserves_landing_on_failure(self):
-        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'hover_routine.py')
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'hover.py')
         for height, failed in [(None, False), (.5, False), (.5, True)]:
             with self.subTest(height=height, failed=failed):
                 drone = mock.Mock(mode='FLYING', takeoff_height=.3)
@@ -606,7 +638,7 @@ class RoutineControlTest(unittest.TestCase):
                 self.assertEqual(drone.mock_calls, expected)
 
     def test_invalid_hover_height_is_rejected_before_initializing_flight(self):
-        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'hover_routine.py')
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'hover.py')
         drone = mock.Mock()
         self.ros.init_node = mock.Mock()
         for height in ('0', '-.1', 'nan', 'inf'):
@@ -619,6 +651,271 @@ class RoutineControlTest(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
         self.ros.init_node.assert_not_called()
         drone.assert_not_called()
+
+    def test_square_requires_continuous_uwb_and_stays_within_surveyed_layout(self):
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'square.py')
+        targets = [(x, y, 'map') for x, y in ((.5, 2.5), (1.5, 2.5), (1.5, 1.5),
+                                             (.5, 1.5), (.5, 2.5), (1., 2.))]
+        sys.modules['geometry_msgs.msg'].PoseStamped = lambda: NS(header=NS(), pose=Pose().pose.pose)
+        sys.modules['nav_msgs.msg'].Path = lambda: NS(header=NS(), poses=[])
+        for continuous, home_x, error in ((True, 1., None), (False, 1., 'requires continuous UWB'),
+                                          (True, .45, 'inside the surveyed anchors')):
+            with self.subTest(continuous=continuous, home_x=home_x):
+                self.ros.Timer.reset_mock()
+                drone = mock.Mock(mode='DISARMED')
+                drone.room_position.return_value = (home_x, 2., 'map')
+
+                def takeoff(hold_xy, height, before_arm):
+                    self.assertTrue(hold_xy)
+                    self.assertEqual(height, .75)
+                    publish_path = self.ros.Timer.call_args.args[1]
+                    publish_path(None)
+                    before_arm()
+                    drone.mode = 'FLYING'
+                    publish_path(None)
+
+                drone.takeoff.side_effect = takeoff
+                positions = [NS(x=x, y=y, z=0.) for x, y in ((0, 0), (3, 0), (3, 4), (0, 4))]
+                reports = [NS(header=NS(frame_id='map', stamp=Stamp(self.fusion.ros_now)),
+                              anchor_ids=ids, positions=points)
+                           for ids, points in (('ABC', positions[:3]), ('BCD', positions[1:]))]
+                diagnostics = NS(status=[NS(name='fusion_localization', level=0,
+                                             values=[NS(key='uwb_airborne_aiding', value=str(continuous))])])
+                self.ros.wait_for_message = mock.Mock(side_effect=reports + [diagnostics])
+                with mock.patch.dict(sys.modules, {'flight.drone_controller': NS(Drone=lambda: drone)}), \
+                        mock.patch.object(sys, 'argv', [script, '--fly']):
+                    main = runpy.run_path(script)['main']
+                    if error:
+                        with self.assertRaisesRegex(RuntimeError, error):
+                            main()
+                        self.assertEqual(drone.mode, 'DISARMED')
+                        drone.move_to.assert_not_called()
+                        drone.finish.assert_not_called()
+                        self.assertEqual(self.fusion.messages['/pidrone/routine/path'], [])
+                        self.ros.Timer.return_value.shutdown.assert_called_once()
+                        continue
+                    main()
+                steps = [call for call in drone.mock_calls if call[0] in ('move_to', 'lock_xy', 'hover', 'finish')]
+                expected = []
+                for target, seconds in zip(targets, [1.] * 5 + [5.]):
+                    expected.extend([mock.call.move_to(*target, speed_limit=.15),
+                                     mock.call.lock_xy(room_target=target), mock.call.hover(seconds)])
+                self.assertEqual(steps, expected + [mock.call.finish(hold_xy=True)])
+                path, = self.fusion.messages['/pidrone/routine/path']
+                self.assertEqual(path.header.frame_id, 'map')
+                self.assertEqual([(p.pose.position.x, p.pose.position.y, p.header.frame_id)
+                                  for p in path.poses], [targets[-1]] + targets)
+                self.ros.Timer.return_value.shutdown.assert_called_once()
+
+    def test_paired_out_and_back_uses_parallel_room_lanes_and_holds_xy_during_dip(self):
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'out_and_back.py')
+        sys.modules['geometry_msgs.msg'].PoseStamped = lambda: NS(header=NS(), pose=Pose().pose.pose)
+        sys.modules['nav_msgs.msg'].Path = lambda: NS(header=NS(), poses=[])
+        sys.modules['pidrone_pkg.msg'].PeerState = NS
+        header = NS(frame_id='map', stamp=Stamp(self.fusion.ros_now))
+        anchors = NS(header=header, anchor_ids=['A', 'B', 'C', 'D'],
+                     positions=[NS(x=x, y=y, z=0.) for x, y in ((0, 0), (3, 0), (3, 4), (0, 4))])
+        cases = (((1., 2.), (2., 2.), False, True, None), ((2., 2.), (1., 2.), True, True, None),
+                 ((1., 2.), (2., 2.), False, False, 'preflight readiness'),
+                 ((1., 2.), (1.5, 2.), False, True, 'side by side'),
+                 ((1., 2.), (2., 2.2), True, True, 'side by side'),
+                 ((1., 2.95), (2., 3.05), False, True, 'fit inside'),
+                 ((1., 2.), (2., 2.), False, True, 'Flight mode changed while waiting for the peer heartbeat'),
+                 ((1., 2.), (2., 2.), False, True, 'lost peer during outbound'))
+        for (x, y), (other_x, other_y), paired, ready, error in cases:
+            with self.subTest(home=(x, y), peer=(other_x, other_y), paired=paired):
+                drone = mock.Mock(mode='DISARMED', ground_height=.06)
+                sync = mock.Mock()
+                drone.attach_mock(sync, 'sync')
+                drone.room_position.return_value = (x, y, 'map')
+                sender, receiver = ('drone2', 'drone1') if x == 1. else ('drone1', 'drone2')
+                if paired:
+                    self.fusion.params['/pidrone/coordination'] = {
+                        'min_distance': .85, 'drone_id': receiver, 'peer_id': sender}
+                else:
+                    self.fusion.params.pop('/pidrone/coordination', None)
+                peer = NS(header=header, drone_id=sender, recipient_id=receiver,
+                          pose=NS(pose=NS(position=NS(x=other_x, y=other_y))))
+                readiness = NS(header=header, paired=paired, ready=ready, mode='DISARMED', reason='test preflight')
+                topics = {'/pidrone/localization/anchors': anchors,
+                          '/pidrone/coordination/peer_preview': peer,
+                          '/pidrone/coordination/preflight': readiness}
+                self.ros.wait_for_message = lambda topic, _type, timeout: topics[topic]
+
+                def subscribe(topic, _type, receive, callback_args, **_):
+                    receive(topics[topic], callback_args)
+                    return mock.Mock()
+
+                self.ros.Subscriber = subscribe
+                def takeoff(hold_xy, height, before_arm, check):
+                    self.assertTrue(hold_xy)
+                    self.assertEqual(height, .75)
+                    before_arm()
+                    check()
+                    drone.mode = 'ARMED'
+                    check()
+                    drone.mode = 'FLYING'
+                    check()
+                    self.ros.Timer.call_args.args[1](None)
+
+                drone.takeoff.side_effect = takeoff
+                if error and error.startswith('Flight mode changed'):
+                    def disarm_while_waiting():
+                        if drone.mode == 'ARMED':
+                            drone.mode = 'DISARMED'
+                    sync.wait_for_heartbeat.side_effect = disarm_while_waiting
+                if error == 'lost peer during outbound':
+                    def arrive(stage, *_):
+                        if stage == 'outbound':
+                            raise RuntimeError(error)
+                    sync.arrive.side_effect = arrive
+                modules = {'flight.drone_controller': NS(Drone=lambda: drone),
+                           'flight.routine_sync': NS(RoutineSync=lambda *_: sync)}
+                with mock.patch.dict(sys.modules, modules), \
+                        mock.patch.dict(os.environ, ROS_MASTER_URI='http://%s.local:11311' % receiver), \
+                        mock.patch.object(sys, 'argv', [script, '--fly', '--run-id', 'test-run']):
+                    main = runpy.run_path(script)['main']
+                    if error:
+                        with self.assertRaisesRegex(RuntimeError, error):
+                            main()
+                        if error == 'lost peer during outbound':
+                            sync.abort.assert_called_once()
+                            drone.finish.assert_called_once_with(hold_xy=True)
+                            sync.close.assert_called_once()
+                            drone.move_to_altitude.assert_not_called()
+                        elif error.startswith('Flight mode changed'):
+                            self.assertEqual(drone.mode, 'DISARMED')
+                            drone.finish.assert_not_called()
+                            drone.move_to.assert_not_called()
+                        else:
+                            drone.takeoff.assert_not_called()
+                            drone.finish.assert_not_called()
+                        continue
+                    main()
+
+                self.assertEqual(sync.wait_for_heartbeat.call_count, 2)
+                sync.check.assert_called_once_with()
+                home, far = (x, y, 'map'), (x, y + 1., 'map')
+                movement = [call for call in drone.mock_calls if call[0] in
+                            ('lock_xy', 'unlock_xy', 'move_to', 'move_to_altitude', 'sync.arrive', 'finish')]
+                self.assertEqual(movement, [
+                    mock.call.sync.arrive('preflight'),
+                    mock.call.lock_xy(room_target=home), mock.call.sync.arrive('takeoff', drone.hover),
+                    mock.call.unlock_xy(), mock.call.move_to(x, y + 1., 'map', speed_limit=.06, timeout=23.,
+                                                            check=sync.check),
+                    mock.call.lock_xy(room_target=far), mock.call.sync.arrive('outbound', drone.hover),
+                    mock.call.move_to_altitude(.30, check=mock.ANY), mock.call.sync.arrive('dip', drone.hover),
+                    mock.call.move_to_altitude(.75, check=mock.ANY), mock.call.sync.arrive('climb', drone.hover),
+                    mock.call.unlock_xy(), mock.call.move_to(x, y, 'map', speed_limit=.06, timeout=23.,
+                                                            check=sync.check),
+                    mock.call.lock_xy(room_target=home), mock.call.sync.arrive('return', drone.hover),
+                    mock.call.finish(hold_xy=True),
+                ])
+                path = self.fusion.messages['/pidrone/routine/path'][-1]
+                self.assertEqual(path.header.frame_id, 'map')
+                self.assertEqual([(p.pose.position.x, p.pose.position.y, p.pose.position.z) for p in path.poses],
+                                 [(x, y, .06), (x, y, .75), (x, y+1., .75), (x, y+1., .30),
+                                  (x, y+1., .75), (x, y, .75), (x, y, .06)])
+
+    def test_paired_preflight_waits_for_fresh_peer_without_replacing_its_timestamp(self):
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'routines', 'out_and_back.py')
+        sys.modules['nav_msgs.msg'].Path = NS
+        sys.modules['geometry_msgs.msg'].PoseStamped = NS
+        sys.modules['pidrone_pkg.msg'].PeerState = NS
+        sys.modules['std_msgs.msg'].String = NS
+        callbacks = {}
+        subscribers = [mock.Mock(), mock.Mock()]
+
+        def subscribe(topic, _type, receive, callback_args, **_):
+            callbacks[callback_args] = receive
+            return subscribers[len(callbacks) - 1]
+
+        self.ros.Subscriber = subscribe
+        with mock.patch.dict(sys.modules, {'flight.drone_controller': NS(Drone=mock.Mock())}):
+            wait_for_preflight = runpy.run_path(script)['wait_for_preflight']
+        wait_for_preflight.__globals__['monotonic'] = lambda: self.fusion.ros_now
+        pauses = []
+        stale = NS(header=NS(stamp=Stamp(self.fusion.ros_now - .8)))
+        within_preflight_limit = NS(header=NS(stamp=Stamp(self.fusion.ros_now - .45)))
+
+        def sleep(seconds):
+            self.fusion.ros_now += seconds
+            pauses.append(seconds)
+            header = NS(stamp=Stamp(self.fusion.ros_now))
+            callbacks['preflight'](NS(header=header, ready=True, mode='DISARMED'), 'preflight')
+            callbacks['peer_preview'](stale if len(pauses) < 4 else within_preflight_limit, 'peer_preview')
+
+        self.ros.sleep = sleep
+        self.assertIs(wait_for_preflight(.5, .75), within_preflight_limit)
+        self.assertEqual(pauses, [.05] * 4)
+        for subscriber in subscribers:
+            subscriber.unregister.assert_called_once()
+
+    def test_paired_stage_waits_for_fresh_completion_from_the_same_run(self):
+        sys.modules['std_msgs.msg'].String = NS
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'flight', 'routine_sync.py')
+        sync_class = runpy.run_path(script)['RoutineSync']
+        stages = ('preflight', 'takeoff', 'inspect', 'finish')
+        timing = {'state_timeout_s': .5, 'stage_loss_timeout_s': 1.5}
+        sync = sync_class('this-run', stages, timing)
+        sync.arrive.__func__.__globals__['monotonic'] = lambda: self.fusion.ros_now
+
+        def report(completed, run_id='this-run', aborted=False, age=0.):
+            sync.receive(NS(data=json.dumps({'run_id': run_id, 'stamp': self.fusion.ros_now - age,
+                                             'completed': completed, 'aborted': aborted})))
+
+        report(2)
+        self.fusion.ros_now += .55
+        self.assertEqual(sync.check(), -1)
+        pauses = []
+
+        def hover(seconds):
+            pauses.append(seconds)
+            self.fusion.ros_now += seconds
+            report(2, run_id='old-run' if len(pauses) == 1 else 'this-run')
+
+        sync.arrive('inspect', hover)
+        self.assertEqual(pauses, [.1, .1])
+        self.assertEqual(sync.check(), 2)
+
+        def hover_with_slow_peer(seconds):
+            self.fusion.ros_now += seconds
+            report(2)
+
+        with self.assertRaisesRegex(RuntimeError, 'did not finish paired stage: finish'):
+            sync.arrive('finish', hover_with_slow_peer)
+        self.fusion.ros_now += 1.
+        report(2, aborted=True, age=.7)
+        with self.assertRaisesRegex(RuntimeError, 'Peer aborted'):
+            sync.check()
+
+        sync = sync_class('this-run', stages, timing)
+        report(2)
+        self.fusion.ros_now += 1.51
+        with self.assertRaisesRegex(RuntimeError, 'Lost paired routine progress.*1.50 s'):
+            sync.check()
+
+    def test_paired_takeoff_waits_for_a_fresh_heartbeat_with_a_deadline(self):
+        sys.modules['std_msgs.msg'].String = NS
+        script = os.path.join(os.path.dirname(__file__), '..', 'src', 'flight', 'routine_sync.py')
+        timing = {'state_timeout_s': .5, 'stage_loss_timeout_s': 1.5}
+        sync = runpy.run_path(script)['RoutineSync']('this-run', ('preflight',), timing)
+        sync.wait_for_heartbeat.__func__.__globals__['monotonic'] = lambda: self.fusion.ros_now
+
+        def report(age):
+            sync.receive(NS(data=json.dumps({'run_id': 'this-run', 'stamp': self.fusion.ros_now - age,
+                                             'completed': 0, 'aborted': False})))
+
+        def sleep(seconds):
+            self.fusion.ros_now += seconds
+            report(.7)
+
+        self.ros.sleep = sleep
+        report(.7)
+        with self.assertRaisesRegex(RuntimeError, 'No fresh peer heartbeat'):
+            sync.wait_for_heartbeat()
+        report(0.)
+        sync.wait_for_heartbeat()
 
     def test_ready_uses_current_ground_height_and_rejects_legacy_publisher(self):
         self.drone.mode = 'DISARMED'

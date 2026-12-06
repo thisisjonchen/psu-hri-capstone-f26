@@ -1,0 +1,12 @@
+diff --git a/src/raspicam_node.cpp b/src/raspicam_node.cpp
+--- a/src/raspicam_node.cpp
++++ b/src/raspicam_node.cpp
+@@ -345,7 +345,7 @@ static void image_encoder_buffer_callback(MMAL_PORT_T* port, MMAL_BUFFER_HEADER_T
+       complete = true;
+ 
+     if (complete) {
+-      if (pData->id != INT_MAX) {
++      if (pData->id != INT_MAX && !(buffer->flags & MMAL_BUFFER_HEADER_FLAG_TRANSMISSION_FAILED)) {
+         // ROS_INFO("Frame size %d", pData->id);
+         if (skip_frames > 0 && pData->frames_skipped < skip_frames) {
+           pData->frames_skipped++;
