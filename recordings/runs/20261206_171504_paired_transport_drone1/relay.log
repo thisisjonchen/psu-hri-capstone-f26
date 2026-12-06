@@ -1,0 +1,27 @@
+1796595304.963 At start: Relaying peer telemetry.
+1796595305.570 Peer relay paused: both drones need fresh localization
+1796595305.775 Relaying peer telemetry.
+1796595309.472 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796595309.572 Peer relay paused: missing/stale ready
+1796595309.679 Relaying peer telemetry.
+1796595314.170 Peer relay paused: both drones need fresh localization
+1796595314.271 Relaying peer telemetry.
+1796595351.670 Peer relay paused: both drones need fresh localization
+1796595351.878 Relaying peer telemetry.
+1796595356.072 Peer relay paused: both drones need fresh localization
+1796595356.270 Relaying peer telemetry.
+1796595368.970 Peer relay paused: both drones need fresh localization
+1796595369.072 Relaying peer telemetry.
+1796595369.470 Peer relay paused: both drones need fresh localization
+1796595369.878 Peer relay paused: missing/stale pose
+1796595369.984 Relaying peer telemetry.
+1796595371.372 Peer relay paused: both drones need fresh localization
+1796595371.778 Peer relay paused: missing/stale odom
+1796595371.888 Relaying peer telemetry.
+1796595372.070 Peer relay paused: both drones need fresh localization
+1796595372.472 Peer relay paused: missing/stale pose
+1796595372.671 Relaying peer telemetry.
+1796595373.370 Peer relay paused: both drones need fresh localization
+1796595373.772 Peer relay paused: missing/stale pose
+1796595471.384 Peer relay waiting for both drones: sent 1011 (internal error) keepalive ping timeout; no close frame received
+1796595476.389 Peer relay waiting for both drones: timed out during opening handshake

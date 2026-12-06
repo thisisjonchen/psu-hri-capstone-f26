@@ -1,0 +1,12 @@
+1796586412.845 At start: Relaying peer telemetry.
+1796586415.603 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796586415.705 Relaying peer telemetry.
+1796586421.203 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796586421.303 Peer relay paused: missing/stale odom
+1796586421.403 Relaying peer telemetry.
+1796586421.603 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796586421.803 Relaying peer telemetry.
+1796586422.203 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796586422.303 Peer relay paused: missing/stale odom
+1796586422.403 Peer relay paused: missing/stale pose
+1796586422.815 Relaying peer telemetry.

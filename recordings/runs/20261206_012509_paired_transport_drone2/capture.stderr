@@ -1,0 +1,8 @@
+Telemetry streamed directly to the laptop.
+** WARNING: connection is not using a post-quantum key exchange algorithm.
+** This session may be vulnerable to "store now, decrypt later" attacks.
+** The server may need to be upgraded. See https://openssh.com/pq.html
+bash: cannot set terminal process group (-1): Inappropriate ioctl for device
+bash: no job control in this shell
+INFO: cannot create a symlink to latest log directory: [Errno 13] Permission denied
+Recording sensor callbacks for 1800 seconds or until the routine exits
