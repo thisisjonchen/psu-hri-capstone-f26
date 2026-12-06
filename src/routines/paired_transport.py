@@ -47,7 +47,7 @@ SWEEP_PAST_M = 0.25    # sweep forward (+Y) at least this far past the payload Y
 SWEEP_SPEED = 0.20     # sweep speed (m/s), as ai-int's moves; at most 0.25
 CARRY_HEIGHT_M = 0.75  # climb in place to this height (0.25-1.0 m) after the sweep
 PICKUP_VERTICAL_SPEED = 0.15  # lower and climb rate (m/s), constant; at most 0.2
-PICKUP_PAUSE_S = 0.5   # settle after lowering, after the sweep and after the climb
+PICKUP_PAUSE_S = 2.0   # settle after lowering, after the sweep and after the climb
 
 # Steps 4-5: find the drop-off zone tag, then set the payload down on it
 SEARCH_HOP_M = 0.25  # forward hop while the drop-off is not seen
