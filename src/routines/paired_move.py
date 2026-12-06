@@ -28,12 +28,12 @@ def main():
     parser.add_argument('--x', type=float, required=True, help='room midpoint X in meters')
     parser.add_argument('--y', type=float, required=True, help='room midpoint Y in meters')
     parser.add_argument('--height', type=float, default=0.5,
-                        help='flight height in meters, 0.25-1.0 (default: 0.5)')
+                        help='flight height in meters (default: 0.5)')
     args = parser.parse_args()
     if any(math.isnan(v) or math.isinf(v) for v in (args.x, args.y)):
         parser.error('--x and --y must be finite')
-    if math.isnan(args.height) or not 0.25 <= args.height <= 1.0:
-        parser.error('--height must be 0.25-1.0 m')
+    if math.isnan(args.height) or math.isinf(args.height) or args.height <= 0:
+        parser.error('--height must be finite and positive')
     if not args.fly:
         parser.print_help()
         return

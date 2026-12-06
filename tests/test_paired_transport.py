@@ -82,7 +82,7 @@ class PickUpPayloadTest(unittest.TestCase):
 
     def test_one_handshake_lowers_sweeps_past_the_locked_payload_climbs_then_marks_attached(self):
         self.step(self.pair, self.drone, D)
-        self.assertEqual(self.calls, [('pick_up', 2.0, 3.25, D, .4, 1.05, .2, .15, 2.0), ('attached',)])
+        self.assertEqual(self.calls, [('pick_up', 2.0, 3.25, D, 1.0, 1.25, .2, .15, 2.0), ('attached',)])
         self.pair.move_to.assert_not_called()
         self.pair.move_to_altitude.assert_not_called()
 

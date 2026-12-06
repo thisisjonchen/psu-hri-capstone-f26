@@ -48,7 +48,6 @@ class Takeoff(Action):
     """
     name = 'takeoff'
     finishes_early = True
-    MIN_HEIGHT, MAX_HEIGHT = 0.25, 1.05
     MAX_SECONDS = 60.0
 
     def prepare(self, drone, params):
@@ -60,8 +59,8 @@ class Takeoff(Action):
         if len(params) != 2 or not finite(params):
             raise ValueError('takeoff params are [height, seconds]')
         height, seconds = params
-        if not self.MIN_HEIGHT <= height <= self.MAX_HEIGHT:
-            raise ValueError('takeoff height must be {}-{} m'.format(self.MIN_HEIGHT, self.MAX_HEIGHT))
+        if height <= 0:
+            raise ValueError('takeoff height must be positive')
         if drone.mode != 'DISARMED':
             raise ValueError('takeoff starts disarmed on the ground')
         needed = drone.takeoff_seconds(height) + drone.altitude_settle
@@ -200,7 +199,6 @@ class MoveToAltitude(Action):
     SPEED = 0.10         # leader's average vertical speed (m/s), the takeoff climb rate
     MAX_SPEED = 0.12     # eased peak ~1.6x this stays under the 0.2 m/s descent limit
     SETTLE_PAD_S = 15.0  # generous: lifting the payload needs time for the thrust integral to build
-    MIN_HEIGHT, MAX_HEIGHT = Takeoff.MIN_HEIGHT, Takeoff.MAX_HEIGHT
     MAX_SECONDS = 60.0
 
     def prepare(self, drone, params):
@@ -212,8 +210,8 @@ class MoveToAltitude(Action):
         if len(params) != 2 or not finite(params):
             raise ValueError('move_to_altitude params are [height, seconds]')
         height, seconds = params
-        if not self.MIN_HEIGHT <= height <= self.MAX_HEIGHT:
-            raise ValueError('move_to_altitude height must be {}-{} m'.format(self.MIN_HEIGHT, self.MAX_HEIGHT))
+        if height <= 0:
+            raise ValueError('move_to_altitude height must be positive')
         if not self.SETTLE_PAD_S <= seconds <= self.MAX_SECONDS:
             raise ValueError('move_to_altitude time must be {:.0f}-{:.0f} s'.format(self.SETTLE_PAD_S, self.MAX_SECONDS))
         if drone.mode != 'FLYING':
@@ -244,7 +242,6 @@ class PickUp(Action):
     """
     name = 'pick_up'
     MAX_VERTICAL_SPEED = 0.2  # the altitude controller's descent limit (m/s)
-    MIN_HEIGHT, MAX_HEIGHT = Takeoff.MIN_HEIGHT, Takeoff.MAX_HEIGHT
     MAX_PAUSE_S = 5.0
     MAX_SECONDS = 120.0
 
@@ -277,8 +274,8 @@ class PickUp(Action):
             raise ValueError('pick_up params are [x, y, d, side, low, high, lower s, sweep s, climb s, pause s]')
         x, y, d, side, low, high, lower, sweep, climb, pause = params
         for name, height in (('low', low), ('high', high)):
-            if not self.MIN_HEIGHT <= height <= self.MAX_HEIGHT:
-                raise ValueError('pick_up {} height must be {}-{} m'.format(name, self.MIN_HEIGHT, self.MAX_HEIGHT))
+            if height <= 0:
+                raise ValueError('pick_up {} height must be positive'.format(name))
         if side not in (-1.0, 1.0):
             raise ValueError('pick_up side must be -1 or 1')
         if not 0 <= pause <= self.MAX_PAUSE_S or min(lower, sweep, climb) <= 0:

@@ -24,12 +24,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fly', action='store_true', help='run the flight')
     parser.add_argument('--height', type=float, default=0.5,
-                        help='hover height in meters, 0.25-1.0 (default: 0.5)')
+                        help='hover height in meters (default: 0.5)')
     parser.add_argument('--seconds', type=float, default=10.0,
                         help='hover time before landing, 2-60 s (default: 10)')
     args = parser.parse_args()
-    if math.isnan(args.height) or not 0.25 <= args.height <= 1.0:
-        parser.error('--height must be 0.25-1.0 m')
+    if math.isnan(args.height) or math.isinf(args.height) or args.height <= 0:
+        parser.error('--height must be finite and positive')
     if math.isnan(args.seconds) or not 2 <= args.seconds <= 60:
         parser.error('--seconds must be 2-60')
     if not args.fly:

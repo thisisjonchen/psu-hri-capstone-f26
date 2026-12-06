@@ -42,7 +42,7 @@ CENTER_SPEED = 0.20        # move speed cap (m/s), as ai-int's moves; move_to ac
 TRACKED_S = 1.0            # a payload reading this recent counts as still tracked
 
 # Step 3: pick up the payload by flying through it (the hooks sit left and right of the tag)
-SWEEP_HEIGHT_M = 1.0   # lower to this height (0.25-1.0 m) so the cord hangs below the hooks
+SWEEP_HEIGHT_M = 1.0   # lower to this height so the cord hangs below the hooks
 SWEEP_PAST_M = 0.25    # sweep forward (+Y) at least this far past the payload Y
 SWEEP_SPEED = 0.20     # sweep speed (m/s), as ai-int's moves; at most 0.25
 CARRY_HEIGHT_M = 1.25  # climb in place to this height after the sweep
