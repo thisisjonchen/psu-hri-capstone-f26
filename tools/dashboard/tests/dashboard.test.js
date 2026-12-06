@@ -1926,6 +1926,10 @@ test('mapped AprilTags average positions by ID and clear reports on generation c
     tag_observed: [{ secs: 100, nsecs: 0 }], payload_attached: attached });
   app.receive(b, '/pidrone/coordination/tags', table(2.5));
   app.receive(a, '/pidrone/coordination/tags', table(2, true));
+  // In a real run the table's tag comes from a camera sighting, which also reveals it on the map.
+  const sighting = tagMap(1.5, 6, 200, 3);
+  sighting.observed = [{ secs: Math.ceil(app.Date.now() / 1000) + 1, nsecs: 0 }];
+  app.receive(b, '/pidrone/apriltag/map', sighting);
   assert.deepEqual(Array.from(app.fleetMap.mappedTags(), tag => [tag.zone, tag.x, tag.attached]), [['PAYLOAD', 2, true]]);
   app.advanceTime(1501);
   app.receive(b, '/pidrone/coordination/tags', table(2.5));
@@ -1934,41 +1938,57 @@ test('mapped AprilTags average positions by ID and clear reports on generation c
   assert.equal(app.fleetMap.mappedTags().length, 0);
 });
 
-test('simulated tags stay hidden until a camera confirms them or the routine reveals them', () => {
+test('routine tags stay hidden until revealed, at unchanged positions, without drone support', () => {
   const app = dashboard();
   const a = app.connect('drone1'), b = app.connect('drone2');
+  const now = () => app.Date.now() / 1000;  // the dashboard's (fake) clock
   const table = () => ({ header: { frame_id: 'map' }, tag_ids: [0, 1], tag_x: [1.5, 2], tag_y: [2.25, 3.2],
     tag_observed: [{ secs: 100, nsecs: 0 }, { secs: 100, nsecs: 0 }], payload_attached: false });
-  const reveal = (forced, started = 50) => ({ data: JSON.stringify({ started, simulated: [0, 1], forced }) });
   const cameraMap = (id, observed, time) => ({
     header: { stamp: { secs: time, nsecs: 0 }, frame_id: 'map' }, tag_ids: [id], zones: ['TAG'],
-    positions: [{ x: 9, y: 9, z: 0 }], sample_counts: [3], observed: [{ secs: observed, nsecs: 0 }] });
+    positions: [{ x: 9, y: 9, z: 0 }], sample_counts: [3], observed: [{ secs: Math.floor(observed), nsecs: Math.round((observed % 1) * 1e9) }] });
+  const path = (xy, time) => ({ header: { stamp: { secs: time, nsecs: 0 }, frame_id: 'map' },
+    poses: xy.map(([x, y]) => ({ pose: { position: { x, y, z: 1 } } })) });
+  let fusedTime = 10;
+  const fused = (x, y) => ({ header: { stamp: { secs: fusedTime++, nsecs: 0 }, frame_id: 'map' },
+    pose: { pose: { position: { x, y, z: 1 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
   const shown = () => Array.from(app.fleetMap.mappedTags(), tag => [tag.id, tag.x, tag.y]);
-  app.receive(a, '/pidrone/routine/tag_reveal', reveal([]));
+  // No /pidrone/routine/tag_reveal at all (drones on older code): still hidden at the start.
   app.receive(a, '/pidrone/coordination/tags', table());
-  assert.deepEqual(shown(), [], 'both simulated tags hidden at the start');
-  // A sighting from before this run started does not count.
-  app.receive(b, '/pidrone/apriltag/map', cameraMap(1, 40, 60));
+  assert.deepEqual(shown(), [], 'both tags hidden when the routine starts');
+  // A camera sighting from before the routine started does not reveal.
+  app.receive(b, '/pidrone/apriltag/map', cameraMap(1, now() - 30, 1));
   assert.deepEqual(shown(), []);
-  // Drone2's camera confirms the drop-off during the run: it appears at the SIMULATED position.
-  app.receive(b, '/pidrone/apriltag/map', cameraMap(1, 55, 61));
+  // The takeoff path (vertical only) does not reveal the payload.
+  app.receive(a, '/pidrone/routine/path', path([[1, 1], [1, 1]], 2));
+  assert.deepEqual(shown(), []);
+  // Drone2's camera confirms the drop-off: it appears at the TABLE position, not the camera's.
+  app.advanceTime(1000);
+  app.receive(b, '/pidrone/apriltag/map', cameraMap(1, now() + 1, 3));
+  app.receive(a, '/pidrone/coordination/tags', table());
   assert.deepEqual(shown(), [[1, 2, 3.2]]);
-  // Once seen it stays, even after that camera's map is cleared.
+  // It stays shown even after that camera's map is cleared.
   delete app.fleetMap.tagReports.drone2;
   app.receive(a, '/pidrone/coordination/tags', table());
   assert.deepEqual(shown(), [[1, 2, 3.2]]);
-  // The routine reveals the payload when centering starts, without any sighting.
-  app.receive(a, '/pidrone/routine/tag_reveal', reveal([0]));
+  // The first horizontal move (centering) reveals the never-seen payload.
+  app.receive(a, '/pidrone/routine/path', path([[1, 1], [1.5, 1]], 4));
   assert.deepEqual(shown(), [[0, 1.5, 2.25], [1, 2, 3.2]]);
-  // A new sim run hides again until its own sightings.
-  app.receive(a, '/pidrone/routine/tag_reveal', reveal([], 70));
+  // The routine ends (no table); the next routine hides everything again.
+  app.advanceTime(1501);
   assert.deepEqual(shown(), []);
-  // Landing ends the sim run; a later run without sim tags shows its table as before.
-  app.receive(a, '/pidrone/mode', { mode: 'FLYING' });
-  assert.deepEqual(shown(), [], 'still hidden in flight');
-  app.receive(a, '/pidrone/mode', { mode: 'DISARMED' });
   app.receive(a, '/pidrone/coordination/tags', table());
-  assert.deepEqual(shown(), [[0, 1.5, 2.25], [1, 2, 3.2]], 'the ended run no longer hides tags');
+  assert.deepEqual(shown(), [], 'a new routine starts hidden');
+  // Never-seen drop-off: revealed once the drones' midpoint is within 1 m of it.
+  app.receive(a, '/pidrone/localization/fused_10hz', fused(1.0, 1.0));
+  app.receive(b, '/pidrone/localization/fused_10hz', fused(1.8, 1.0));
+  assert.deepEqual(shown(), [], 'midpoint 2.3 m away');
+  app.receive(a, '/pidrone/localization/fused_10hz', fused(1.6, 2.6));
+  app.receive(b, '/pidrone/localization/fused_10hz', fused(2.4, 2.6));
+  assert.deepEqual(shown(), [[1, 2, 3.2]], 'midpoint 0.6 m away');
+  // A routine that does report reveals (newer drone code) is honored too.
+  app.receive(a, '/pidrone/routine/tag_reveal', { data: JSON.stringify({ started: now(), simulated: [0, 1], forced: [0] }) });
+  assert.deepEqual(shown(), [[0, 1.5, 2.25], [1, 2, 3.2]]);
 });
 
 test('routine execution targets active drones and waits for readiness', async () => {

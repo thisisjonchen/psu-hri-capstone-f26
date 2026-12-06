@@ -25,8 +25,8 @@ class FleetMap {
     this.anchorStamps = {};
     this.tagReports = {};
     this.tagTables = {};
-    this.tagReveals = {};   // per drone: a sim run's /pidrone/routine/tag_reveal status
-    this.revealedTags = {}; // run start -> Set of simulated tag IDs a camera has confirmed
+    this.tagReveals = {};   // per drone: /pidrone/routine/tag_reveal from the routine, if it sends one
+    this.tagSession = null; // the running routine's display-only tag reveals (revealedRoutineTags)
     this.routinePaths = {};
     this.layoutUsable = false;
     const datasets = Object.keys(drones).flatMap(id => [0, 1, 2].map(segment => ({
@@ -255,6 +255,10 @@ class FleetMap {
       return [points[i - 1], points[i + 1]].every(neighbor =>
         neighbor.x === point.x && neighbor.y === point.y && Number.isFinite(neighbor.z) && neighbor.z > point.z);
     });
+    // A horizontal move during a routine (centering or the pick-up sweep) reveals the payload.
+    if (this.tagSession && points.some(p => p.x !== points[0].x || p.y !== points[0].y)) {
+      this.tagSession.horizontalMove = true;
+    }
     this.routinePaths[id] = { frame, stamp: time, receivedAt: Date.now(),
       room: previous && time === previous.stamp ? previous.room : null,
       dip: dip ? { x: dip.x, y: dip.y, z: dip.z } : null,
@@ -342,19 +346,32 @@ class FleetMap {
     this.render();
   }
 
-  // During a sim run, a simulated tag stays hidden until a drone's camera map confirms the
-  // real tag after the run started, or the routine forces it; once shown it stays shown.
-  hiddenSimulatedTags() {
-    const reveal = Object.keys(drones).map(id => drones[id].connected && this.tagReveals[id])
-      .filter(Boolean).sort((a, b) => b.started - a.started)[0];
-    if (!reveal) return new Set();
-    const seen = this.revealedTags[reveal.started] || (this.revealedTags[reveal.started] = new Set());
+  // Display only: during a routine, a tag in its table (simulated or not) is drawn only once
+  // revealed, then stays revealed for the run at the table's own position. Revealed by a
+  // drone's camera map confirming that tag after the routine started; the payload also by
+  // the routine's first horizontal move (centering, or the pick-up sweep when no centering
+  // was needed); the drop-off also once the drones' midpoint is within 1 m of it; any tag
+  // the routine itself reports (/pidrone/routine/tag_reveal). Nothing here reaches the drones.
+  revealedRoutineTags(table) {
+    const session = this.tagSession || (this.tagSession = { started: Date.now() / 1000, revealed: new Set() });
+    const revealed = session.revealed;
     Object.keys(drones).forEach(id => {
       const report = this.tagReports[id];
-      if (!drones[id].connected || !report) return;
-      report.tags.forEach(tag => { if (tag.observed >= reveal.started) seen.add(tag.id); });
+      if (drones[id].connected && report) {
+        report.tags.forEach(tag => { if (tag.observed >= session.started) revealed.add(tag.id); });
+      }
+      const routine = this.tagReveals[id];
+      if (routine && routine.started >= session.started - 60) routine.forced.forEach(tag => revealed.add(tag));
     });
-    return new Set([...reveal.simulated].filter(tag => !reveal.forced.has(tag) && !seen.has(tag)));
+    if (session.horizontalMove) revealed.add(0);
+    const dropOff = table.tags.find(tag => tag.id === 1);
+    const pair = ['drone1', 'drone2'].map(id => drones[id]).filter(drone => drone && drone.connected &&
+      drone.fusedPose && Date.now() - drone.fusedReceivedAt <= 1000).map(drone => drone.fusedPose.pose.pose.position);
+    if (dropOff && pair.length === 2 &&
+        Math.hypot((pair[0].x + pair[1].x) / 2 - dropOff.x, (pair[0].y + pair[1].y) / 2 - dropOff.y) <= 1) {
+      revealed.add(1);
+    }
+    return revealed;
   }
 
   // A running routine's shared tag table (see Drone.tag_xy).
@@ -376,9 +393,10 @@ class FleetMap {
     const table = ['drone1', 'drone2'].map(id => drones[id] && drones[id].connected && this.tagTables[id])
       .find(table => table && Date.now() - table.receivedAt <= 1500 && table.frame === this.room.frame);
     if (table) {
-      const hidden = this.hiddenSimulatedTags();
-      return table.tags.filter(tag => !hidden.has(tag.id)).sort((a, b) => a.id - b.id);
+      const revealed = this.revealedRoutineTags(table);
+      return table.tags.filter(tag => revealed.has(tag.id)).sort((a, b) => a.id - b.id);
     }
+    this.tagSession = null; // no routine table: the next routine starts with every tag hidden
     // Without a routine, show each camera's own map.
     const groups = new Map();
     Object.keys(drones).forEach(id => {
