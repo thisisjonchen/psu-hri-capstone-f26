@@ -1991,6 +1991,27 @@ test('routine tags stay hidden until revealed, at unchanged positions, without d
   assert.deepEqual(shown(), [[0, 1.5, 2.25], [1, 2, 3.2]]);
 });
 
+test('the run start uses drone time, so a laptop clock behind the drones cannot reveal early', () => {
+  const app = dashboard();
+  const a = app.connect('drone1'), b = app.connect('drone2');
+  const laptop = app.Date.now() / 1000;
+  const droneStart = laptop + 120;  // the drones' clocks run 2 minutes ahead of this laptop
+  const table = { header: { frame_id: 'map', stamp: { secs: droneStart, nsecs: 0 } }, tag_ids: [0], tag_x: [1.5],
+    tag_y: [2.25], tag_observed: [{ secs: droneStart, nsecs: 0 }], payload_attached: false };
+  const seen = observed => ({ header: { stamp: { secs: 1, nsecs: 0 }, frame_id: 'map' }, tag_ids: [0], zones: ['PAYLOAD'],
+    positions: [{ x: 9, y: 9, z: 0 }], sample_counts: [3], observed: [{ secs: observed, nsecs: 0 }] });
+  app.receive(a, '/pidrone/coordination/tags', table);
+  app.receive(b, '/pidrone/apriltag/map', seen(droneStart - 10));  // seen 10 s before the run (drone time)
+  app.receive(a, '/pidrone/coordination/tags', table);
+  assert.deepEqual(app.fleetMap.mappedTags(), [], 'a pre-run sighting stays hidden despite the laptop clock');
+  const later = seen(droneStart + 3);
+  later.header.stamp.secs = 2;
+  app.receive(b, '/pidrone/apriltag/map', later);
+  app.receive(a, '/pidrone/coordination/tags', table);
+  assert.deepEqual(Array.from(app.fleetMap.mappedTags(), tag => [tag.id, tag.x]), [[0, 1.5]],
+    'a sighting during the run reveals it at the table position');
+});
+
 test('routine execution targets active drones and waits for readiness', async () => {
   let sends = [];
   const context = vm.createContext({ document: { addEventListener() {} } });

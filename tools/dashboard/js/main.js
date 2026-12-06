@@ -353,15 +353,23 @@ class FleetMap {
   // was needed); the drop-off also once the drones' midpoint is within 1 m of it; any tag
   // the routine itself reports (/pidrone/routine/tag_reveal). Nothing here reaches the drones.
   revealedRoutineTags(table) {
-    const session = this.tagSession || (this.tagSession = { started: Date.now() / 1000, revealed: new Set() });
+    // The run start in drone time (the routine table's own stamp), so camera image times
+    // compare on the same clock; Date.now() only if the table carries no stamp.
+    const session = this.tagSession || (this.tagSession = {
+      started: Number.isFinite(table.stamp) && table.stamp > 0 ? table.stamp : Date.now() / 1000,
+      revealed: new Set() });
     const revealed = session.revealed;
     Object.keys(drones).forEach(id => {
       const report = this.tagReports[id];
       if (drones[id].connected && report) {
-        report.tags.forEach(tag => { if (tag.observed >= session.started) revealed.add(tag.id); });
+        report.tags.forEach(tag => {
+          if (tag.observed >= session.started) revealed.add(tag.id);
+        });
       }
       const routine = this.tagReveals[id];
-      if (routine && routine.started >= session.started - 60) routine.forced.forEach(tag => revealed.add(tag));
+      if (routine && routine.started >= session.started - 60) {
+        routine.forced.forEach(tag => revealed.add(tag));
+      }
     });
     if (session.horizontalMove) revealed.add(0);
     const dropOff = table.tags.find(tag => tag.id === 1);
@@ -381,7 +389,9 @@ class FleetMap {
     if (!frame || ![ids, xs, ys].every(Array.isArray) || ids.length !== xs.length || ids.length !== ys.length ||
         !ids.every(tag => Number.isInteger(tag) && tag >= 0) || ![...xs, ...ys].every(Number.isFinite)) return;
     const attached = message.payload_attached === true;
-    this.tagTables[id] = { frame, receivedAt: Date.now(), tags: ids.map((tag, i) => ({
+    const stamp = message.header && message.header.stamp;
+    this.tagTables[id] = { frame, receivedAt: Date.now(), stamp: stamp ? stamp.secs + stamp.nsecs / 1e9 : NaN,
+      tags: ids.map((tag, i) => ({
       id: tag, zone: tagZones[tag] || 'TAG', x: xs[i], y: ys[i], attached: attached && tag === 0
     })) };
     this.render();
