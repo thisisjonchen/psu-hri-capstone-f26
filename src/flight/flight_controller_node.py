@@ -27,11 +27,15 @@ ImuRequest = namedtuple('ImuRequest', 'started sent publish_attitude request_id'
 
 class FlightController(object):
     """Send RC commands over MSP and publish flight-controller telemetry."""
+    FAILSAFE_THROTTLE_DROP_US = 40  # about 90% of hover thrust: a slow sink, not a fall
+    FAILSAFE_SECONDS = 5.0          # disarm by then even without a floor range reading
 
     def __init__(self):
         coordination = load_coordination_settings()
         self.state_timeout = coordination['state_timeout_s']
-        presets = load_flight_settings()['rc']
+        flight = load_flight_settings()
+        self.max_floor_height = flight['max_floor_height_m']
+        presets = flight['rc']
         if not isinstance(presets, dict):
             raise ValueError('RC presets must be a mapping')
         for name in ('disarm', 'arm', 'idle'):
@@ -51,6 +55,7 @@ class FlightController(object):
         # Clear the retired flight lock when upgrading an existing ROS session.
         rospy.set_param('/pidrone/localization/calibration_lock', False)
         self.command = self.last_command = self.disarm_command
+        self.range = self.failsafe_end = None
         now = monotonic()
         self.next_rc = self.next_imu = self.next_attitude = self.next_battery = now
         self.imu_pending = self.battery_pending = None
@@ -143,7 +148,7 @@ class FlightController(object):
 
     def fly_commands_callback(self, msg):
         with self.mode_lock:
-            if self.curr_mode == 'FLYING':
+            if self.curr_mode == 'FLYING' and self.failsafe_end is None:
                 self.command = [msg.roll, msg.pitch, msg.yaw, msg.throttle] + self.idle_command[4:]
 
     @staticmethod
@@ -344,6 +349,7 @@ class FlightController(object):
     def heartbeat_infrared_callback(self, msg):
         """Update ir sensor heartbeat"""
         self.heartbeat_infrared = rospy.Time.now()
+        self.range = msg.range
 
     def heartbeat_state_estimator_callback(self, msg):
         """Update state_estimator heartbeat"""
@@ -372,6 +378,24 @@ class FlightController(object):
             disarm = True
 
         return disarm
+
+    def check_watchdogs(self, now):
+        """True when the loop should stop and disarm. A watchdog failure in flight first
+        holds level just below the last throttle until a floor range or FAILSAFE_SECONDS."""
+        with self.mode_lock:
+            if self.failsafe_end is not None:
+                fresh = rospy.Time.now() - self.heartbeat_infrared <= rospy.Duration.from_sec(0.2)
+                return (self.curr_mode != 'FLYING' or now >= self.failsafe_end
+                        or (fresh and self.range <= self.max_floor_height))
+            if self.curr_mode == 'DISARMED' or not self.shouldIDisarm():
+                return False
+            if self.curr_mode != 'FLYING':
+                return True
+            throttle = max(1000, self.command[3] - self.FAILSAFE_THROTTLE_DROP_US)
+            self.command = [1500, 1500, 1500, throttle] + self.idle_command[4:]
+            self.failsafe_end = now + self.FAILSAFE_SECONDS
+            print('Descending at throttle %d before disarming' % throttle)
+            return False
 
 
 def main():
@@ -414,7 +438,7 @@ def main():
     try:
         calibration_pub.publish(Bool(data=False))
         while not rospy.is_shutdown():
-            if fc.curr_mode != 'DISARMED' and fc.shouldIDisarm():
+            if fc.check_watchdogs(monotonic()):
                 print("mode", fc.curr_mode)
                 break
 

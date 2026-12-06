@@ -250,6 +250,35 @@ class FlightControllerLoopTest(unittest.TestCase):
                     self.assertTrue(fc.shouldIDisarm())
                     setattr(fc, heartbeat, 10.0)
 
+    def test_watchdog_failure_in_flight_descends_level_before_disarming(self):
+        clock = NS(now=10.0)
+        with mock.patch.object(self.env.ros, 'Time', NS(now=lambda: clock.now)), \
+                mock.patch.object(self.env.ros, 'Duration', NS(from_sec=float), create=True), \
+                contextlib.redirect_stdout(io.StringIO()):
+            for end in ('floor', 'timeout', 'operator'):
+                with self.subTest(end=end):
+                    fc = self.controller()
+                    fc.heartbeat_web_interface = fc.heartbeat_state_estimator = 10.0
+                    fc.heartbeat_pid_controller = 8.0
+                    fc.heartbeat_infrared_callback(NS(range=1.5))
+                    fc.curr_mode = 'ARMED'
+                    self.assertTrue(fc.check_watchdogs(0.))  # on the ground: disarm at once
+                    fc.curr_mode = 'FLYING'
+                    fc.fly_commands_callback(NS(roll=1490, pitch=1510, yaw=1500, throttle=1583))
+                    self.assertFalse(fc.check_watchdogs(0.))
+                    self.assertEqual(fc.command[:4], [1500, 1500, 1500, 1543])
+                    fc.fly_commands_callback(NS(roll=1490, pitch=1510, yaw=1500, throttle=1700))
+                    self.assertEqual(fc.command[3], 1543)
+                    self.assertFalse(fc.check_watchdogs(4.9))
+                    if end == 'floor':
+                        fc.heartbeat_infrared_callback(NS(range=.06))
+                        self.assertTrue(fc.check_watchdogs(1.))
+                    elif end == 'timeout':
+                        self.assertTrue(fc.check_watchdogs(5.))
+                    else:
+                        fc.desired_mode_callback(NS(mode='DISARMED'))
+                        self.assertTrue(fc.check_watchdogs(1.))
+
     def test_invalid_disarm_preset_is_rejected_before_opening_serial(self):
         namespace = self.main.__globals__
         settings = namespace['load_flight_settings']()
