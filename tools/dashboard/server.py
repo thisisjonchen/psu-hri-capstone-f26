@@ -211,7 +211,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if not self.allowed():
             return
         headers = {'/api/calibration': 'X-Calibration-Request', '/api/execute': 'X-Routine-Request',
-                   '/api/nodes': 'X-Routine-Request', '/api/branches': 'X-Routine-Request'}
+                   '/api/nodes': 'X-Routine-Request', '/api/branches': 'X-Routine-Request',
+                   '/api/land': 'X-Routine-Request'}
         if self.path not in headers:
             self.send_error(404)
             return
@@ -229,6 +230,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return
             if self.path == '/api/execute':
                 drones.execute(request['drone'], request['script'], request['args'])
+                self.respond(200, {'started': True})
+                return
+            if self.path == '/api/land':
+                drones.land(request['drone'])
                 self.respond(200, {'started': True})
                 return
             if self.path == '/api/nodes':

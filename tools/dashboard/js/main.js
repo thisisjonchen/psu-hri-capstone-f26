@@ -1087,6 +1087,7 @@ class DroneSession {
       battery.classList.toggle('alert-success', message.vbat > 14);
     }, { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/mode', 'pidrone_pkg/Mode', message => {
+      if (message.mode === 'DISARMED') this.landRequested = false;
       const mode = this.field('flightMode');
       const changed = mode.textContent !== message.mode;
       if (changed) {
@@ -1283,6 +1284,21 @@ function dispatch(action, target = currentTarget()) {
   return targets;
 }
 
+// One request per drone until it disarms: a second Ctrl-C would interrupt the landing.
+function emergencyLand() {
+  routineRunner.terminals.filter(terminal => terminal.enabled).forEach(terminal => {
+    const drone = drones[terminal.id];
+    if (drone.landRequested) return;
+    drone.landRequested = true;
+    terminal.post('/api/land', {})
+      .then(() => drone.reportControlStatus('Emergency land sent', 'success'))
+      .catch(error => {
+        drone.landRequested = false;
+        drone.reportControlStatus('Emergency land failed · ' + error.message, 'error');
+      });
+  });
+}
+
 function stopHeldKeys() {
   const sessions = new Set();
   heldKeys.forEach(targets => targets.forEach(drone => sessions.add(drone)));
@@ -1366,6 +1382,12 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     stopHeldKeys();
     dispatch('disarm', 'both');
+    return;
+  }
+  if (key === 'x') {
+    event.preventDefault();
+    stopHeldKeys();
+    emergencyLand();
     return;
   }
   if (movementKeys[key]) {

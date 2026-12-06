@@ -73,6 +73,17 @@ class ExecuteTest(unittest.TestCase):
                          "docker exec pidrone_pkg screen -S pidrone -p routine -X stuff "
                          "'^Upython -u ~/catkin_ws/src/pidrone_pkg/routines/prototype_1.py --fly --distance 0.25^M'")
 
+    def test_emergency_land_interrupts_a_running_routine_or_starts_land(self):
+        self.running = 0  # the fake returns this status for the whole remote if-command
+        drones.land('drone1')
+        command = self.commands[-1]
+        self.assertTrue(command.startswith('if docker exec pidrone_pkg pgrep'))
+        then, otherwise = command.split('; then ')[1].split('; else ')
+        self.assertEqual(then, 'docker exec pidrone_pkg screen -S pidrone -p routine -X stuff ^C')
+        self.assertIn("stuff '^Upython -u ~/catkin_ws/src/pidrone_pkg/routines/land.py^M'", otherwise)
+        with self.assertRaises(ValueError):
+            drones.land('drone3')
+
     def test_rejects_unsafe_or_unavailable_requests(self):
         for drone, script, args in [('drone3', 'hover.py', ''),
                                     ('drone1', '../flight_controller_node.py', ''),

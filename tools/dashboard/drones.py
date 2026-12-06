@@ -346,6 +346,17 @@ def execute(drone, script, args):
         routine_started(drone, script, args)
 
 
+def land(drone):
+    """Emergency land: Ctrl-C a running routine, whose `finally: drone.finish()` lands
+    it with the shared landing code; otherwise start land.py, which runs the same code."""
+    host(drone)
+    stuff = 'docker exec %s screen -S %s -p routine -X stuff ' % (CONTAINER, SESSION)
+    status, _ = run(drone, 'if %s >/dev/null; then %s^C; else %s%s; fi' % (
+        CHECK_ROUTINE, stuff, stuff, shlex.quote('^U' + routine_command('land.py', '') + '^M')))
+    if status:
+        raise RuntimeError('%s nodes are not started' % drone)
+
+
 def open_terminal(drone, cols, rows, start=False, active=lambda: True):
     """Attach to the drone's screen session; closing only detaches.
 

@@ -78,6 +78,7 @@ class PIDController(object):
         self.room_pose = self.room_target = self.room_anchors = None
         self.room_generation = None
         self.preflight_pub = None
+        self.ground_height_pub = None
         self.preflight_published = None
         self.preflight_published_at = None
 
@@ -256,6 +257,9 @@ class PIDController(object):
                 self.reset()
                 if msg.mode == 'FLYING':
                     self.altitude.start_takeoff(self.current_position.z, rospy.get_time())
+                    if self.ground_height_pub is not None:
+                        # The floor height for a land requested by a process that did not take off.
+                        self.ground_height_pub.publish(Float32(data=self.current_position.z))
                 if msg.mode == 'ARMED' and hasattr(self, 'position_control_pub'):
                     self.position_control_pub.publish(False)
 
@@ -388,6 +392,7 @@ def main():
     pid_controller.cmdpub = rospy.Publisher('/pidrone/fly_commands', RC, queue_size=1, tcp_nodelay=True)
     pid_controller.position_control_pub = rospy.Publisher('/pidrone/position_control', Bool, queue_size=1)
     pid_controller.heartbeat_pub = rospy.Publisher('/pidrone/heartbeat/pid_controller', Empty, queue_size=1)
+    pid_controller.ground_height_pub = rospy.Publisher('/pidrone/ground_height', Float32, queue_size=1, latch=True)
 
     rospy.Subscriber('/pidrone/state', State, pid_controller.current_state_callback,
                      queue_size=1, tcp_nodelay=True)
