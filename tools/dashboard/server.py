@@ -29,6 +29,7 @@ import peer_relay
 
 RUN_RECORDINGS = ROOT.parents[1] / 'recordings' / 'runs'
 MAX_RUN_RECORDING_S = 1800
+RUN_RECORDING_HZ = 10  # routine recordings keep about this many messages per topic (flight is unaffected)
 
 
 def record_run(drone, script, args):
@@ -50,7 +51,8 @@ def record_run(drone, script, args):
         if log:
             peer_relay.status_listeners.append(listener)
         try:
-            record_ekf(drone, MAX_RUN_RECORDING_S, folder, images=False, until_routine=True)
+            record_ekf(drone, MAX_RUN_RECORDING_S, folder, images=False, until_routine=True,
+                       max_hz=RUN_RECORDING_HZ)
         except (OSError, RuntimeError, ValueError) as error:
             logging.warning('Run recording %s failed: %s', name, error)
         finally:

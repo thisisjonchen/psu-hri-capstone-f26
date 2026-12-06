@@ -215,8 +215,10 @@ class Drone(object):
         """Place a tag by hand; it counts as the newest reading and reaches the peer."""
         if any(math.isnan(v) or math.isinf(v) for v in (x, y)):
             raise ValueError('Tag position must be finite')
+        moved = self.tags.get(tag_id, (None, None))[:2] != (x, y)
         self.tags[tag_id] = (x, y, rospy.get_time())
-        self.record('tag', id=tag_id, x=x, y=y, observed=self.tags[tag_id][2], source='set')
+        if moved:  # repeats of the same placement (simulated tags, 10 Hz) are not logged
+            self.record('tag', id=tag_id, x=x, y=y, observed=self.tags[tag_id][2], source='set')
 
     def set_payload_attached(self, attached=True):
         """Leader only: the payload follows the pair's midpoint until set False or disarm."""
@@ -347,8 +349,11 @@ class Drone(object):
             else:
                 self.low_voltage_at = None
 
-    def _check_battery(self):
-        # Missing battery telemetry alone does not stop a flight; only a low reading does.
+    def _check_battery(self, require_fresh=False):
+        """Raise on a low reading. Missing telemetry raises only with require_fresh (on the
+        ground, before arming); in flight, missing telemetry alone does not land the drone."""
+        if require_fresh and (self.voltage is None or time.time() - self.battery_at > 1.0):
+            raise RuntimeError('Battery telemetry is missing/stale')
         if (self.low_voltage_at is not None and
                 time.time() - self.low_voltage_at >= 1.5):
             raise RuntimeError('Battery voltage is low ({:.1f} V)'.format(
@@ -415,7 +420,7 @@ class Drone(object):
                 missing = [pub.name for pub in publishers if not pub.get_num_connections()]
                 if missing:
                     raise RuntimeError('Waiting for subscribers: ' + ', '.join(missing))
-                self._check_battery()
+                self._check_battery(require_fresh=True)
                 if self.height > self.max_floor_height:
                     raise RuntimeError('Waiting for ground height <= {:.2f} m (received: {:.3f})'.format(
                         self.max_floor_height, self.height))
@@ -517,7 +522,7 @@ class Drone(object):
         if self.ground_height is None or self.mode != 'DISARMED':
             raise RuntimeError('Call ready() while the drone is disarmed before takeoff')
         self._check_sensors()
-        self._check_battery()
+        self._check_battery(require_fresh=True)
         if abs(self.height - self.ground_height) > 0.02:
             raise RuntimeError('Drone is no longer at the measured ground height')
         if self.voltage < self.min_start_v:

@@ -22,7 +22,7 @@ class ActionsTest(unittest.TestCase):
         self.drone = fake_drone(mode='DISARMED', voltage=16., altitude_settle=1., min_start_v=15.2,
                                ARM_SECONDS=1., TAKEOFF_TIMEOUT_SECONDS=20., PLAN_POSE_SECONDS=2.,
                         takeoff_seconds=lambda height: 1 + (height - .05) / .1,
-                        _check_battery=lambda: None, _hold_pose=lambda local=False, max_age=None: self.assertEqual(max_age, 2.))
+                        _check_battery=lambda require_fresh=False: None, _hold_pose=lambda local=False, max_age=None: self.assertEqual(max_age, 2.))
 
     def test_takeoff_plan_allows_the_solo_takeoff_window_and_rejects_unsafe_starts(self):
         takeoff = self.actions['Takeoff']()

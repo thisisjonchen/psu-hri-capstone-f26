@@ -57,7 +57,7 @@ class Takeoff(Action):
         if not needed <= seconds <= self.MAX_SECONDS:
             raise ValueError('takeoff needs {:.1f}-{:.0f} s, plan gives {:.1f} s'.format(
                 needed, self.MAX_SECONDS, seconds))
-        drone._check_battery()
+        drone._check_battery(require_fresh=True)
         if drone.voltage < drone.min_start_v:
             raise ValueError('battery {:.1f} V is too low to start'.format(drone.voltage))
         drone._hold_pose(max_age=drone.PLAN_POSE_SECONDS)              # EKF room estimate ready

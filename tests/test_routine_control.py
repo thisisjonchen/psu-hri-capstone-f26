@@ -125,8 +125,16 @@ class RoutineControlTest(unittest.TestCase):
         drone._peer_received(self.peer_state('drone1', tags=[(0, 2, 2, now + 70)], attached=True))
         camera(0, 6, now + 80)
         self.assertEqual((drone.payload_attached, drone.tag_xy(0)), (True, (2, 2)))
-        drone.set_tag(1, 2.5, 3)
-        self.assertEqual(drone.tag_xy(1), (2.5, 3))
+        with mock.patch.object(drone, 'record') as record:
+            drone.set_tag(1, 2.5, 3)
+            first = drone.tags[1][2]
+            self.fusion.ros_now += .1
+            drone.set_tag(1, 2.5, 3)  # the same placement again (simulated tags repeat at 10 Hz)
+            self.assertGreater(drone.tags[1][2], first, 'a repeat still refreshes the sighting time')
+            drone.set_tag(1, 2.6, 3)
+        self.assertEqual(drone.tag_xy(1), (2.6, 3))
+        self.assertEqual([(c[1]['x'], c[1]['y']) for c in record.call_args_list], [(2.5, 3), (2.6, 3)],
+                         'only new placements are logged')
 
     def test_hold_uses_local_position_and_heading(self):
         drone = self.drone
@@ -893,7 +901,13 @@ class RoutineControlTest(unittest.TestCase):
         for publisher in (drone.mode_pub, drone.twist_pub, drone.pose_pub, drone.landing_pub, drone.takeoff_pub,
                           drone.position_mode_pub, drone.heartbeat_pub):
             publisher.get_num_connections = lambda: 1
-        drone.voltage, drone.battery_at = 16, self.fusion.now
+        # No battery reading yet: ready() waits for one (it must not compare a missing voltage).
+        drone.height, drone.voltage, drone.battery_at = .05, None, 0
+        def battery_arrives(seconds):
+            drone.voltage, drone.battery_at = 16, self.fusion.now
+        self.globals['time'].sleep = mock.Mock(side_effect=battery_arrives)
+        drone.ready()
+        self.assertEqual(self.globals['time'].sleep.call_count, 1, 'waited once, for the battery reading')
         self.globals['time'].sleep = mock.Mock(side_effect=AssertionError('Unexpected readiness wait'))
         for height in (.065, .04, .063):
             drone.height = height

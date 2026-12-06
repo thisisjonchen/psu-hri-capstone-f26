@@ -76,6 +76,24 @@ class RunLogTest(unittest.TestCase):
         self.assertIn('Takeoff was not settled', records[-1]['error'])
         self.assertNotIn(self.log.handler, logging.getLogger('rosout').handlers)
 
+    def test_lines_reach_the_file_at_most_once_a_second_and_all_on_close(self):
+        clock = [1000.]
+        self.module['RunLog'].write.__globals__['time'] = mock.Mock(time=lambda: clock[0])
+        self.log.flushed_at = clock[0]
+        unflushed = lambda: len(self.records())
+        self.log.write('state', n=1)
+        clock[0] += .5
+        self.log.write('state', n=2)
+        self.assertEqual(unflushed(), 0, 'buffered within the first second')
+        clock[0] += .6
+        self.log.write('state', n=3)
+        self.assertEqual(unflushed(), 3, 'flushed once a second has passed')
+        clock[0] += .1
+        self.log.write('state', n=4)
+        self.assertEqual(unflushed(), 3)
+        self.log.close()
+        self.assertEqual([r.get('n') for r in self.records()], [1, 2, 3, 4, None], 'close writes the rest')
+
     def test_write_failure_warns_once_and_never_raises(self):
         self.log.stream = mock.Mock(write=mock.Mock(side_effect=IOError('No space left on device')))
         self.log.write('state', mode='FLYING')

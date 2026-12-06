@@ -21,6 +21,7 @@ from geometry_msgs.msg import Twist, Vector3Stamped
 from pidrone_pkg.msg import RC
 
 SNAPSHOT_S = 0.1
+FLUSH_S = 1.0  # write buffered lines to the SD card at most this often (close() writes the rest)
 # Latest value of each joins the snapshot.
 TELEMETRY = {'throttle': ('/pidrone/fly_commands', RC),
              'trim': ('/pidrone/controller/trim', Vector3Stamped),
@@ -64,6 +65,7 @@ class RunLog(object):
         self.path = path
         self.lock = threading.Lock()
         self.stream = open(path, 'w')
+        self.flushed_at = time.time()
         # Fixed keys: subscriber threads replace values while the snapshot timer reads them.
         self.sources, self.latest, self.status = [], dict.fromkeys(TELEMETRY), {}
         self.subscribers, self.timer = [], None
@@ -81,7 +83,9 @@ class RunLog(object):
                 return
             try:
                 self.stream.write(line + '\n')
-                self.stream.flush()
+                if record['t'] - self.flushed_at >= FLUSH_S:
+                    self.stream.flush()
+                    self.flushed_at = record['t']
             except (IOError, OSError, ValueError) as error:
                 self.stream, failure = None, error
         if failure is not None:

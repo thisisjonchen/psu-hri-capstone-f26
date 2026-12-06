@@ -106,8 +106,10 @@ def routine_running():
     return process.returncode == 0
 
 
-def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False, until_routine=False):
-    """Record for `seconds`; with until_routine, stop earlier once the onboard routine exits."""
+def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False, until_routine=False,
+               max_hz=None):
+    """Record for `seconds`; with until_routine, stop earlier once the onboard routine exits.
+    With max_hz, keep about max_hz messages per topic and drop the rest before decoding."""
     import rospy
     from roslib.message import get_message_class
     try:
@@ -134,17 +136,28 @@ def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False
                     imu_stamp='FC interval clock anchored to host request time; raw MSP stamps are packet receipt',
                     camera_images='Original JPEG images from image/compressed' if images else 'Not recorded',
                     camera_stamp='Driver callback time; exposure time unavailable',
-                    order='serialized recorder callbacks; not hardware acquisition order')
+                    order='serialized recorder callbacks; not hardware acquisition order',
+                    max_hz=max_hz)
     writer = CaptureWriter(output, metadata, topics)
     lock = threading.Lock()
     state = dict(accepting=True, failed=False)
     classes = {}
     start = monotonic()
+    # Per-topic budget of max_hz messages a second: a slot opens every 1/max_hz s, and up to
+    # one missed slot carries over, so a jittery topic already near max_hz keeps every message.
+    period = 1. / max_hz if max_hz else 0.
+    keep_at = {}
 
     def receive(raw, topic):
         with lock:
             if not state['accepting']:
                 return
+            if period:
+                now = monotonic()
+                due = keep_at.get(topic, 0.)
+                if now < due:
+                    return
+                keep_at[topic] = max(due, now - period) + period
             received_ns = rospy.Time.now().to_nsec()
             elapsed_ns = int((monotonic() - start) * 1e9)
             try:
@@ -208,7 +221,7 @@ def stream_ros(seconds, images=True, imu_trace=False, vertical_noise_trace=False
     return 1 if state['failed'] else 0
 
 def record_ekf(drone, seconds, out_dir, images=True, imu_trace=False, vertical_noise_trace=False,
-               until_routine=False):
+               until_routine=False, max_hz=None):
     """Stream telemetry to the laptop; buffer full camera captures on the Pi.
 
     With until_routine, `seconds` is a maximum and recording ends shortly after the
@@ -229,6 +242,8 @@ def record_ekf(drone, seconds, out_dir, images=True, imu_trace=False, vertical_n
         worker_args += ' --vertical-noise-trace'
     if until_routine:
         worker_args += ' --until-routine'
+    if max_hz:
+        worker_args += ' --max-hz %g' % max_hz
     if images:
         command = ("umask 077; docker exec -i pidrone_pkg bash -ic 'exec python -u - %s' > %s; "
                    "pals_status=$?; cat %s || exit $?; exit \"$pals_status\"") % (worker_args, remote_path, remote_path)
@@ -654,5 +669,7 @@ if __name__ == '__main__':
         sys.exit(stream_ros(duration, images='--telemetry' not in sys.argv[3:],
                             imu_trace='--imu-trace' in sys.argv[3:],
                             vertical_noise_trace='--vertical-noise-trace' in sys.argv[3:],
-                            until_routine='--until-routine' in sys.argv[3:]))
+                            until_routine='--until-routine' in sys.argv[3:],
+                            max_hz=(float(sys.argv[sys.argv.index('--max-hz') + 1])
+                                    if '--max-hz' in sys.argv[3:] else None)))
     main()
