@@ -25,6 +25,8 @@ class FleetMap {
     this.anchorStamps = {};
     this.tagReports = {};
     this.tagTables = {};
+    this.tagReveals = {};   // per drone: a sim run's /pidrone/routine/tag_reveal status
+    this.revealedTags = {}; // run start -> Set of simulated tag IDs a camera has confirmed
     this.routinePaths = {};
     this.layoutUsable = false;
     const datasets = Object.keys(drones).flatMap(id => [0, 1, 2].map(segment => ({
@@ -320,10 +322,39 @@ class FleetMap {
         !points.every(point => point && [point.x, point.y, point.z].every(Number.isFinite))) return;
     const previous = this.tagReports[id];
     if (previous && stamp <= previous.stamp) return;
+    const observed = Array.isArray(message.observed) ? message.observed : [];
     this.tagReports[id] = { frame, stamp, tags: tags.map((tag, i) => ({
-      id: tag, zone: zones[i], x: points[i].x, y: points[i].y
+      id: tag, zone: zones[i], x: points[i].x, y: points[i].y,
+      observed: observed[i] ? observed[i].secs + observed[i].nsecs / 1e9 : NaN
     })) };
     this.render();
+  }
+
+  // A sim run's reveal status (paired_transport.TagReveal): which tags are simulated, the run
+  // start, and which the routine has said to show even if no camera saw the real tag.
+  updateTagReveal(id, message) {
+    let status;
+    try { status = JSON.parse(message.data); } catch (error) { return; }
+    if (!status || !Number.isFinite(status.started) || !Array.isArray(status.simulated) ||
+        !Array.isArray(status.forced)) return;
+    this.tagReveals[id] = { started: status.started, simulated: new Set(status.simulated),
+      forced: new Set(status.forced) };
+    this.render();
+  }
+
+  // During a sim run, a simulated tag stays hidden until a drone's camera map confirms the
+  // real tag after the run started, or the routine forces it; once shown it stays shown.
+  hiddenSimulatedTags() {
+    const reveal = Object.keys(drones).map(id => drones[id].connected && this.tagReveals[id])
+      .filter(Boolean).sort((a, b) => b.started - a.started)[0];
+    if (!reveal) return new Set();
+    const seen = this.revealedTags[reveal.started] || (this.revealedTags[reveal.started] = new Set());
+    Object.keys(drones).forEach(id => {
+      const report = this.tagReports[id];
+      if (!drones[id].connected || !report) return;
+      report.tags.forEach(tag => { if (tag.observed >= reveal.started) seen.add(tag.id); });
+    });
+    return new Set([...reveal.simulated].filter(tag => !reveal.forced.has(tag) && !seen.has(tag)));
   }
 
   // A running routine's shared tag table (see Drone.tag_xy).
@@ -344,7 +375,10 @@ class FleetMap {
     // The leader's table is authoritative; drone2's stands in while drone1 is disconnected.
     const table = ['drone1', 'drone2'].map(id => drones[id] && drones[id].connected && this.tagTables[id])
       .find(table => table && Date.now() - table.receivedAt <= 1500 && table.frame === this.room.frame);
-    if (table) return [...table.tags].sort((a, b) => a.id - b.id);
+    if (table) {
+      const hidden = this.hiddenSimulatedTags();
+      return table.tags.filter(tag => !hidden.has(tag.id)).sort((a, b) => a.id - b.id);
+    }
     // Without a routine, show each camera's own map.
     const groups = new Map();
     Object.keys(drones).forEach(id => {
@@ -982,6 +1016,7 @@ class DroneSession {
       { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/apriltag/map', 'pidrone_pkg/TagMap', message => fleetMap.updateTagMap(this.id, message));
     subscribe('/pidrone/coordination/tags', 'pidrone_pkg/TagTable', message => fleetMap.updateTagTable(this.id, message));
+    subscribe('/pidrone/routine/tag_reveal', 'std_msgs/String', message => fleetMap.updateTagReveal(this.id, message));
     // 10 Hz copies (fusion_node SLOW_TOPICS): rosbridge decodes every message it receives before
     // throttling, so subscribing to the full-rate topics costs the drone about half a core.
     subscribe('/pidrone/localization/fused_10hz', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),
@@ -1031,6 +1066,10 @@ class DroneSession {
         this.preflightReady = false;
         mode.title = 'Preflight unavailable';
         if (message.mode === 'DISARMED') delete fleetMap.routinePaths[this.id];
+        // Landing ends a sim run: its latched reveal status no longer applies.
+        if (message.mode === 'DISARMED' && ['ARMED', 'FLYING'].includes(mode.textContent)) {
+          delete fleetMap.tagReveals[this.id];
+        }
       }
       mode.textContent = message.mode;
       this.modeReceivedAt = Date.now();

@@ -3,6 +3,8 @@ import math
 import os
 import runpy
 import sys
+import json
+import types
 import unittest
 from types import ModuleType
 from unittest import mock
@@ -46,9 +48,11 @@ def flight_modules(actions, coordination, controller, run_log=None):
     package.run_log = run_log
     room_course = ModuleType('flight.room_course')
     room_course.RoutinePath = mock.Mock()
+    std_msgs, std_msgs_msg = ModuleType('std_msgs'), ModuleType('std_msgs.msg')
+    std_msgs_msg.String = lambda data='': types.SimpleNamespace(data=data)
     return {'flight': package, 'flight.actions': actions, 'flight.coordination': coordination,
             'flight.drone_controller': controller, 'flight.run_log': run_log,
-            'flight.room_course': room_course}
+            'flight.room_course': room_course, 'std_msgs': std_msgs, 'std_msgs.msg': std_msgs_msg}
 
 
 def load(name, now=lambda: 100.0):
@@ -82,7 +86,7 @@ class PickUpPayloadTest(unittest.TestCase):
 
     def test_one_handshake_lowers_sweeps_past_the_locked_payload_climbs_then_marks_attached(self):
         self.step(self.pair, self.drone, D)
-        self.assertEqual(self.calls, [('pick_up', 2.0, 3.25, D, 1.0, 1.25, .2, .15, 2.0), ('attached',)])
+        self.assertEqual(self.calls, [('pick_up', 2.0, 3.25, D, 1.0, 1.5, .2, .15, 2.0), ('attached',)])
         self.pair.move_to.assert_not_called()
         self.pair.move_to_altitude.assert_not_called()
 
@@ -351,13 +355,18 @@ class WholeRoutineTest(unittest.TestCase):
         rospy.init_node = rospy.loginfo = rospy.logwarn = lambda *args, **kwargs: None
         rospy.Duration = lambda seconds: seconds
         rospy.Timer = lambda period, callback: self.timers.append(callback)
+        rospy.get_time = lambda: 50.0
+        self.reveals = []  # JSON published on /pidrone/routine/tag_reveal
+        rospy.Publisher = lambda topic, kind, **kwargs: mock.Mock(
+            publish=lambda msg: self.reveals.append((json.loads(msg.data), list(calls))))
         coordination = ModuleType('coordination')
         coordination.LEADER, coordination.identity = 'drone1', lambda: role
         pair = pair_mock()
         coordination.Leader = lambda drone: pair
         coordination.Follower = lambda drone: mock.Mock(run=lambda: calls.append('follower run'))
         controller = ModuleType('drone_controller')
-        drone = drone_mock(room_xy=lambda: (1., 2.), peer_xy=lambda: (1. + D, 2.))
+        self.pair_xy = [(1., 2.), (1. + D, 2.)]
+        drone = drone_mock(room_xy=lambda: self.pair_xy[0], peer_xy=lambda: self.pair_xy[1])
         drone.finish.side_effect = lambda **kwargs: calls.append('drone finish')
         controller.Drone = mock.Mock(return_value=drone, PAYLOAD_TAG_ID=PAYLOAD, DROP_OFF_TAG_ID=DROP_OFF)
         actions = ModuleType('flight.actions')
@@ -417,10 +426,33 @@ class WholeRoutineTest(unittest.TestCase):
             'measure spacing', 'check targets', 'lift_off_and_hover', 'center_on_payload',
             'pick_up_payload', 'search_for_drop_off'])
         self.assertEqual(self.check_targets.call_args[0][1:], ([(1.2, 2.), (1.2, 3.25), (1.8, 3.2)], D))
-        self.assertEqual(len(self.timers), 1)
+        self.assertEqual(len(self.timers), 2, 'tag simulation and the dashboard reveal check')
         self.assertEqual(self.run_main('drone2', argv=argv), ['follower run', 'drone finish'])
         self.assertEqual(self.timers, [], 'the follower simulates nothing')
         self.check_targets.assert_not_called()
+
+    def test_dashboard_reveals_simulated_payload_at_centering_and_drop_off_within_1_m(self):
+        self.run_main('drone1', argv=['--sim-payload', '1.2', '3.0', '--sim-drop-off', '1.8', '3.2'])
+        first, calls_then = self.reveals[0]
+        self.assertEqual(first, {'started': 50.0, 'simulated': [0, 1], 'forced': []})
+        self.assertNotIn('lift_off_and_hover', calls_then, 'published before takeoff')
+        payload, calls_then = self.reveals[1]
+        self.assertEqual(payload['forced'], [0])
+        self.assertEqual(calls_then[-1], 'lift_off_and_hover', 'payload shown as centering starts')
+        check_drop_off = self.timers[1]
+        check_drop_off(None)  # midpoint (1.38, 2.0) is 1.27 m from the drop-off: still hidden
+        self.assertEqual(len(self.reveals), 2)
+        self.pair_xy[:] = [(1.5, 2.5), (1.5 + D, 2.5)]  # midpoint 0.72 m away
+        check_drop_off(None)
+        self.assertEqual(self.reveals[-1][0]['forced'], [0, 1])
+        check_drop_off(None)
+        self.assertEqual(len(self.reveals), 3, 'published once')
+
+    def test_no_reveal_status_without_sim_tags_or_on_the_follower(self):
+        self.run_main('drone1')
+        self.assertEqual(self.reveals, [])
+        self.run_main('drone2', argv=['--sim-payload', '1.2', '3.0'])
+        self.assertEqual(self.reveals, [])
 
     def test_outside_simulated_route_reports_failure_before_takeoff(self):
         calls = self.run_main('drone1', fail_at='preflight', argv=['--sim-drop-off', '3.0', '3.2'])

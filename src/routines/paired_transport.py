@@ -20,7 +20,10 @@ import math
 import os
 import sys
 
+import json
+
 import rospy
+from std_msgs.msg import String
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from flight import actions, run_log  # actions registers the paired blocks
@@ -51,6 +54,7 @@ PICKUP_PAUSE_S = 2.0   # settle after lowering, after the sweep and after the cl
 
 # Steps 4-5: find the drop-off zone tag, then set the payload down on it
 SEARCH_HOP_M = 0.25  # forward hop while the drop-off is not seen
+REVEAL_DROP_OFF_M = 1.0  # dashboard shows an unseen simulated drop-off once the pair's midpoint is this close
 CARRY_SPEED = 0.20   # speed cap carrying the payload (m/s), as ai-int's moves; at most 0.25
 
 
@@ -64,6 +68,45 @@ def simulate_tags(drone, simulated):
                 continue
             drone.set_tag(tag_id, x, y)
     return rospy.Timer(rospy.Duration(0.1), look)
+
+
+class TagReveal(object):
+    """Leader only, display only: tells the dashboard which tags are simulated and which of
+    them to show even if no camera has seen the real tag (latched JSON on
+    /pidrone/routine/tag_reveal). The dashboard hides a simulated tag until a drone's camera
+    map confirms it after `started`, or until it is listed in `forced`: the payload when
+    centering starts (reveal_payload), the drop-off once the pair's midpoint is within
+    REVEAL_DROP_OFF_M of it. The routine itself always uses the simulated positions."""
+    def __init__(self, drone, simulated):
+        self.drone, self.simulated, self.forced = drone, simulated, set()
+        self.started = rospy.get_time()
+        self.publisher = rospy.Publisher('/pidrone/routine/tag_reveal', String, queue_size=1, latch=True)
+        self.publish()
+        self.timer = rospy.Timer(rospy.Duration(0.1), self._check_drop_off)
+
+    def publish(self):
+        self.publisher.publish(String(data=json.dumps({
+            'started': self.started, 'simulated': sorted(self.simulated), 'forced': sorted(self.forced)})))
+
+    def force(self, tag_id):
+        if tag_id in self.simulated and tag_id not in self.forced:
+            self.forced.add(tag_id)
+            self.publish()
+
+    def reveal_payload(self):
+        self.force(Drone.PAYLOAD_TAG_ID)
+
+    def _check_drop_off(self, event):
+        tag_id = Drone.DROP_OFF_TAG_ID
+        if tag_id not in self.simulated or tag_id in self.forced:
+            return
+        try:
+            (ax, ay), (bx, by) = self.drone.room_xy(), self.drone.peer_xy()
+        except RuntimeError:
+            return
+        x, y = self.simulated[tag_id]
+        if math.hypot((ax + bx) / 2 - x, (ay + by) / 2 - y) <= REVEAL_DROP_OFF_M:
+            self.force(tag_id)
 
 
 def finite_xy(text):
@@ -205,7 +248,10 @@ def main():
                 actions.check_targets(drone, targets, spacing)
                 rospy.logwarn('Simulated tags (id: x, y): %s', simulated)
                 simulate_tags(drone, simulated)
+                reveal = TagReveal(drone, simulated)
             step(drone, lift_off_and_hover, pair, drone)
+            if simulated:
+                reveal.reveal_payload()  # dashboard: show an unseen simulated payload from centering on
             step(drone, center_on_payload, pair, drone, spacing)
             step(drone, pick_up_payload, pair, drone, spacing)
             step(drone, search_for_drop_off, pair, drone, spacing)
