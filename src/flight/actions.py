@@ -121,9 +121,9 @@ class MoveTo(Action):
 
     The pair moves to the room midpoint (x, y), d apart along room X: the drone
     with the lower X takes x - d/2, so they never cross. Each drone flies straight
-    at its target (move_gain x error, capped at speed), settles near it at low
-    horizontal speed, then holds that target. The leader plans the next step
-    once both are done. The plan time is only the deadline: the longer
+    at its target (move_gain x error, capped at speed), arrives within
+    Drone.MOVE_ARRIVE_M on each axis, then holds that target. The leader plans
+    the next step once both are done. The plan time is only the deadline: the longer
     of the two drones' paths at speed, plus SETTLE_PAD_S. Each drone's target
     comes from the plan alone: a drone that has drifted out of formation still
     flies to its assigned target and corrects in flight.

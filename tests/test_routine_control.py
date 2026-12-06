@@ -1046,7 +1046,7 @@ class RoutineControlTest(unittest.TestCase):
         self.assertEqual(drone.xy_anchor, (here + drone.MOVE_ARRIVE_M + .04, 2))
         # Not moving and far off: stop and hold before raising for the routine's recovery.
         start = self.fusion.now
-        with self.assertRaisesRegex(RuntimeError, 'Move did not settle within 0.15 m'):
+        with self.assertRaisesRegex(RuntimeError, 'Move did not end within 0.15 m'):
             drone.move_to_at(here + .4, 2, .2, start + 3, check)
         self.assertGreaterEqual(self.fusion.now, start + 3)
         self.assertAlmostEqual(drone.xy_anchor[0], here)
@@ -1062,77 +1062,15 @@ class RoutineControlTest(unittest.TestCase):
         self.assertGreater(self.fusion.now - start, drone.SENSOR_LOSS_SECONDS - .2)
         self.assertLess(self.fusion.now - start, drone.SENSOR_LOSS_SECONDS + .5)
         poses.extend(poses_backup)
-
-    def test_paired_arrival_waits_for_slow_fresh_observations_then_holds_the_destination(self):
-        drone = self.drone
-        drone.mode, drone.height, drone.voltage = 'FLYING', .5, 16.
-        room, local = copy.deepcopy(drone.fused_pose), copy.deepcopy(drone.local_pose)
-        for pose in (room, local):
-            pose.pose.pose.position.x = 1.04
-            q = pose.pose.pose.orientation
-            q.x, q.y, q.z, q.w = quaternion(pitch=math.pi / 6, yaw=math.pi / 2)
-        start = self.fusion.now
-
-        def tick(seconds):
-            self.fusion.now += seconds
-            self.fusion.ros_now += seconds
-            drone.mode_at = drone.height_at = self.fusion.now
-            elapsed = self.fusion.now - start
-            room.header.stamp = Stamp(self.fusion.ros_now)
-            drone._fused_received(room)
-            if not .9 <= elapsed < 1.6:
-                local.header.stamp = Stamp(self.fusion.ros_now)
-                v = local.twist.twist.linear
-                # Initially both body components are under the speed threshold, but
-                # the combined horizontal speed is too high. Then only climb remains:
-                # a tilted drone has body-X velocity even with zero room-XY velocity.
-                v.x, v.y, v.z = ((.04, .04, 0) if elapsed < .6 else (-.1, 0, math.sqrt(3) * .1))
-                drone._local_received(local)
-
         tick(0)
-        self.ros.sleep = tick
-        drone.move_to_at(1, 2, .2, start + 5, mock.Mock())
-        elapsed = self.fusion.now - start
-        self.assertGreaterEqual(elapsed, 2.1 - 1e-8, 'the velocity gap resets the brief earlier settle')
-        self.assertLess(elapsed, 2.4, 'vertical motion does not prevent a horizontal arrival')
-        self.assertEqual(drone.xy_anchor, (1, 2), 'hold the destination, not the 4 cm arrival offset')
+        # Entering the arrival window completes the move even with residual velocity.
+        here = drone.fused_pose.pose.pose.position.x
+        drone.local_pose.twist.twist.linear.x = .1
+        with mock.patch.object(self.ros, 'sleep') as sleep:
+            drone.move_to_at(here + .04, 2, .2, self.fusion.now + 3, check)
+        sleep.assert_not_called()
+        self.assertEqual(drone.xy_anchor, (here + .04, 2))
         self.assertFalse(drone.xy_local)
-        command = drone._xy_hold_command()
-        self.assertAlmostEqual(command.linear.x, 0)
-        self.assertGreater(command.linear.y, 0, 'the hold still corrects toward the room destination')
-
-    def test_paired_deadline_does_not_accept_fast_invalid_or_stale_velocity(self):
-        drone = self.drone
-        for velocity in ('fast', 'invalid', 'stale_local', 'stale_room'):
-            with self.subTest(velocity=velocity):
-                drone.mode, drone.height, drone.voltage = 'FLYING', .5, 16.
-                room, local = copy.deepcopy(drone.fused_pose), copy.deepcopy(drone.local_pose)
-                for pose in (room, local):
-                    pose.pose.pose.position.x, pose.pose.pose.position.y = 1.1, 2
-                    q = pose.pose.pose.orientation
-                    q.x, q.y, q.z, q.w = quaternion()
-                v = local.twist.twist.linear
-                v.x, v.y, v.z = (.1 if velocity == 'fast' else float('nan') if velocity == 'invalid' else 0), 0, 0
-                start = self.fusion.now
-
-                def tick(seconds):
-                    self.fusion.now += seconds
-                    self.fusion.ros_now += seconds
-                    drone.mode_at = drone.height_at = self.fusion.now
-                    room.header.stamp = Stamp(self.fusion.ros_now - (1 if velocity == 'stale_room' else 0))
-                    local.header.stamp = Stamp(self.fusion.ros_now - (1 if velocity == 'stale_local' else 0))
-                    drone._fused_received(room)
-                    drone._local_received(local)
-
-                tick(0)
-                self.ros.sleep = tick
-                with self.assertRaisesRegex(RuntimeError, 'Move did not settle'):
-                    drone.move_to_at(1, 2, .2, start + 2, mock.Mock())
-                self.assertAlmostEqual(self.fusion.now - start, 2)
-                self.assertEqual(drone.mode, 'FLYING', 'failure leaves recovery to the routine')
-                self.assertEqual(drone.xy_anchor, (1.1, 2), 'failed moves keep the existing local recovery hold')
-                final = self.fusion.messages['/pidrone/desired/twist'][-1]
-                self.assertEqual((final.linear.x, final.linear.y), (0, 0))
 
     def test_pick_up_follows_one_timeline_lower_sweep_climb_without_waiting(self):
         drone = self.drone

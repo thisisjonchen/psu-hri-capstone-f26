@@ -16,7 +16,6 @@ from sensor_msgs.msg import Range
 from std_msgs.msg import Bool, Empty, Float32
 from flight.settings import load_flight_settings, load_position_settings
 from localization.fusion import anchor_outline, inside_outline, rotate, target_velocity
-from localization.rotations import quaternion_matrix
 
 
 def eased(now, start, span):
@@ -51,8 +50,6 @@ class Drone(object):
     PLAN_POSE_SECONDS = 3.0 # Oldest own or peer position for planning, accepting and starting a paired plan
     SENSOR_LOSS_SECONDS = 3.0 # Flight continues through mode, range or position gaps up to this long
     MOVE_ARRIVE_M = 0.06 # Paired arrival position window on each heading-level body axis
-    MOVE_SETTLE_SPEED = 0.05 # Maximum horizontal speed (m/s) for a settled paired arrival
-    MOVE_SETTLE_SECONDS = 0.5 # Continuous fresh, near-target, low-speed observations before arrival
     PICKUP_MAX_SPEED = 0.25 # Planar command cap during the timed pick-up sweep (setpoint speed plus correction)
     PEER_DISTANCE_SECONDS = 1.0 # Average the distance to the peer over this long
     YAW_GAIN = 2.0 # RC microseconds of yaw stick per degree of heading error
@@ -613,19 +610,17 @@ class Drone(object):
             rospy.loginfo('Timed takeoff settled at %.2f m', self.height)
 
     def move_to_at(self, x, y, speed, end, check):
-        """Fly at (x, y) with move_gain x error capped at speed. Arrive after fresh
-        observations stay within MOVE_ARRIVE_M on each body axis and below
-        MOVE_SETTLE_SPEED for MOVE_SETTLE_SECONDS, then hold the room target.
-        At the deadline, accept move_tolerance only after altitude_settle seconds
-        at low speed; otherwise lock X/Y where it is and raise.
+        """Fly at (x, y) with move_gain x error capped at speed. Arrive within
+        MOVE_ARRIVE_M on each body axis, then hold the planned room target.
+        At the deadline, accept move_tolerance after altitude_settle seconds
+        inside it; otherwise lock X/Y where it is and raise.
         While the room position is missing it
         stops and waits, and raises only once it has been missing SENSOR_LOSS_SECONDS.
         check() is called every cycle."""
         frame = self._hold_pose(max_age=self.PLAN_POSE_SECONDS).header.frame_id
         self._show_path(target_xy=(x, y))
         self.unlock_xy()
-        arrived_since = settled_since = None
-        arrived = settled = False
+        settled_since = arrived = None
         try:
             while True:
                 check()
@@ -633,8 +628,7 @@ class Drone(object):
                 msg = self._hold_pose(required=False, allow_prediction=True)
                 if msg is None:
                     # Position gap: stop and wait for it to return.
-                    arrived_since = settled_since = None
-                    arrived = settled = False
+                    settled_since = None
                     self._hold_pose(max_age=self.SENSOR_LOSS_SECONDS)
                     self.twist_pub.publish(Twist())
                     if time.time() >= end:
@@ -647,24 +641,12 @@ class Drone(object):
                 yaw = tf.transformations.euler_from_quaternion((q.x, q.y, q.z, q.w))[2]
                 now = time.time()
                 ex, ey = rotate((x - p.x, y - p.y), -yaw)
-                local = self._hold_pose(required=False, local=True)
-                slow, observed = False, None
-                if local is not None and local.header.frame_id == frame:
-                    observed = min(msg.header.stamp.to_sec(), local.header.stamp.to_sec())
-                    q, v = local.pose.pose.orientation, local.twist.twist.linear
-                    # Odometry twist is in the tilted body frame; settling uses room XY.
-                    velocity = quaternion_matrix((q.x, q.y, q.z, q.w)).dot((v.x, v.y, v.z))
-                    slow = (0 <= rospy.get_time() - observed <= self.estimate_timeout and
-                            np.all(np.isfinite(velocity)) and
-                            math.hypot(velocity[0], velocity[1]) <= self.MOVE_SETTLE_SPEED)
-                near = slow and max(abs(ex), abs(ey)) <= self.MOVE_ARRIVE_M
-                close = slow and math.hypot(x - p.x, y - p.y) <= self.move_tolerance
-                arrived_since = (observed if arrived_since is None else arrived_since) if near else None
-                settled_since = (observed if settled_since is None else settled_since) if close else None
-                # Measurement time prevents repeated cached samples from completing a dwell.
-                arrived = arrived_since is not None and observed - arrived_since >= self.MOVE_SETTLE_SECONDS
-                settled = settled_since is not None and observed - settled_since >= self.altitude_settle
-                if arrived or now >= end:
+                if max(abs(ex), abs(ey)) <= self.MOVE_ARRIVE_M:
+                    arrived = True
+                    break
+                close = math.hypot(x - p.x, y - p.y) <= self.move_tolerance
+                settled_since = (settled_since or now) if close else None
+                if now >= end:
                     break
                 command = Twist()
                 command.linear.x, command.linear.y = target_velocity((x, y), (p.x, p.y), yaw, self.move_gain, speed)
@@ -676,12 +658,12 @@ class Drone(object):
             raise
         self.twist_pub.publish(Twist())
         p = self.fused_pose.pose.pose.position
-        if arrived or settled:
+        if arrived or (settled_since is not None and end - settled_since >= self.altitude_settle):
             self.lock_xy(room_target=(x, y, frame))
             rospy.loginfo('Move reached %.3f, %.3f (target %.3f, %.3f)', p.x, p.y, x, y)
         else:
             self.lock_xy()
-            raise RuntimeError('Move did not settle within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
+            raise RuntimeError('Move did not end within {:.2f} m of ({:.2f}, {:.2f}); at ({:.2f}, {:.2f})'.format(
                 self.move_tolerance, x, y, p.x, p.y))
 
     def _ramp_altitude(self, h0, height, start, seconds, now):
