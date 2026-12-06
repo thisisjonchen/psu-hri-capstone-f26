@@ -53,13 +53,15 @@ class AprilTagMappingTests(unittest.TestCase):
         self.now = 100.0
         self.maps = []
         self.payload = []
+        self.lifts = []
         ros = ModuleType('rospy')
         # Exercise the mapper's default 45 degree camera mounting.
         params = {}
         ros.get_param = lambda name, default: params.get(name, default)
         ros.Time = NS(now=lambda: Stamp(self.now))
         ros.Subscriber = ros.loginfo = ros.logwarn = ros.logwarn_throttle = mock.Mock()
-        reports = {'/pidrone/apriltag/map': self.maps, '/pidrone/payload/observation': self.payload}
+        reports = {'/pidrone/apriltag/map': self.maps, '/pidrone/payload/observation': self.payload,
+                   '/pidrone/payload/lift': self.lifts}
         ros.Publisher = lambda topic, *args, **kwargs: NS(
             publish=lambda msg: reports[topic].append(copy.deepcopy(msg)))
         modules = {'rospy': ros}
@@ -67,7 +69,7 @@ class AprilTagMappingTests(unittest.TestCase):
                 ('geometry_msgs', {'Point': lambda x=0, y=0, z=0: NS(x=x, y=y, z=z), 'PoseWithCovarianceStamped': Pose}),
                 ('pidrone_pkg', {'TagDetection': NS, 'TagMap': lambda: NS(
                     header=NS(), tag_ids=[], zones=[], positions=[], sample_counts=[]),
-                    'PayloadObservation': lambda: NS(header=NS()), 'PayloadStatus': NS}),
+                    'PayloadObservation': lambda: NS(header=NS()), 'PayloadLift': NS, 'PayloadStatus': NS}),
                 ('sensor_msgs', {'CameraInfo': NS}),
                 ('std_msgs', {'Bool': NS, 'UInt32': NS})]:
             modules[package] = ModuleType(package)
@@ -237,27 +239,42 @@ class AprilTagMappingTests(unittest.TestCase):
         self.node.tag_sizes[0] = .1
         # A 10 cm tag spans 60 px at 0.5 m depth with a 300 px focal length.
         # Its center is 60 px right of the optical axis, i.e. 10 cm right.
-        for _ in range(3):
+        def sample(height):
             self.now += .1
-            self.set_pose(self.now)
+            self.set_pose(self.now, position=(1, 2, height))
             self.node.detection_callback(NS(
                 header=NS(stamp=Stamp(self.now)), camera_online=True,
                 image_width=320, image_height=240, tag_ids=[0], zones=['PAYLOAD'],
                 center_x=[220], center_y=[120],
                 corner_x=[190, 250, 250, 190], corner_y=[150, 150, 90, 90]))
+
+        for _ in range(3):
+            sample(1)
         point, = self.maps[-1].positions
         np.testing.assert_allclose((point.x, point.y, point.z), (1.1, 2, .5), atol=1e-7)
         self.assertEqual(len(self.payload), 3)
         self.assertEqual(self.payload[-1].header.stamp.to_sec(), self.now)
         self.assertEqual(self.payload[-1].drone_height, 1)
         self.assertAlmostEqual(self.payload[-1].position.z, .5)
+        self.assertFalse(self.lifts[-1].detected)
+
+        for i in range(12):
+            sample(1 + .03 * (i + 1))
+        self.assertTrue(self.lifts[-1].detected)
+        self.assertEqual(self.lifts[-1].header.stamp.to_sec(), self.now)
 
         self.node.payload_callback(NS(header=NS(stamp=Stamp(self.now)), phase='carrying',
                                       confirmed=True, generation=1, run_started=90))
         self.assertEqual(self.maps[-1].tag_ids, [])
-        self.now += .1
-        self.observe(self.now, self.now)  # No corners needed while carrying.
-        self.assertEqual(len(self.payload), 3)
+        sample(1.36)
+        self.assertTrue(self.lifts[-1].detected)
+        self.assertEqual(self.lifts[-1].header.stamp.to_sec(), self.now)
+        self.assertEqual(len(self.payload), 15)
+        self.assertEqual(self.maps[-1].tag_ids, [])
+        self.node.ready_callback(NS(data=False))
+        self.node.ready_callback(NS(data=True))
+        sample(1.36)
+        self.assertFalse(self.lifts[-1].detected)
         self.node.payload_callback(NS(header=NS(stamp=Stamp(self.now)), phase='lowering',
                                       confirmed=True, generation=1, run_started=90))
         self.assertEqual(self.node.payload_status.phase, 'lowering')

@@ -12,10 +12,11 @@ from collections import deque
 import numpy as np
 import rospy
 from geometry_msgs.msg import Point, PoseWithCovarianceStamped
-from pidrone_pkg.msg import TagDetection, TagMap, PayloadObservation, PayloadStatus
+from pidrone_pkg.msg import TagDetection, TagMap, PayloadLift, PayloadObservation, PayloadStatus
 from sensor_msgs.msg import CameraInfo
 from std_msgs.msg import Bool, UInt32
 
+from flight.payload import PickupTracker
 from perception.apriltag_geometry import camera_rotation, estimate_tag_center, project_floor_tag
 
 
@@ -52,6 +53,9 @@ class AprilTagMappingNode(object):
         self.last_detection_stamp = None
         self.tags = {}  # id -> recent observations and last confirmed position
         self.payload_status = None
+        # Keep live evidence independent of the routine's per-run tracker.
+        self.pickup_tracker = PickupTracker()
+        self.lift_publisher = rospy.Publisher('/pidrone/payload/lift', PayloadLift, queue_size=1)
         self.payload_publisher = rospy.Publisher('/pidrone/payload/observation', PayloadObservation, queue_size=1)
         self.publisher = rospy.Publisher('/pidrone/apriltag/map', TagMap, queue_size=1, latch=True)
         self.publish_map()
@@ -105,6 +109,7 @@ class AprilTagMappingNode(object):
                 self.pose = None
                 self.poses.clear()
                 self.last_detection_stamp = None
+                self.pickup_tracker.reset()
                 rospy.logwarn('UWB room generation changed; clearing measured AprilTag map')
                 self.publish_map()
             self.generation = msg.data
@@ -115,6 +120,7 @@ class AprilTagMappingNode(object):
             if not self.ready:
                 self.pose = None
                 self.poses.clear()
+                self.pickup_tracker.reset()
 
     def pose_callback(self, msg):
         with self.lock:
@@ -226,9 +232,9 @@ class AprilTagMappingNode(object):
             changed = False
             for index, tag_id in enumerate(message.tag_ids):
                 status = self.payload_status
-                if (tag_id == 0 and status is not None and self._fresh(status) and
-                        status.phase == 'carrying' and status.confirmed and status.generation == self.generation):
-                    continue
+                carrying_payload = (tag_id == 0 and status is not None and self._fresh(status) and
+                                    status.phase == 'carrying' and status.confirmed and
+                                    status.generation == self.generation)
                 if tag_id < 0 or not (0 <= message.center_x[index] < info.width
                                       and 0 <= message.center_y[index] < info.height):
                     continue
@@ -259,7 +265,17 @@ class AprilTagMappingNode(object):
                     observation.generation = self.generation
                     observation.position = Point(*[float(v) for v in measurement])
                     observation.drone_height = float(pose[0][2])
-                    self.payload_publisher.publish(observation)
+                    if not carrying_payload:
+                        self.payload_publisher.publish(observation)
+                    if self.pickup_tracker.observe(observation_time, observation.drone_height,
+                                                   observation.position.z, rospy.Time.now().to_sec()):
+                        lift = PayloadLift()
+                        lift.header = observation.header
+                        lift.generation = observation.generation
+                        lift.detected = self.pickup_tracker.confirmed
+                        self.lift_publisher.publish(lift)
+                if carrying_payload:
+                    continue
                 entry = self.tags.get(tag_id)
                 if entry is None:
                     entry = {'zone': message.zones[index], 'samples': [],

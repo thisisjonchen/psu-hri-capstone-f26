@@ -23,6 +23,7 @@ add_message_files(
   StateGroundTruth.msg
   TagDetection.msg
   TagMap.msg
+  PayloadLift.msg
   PayloadObservation.msg
   PayloadStatus.msg
   AnchorLayout.msg

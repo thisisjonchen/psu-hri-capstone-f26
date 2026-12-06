@@ -596,16 +596,25 @@ class FleetMap {
       }
     });
     document.getElementById('target-status').textContent = this.targetFeedback;
-    const payload = Object.values(this.payloadReports);
-    const activePayload = payload.some(r => r.message.phase !== 'idle');
+    const now = Date.now();
+    const observers = Object.values(drones).filter(drone => drone.connected && drone.payloadLift &&
+      now / 1000 >= drone.payloadLift.stamp && now / 1000 - drone.payloadLift.stamp <= .5);
+    const detected = observers.filter(drone => drone.payloadLift.detected);
+    const pickupText = 'Payload pickup · ' + (detected.length === 2 ? 'lift detected by both drones'
+      : detected.length ? 'lift detected by Drone ' + detected[0].id.slice(-1)
+      : observers.length ? 'watching for lift' : 'waiting for a fresh Tag 0 pose');
     const payloadStatus = document.getElementById('payload-status');
-    payloadStatus.hidden = !activePayload;
-    payloadStatus.textContent = !activePayload ? '' : payload.some(r => Date.now() - r.received > 500)
+    if (payloadStatus.textContent !== pickupText) payloadStatus.textContent = pickupText;
+
+    const payload = Object.values(this.payloadReports).filter(r => r.message.phase !== 'idle');
+    const routineText = !payload.length ? '' : payload.some(r => now - r.received > 500)
       ? 'Payload status unavailable'
       : payload.some(r => r.message.phase === 'lowering') ? 'Payload lowering · camera observations resumed'
       : this.mappedTags().some(tag => tag.zone.includes('estimated midpoint')) ? 'Payload carrying · position estimated'
       : payload.some(r => r.message.phase === 'carrying') ? 'Payload position unavailable'
       : 'Verifying pickup · transport waits for both drones';
+    const routineStatus = document.getElementById('payload-routine-status');
+    if (routineStatus.textContent !== routineText) routineStatus.textContent = routineText;
     const omitted = this.room ? Object.values(drones)
       .filter(drone => drone.fusedMarker.length && roomFrame(drone.fusedFrame) !== this.room.frame)
       .map(drone => 'Drone ' + drone.id.slice(-1) + ' fused position (' + drone.fusedFrame + ')') : [];
@@ -650,6 +659,7 @@ class DroneSession {
     this.fusedMarker = [];
     this.fusionReadyAt = null;
     this.fusionGeneration = null;
+    this.payloadLift = null;
     this.modeReceivedAt = null;
     this.coordinationReceivedAt = null;
     this.preflightReceivedAt = null;
@@ -782,9 +792,22 @@ class DroneSession {
   clearFusion() {
     this.fusedPose = null;
     this.fusedReceivedAt = this.fusionReadyAt = null;
+    this.payloadLift = null;
     // Retain the displayed coordinates through gaps; control must use fresh data.
     this.fusedMarker = [];
     if (fleetMap) fleetMap.requestRender();
+  }
+
+  updatePayloadLift(message) {
+    const stamp = message.header && message.header.stamp;
+    const time = stamp && stamp.secs + stamp.nsecs / 1e9;
+    const age = Date.now() / 1000 - time;
+    if (typeof message.detected !== 'boolean' || this.fusionReadyAt === null ||
+        !Number.isInteger(message.generation) || message.generation !== this.fusionGeneration ||
+        !Number.isFinite(time) || time <= 0 || age < 0 || age > .5 ||
+        (this.payloadLift && time <= this.payloadLift.stamp)) return;
+    this.payloadLift = { stamp: time, detected: message.detected };
+    fleetMap.requestRender();
   }
 
   updateFusion(message) {
@@ -977,6 +1000,8 @@ class DroneSession {
     subscribe('/pidrone/apriltag/detections', 'pidrone_pkg/TagDetection', message => this.updateDetection(message),
       { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/apriltag/map', 'pidrone_pkg/TagMap', message => fleetMap.updateTagMap(this.id, message));
+    subscribe('/pidrone/payload/lift', 'pidrone_pkg/PayloadLift', message => this.updatePayloadLift(message),
+      { throttle_rate: 200, queue_length: 1 });
     subscribe('/pidrone/payload/status', 'pidrone_pkg/PayloadStatus', message => fleetMap.updatePayload(this.id, message),
       { throttle_rate: 200, queue_length: 1 });
     subscribe('/pidrone/localization/fused', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),

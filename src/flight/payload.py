@@ -13,6 +13,9 @@ class PickupTracker(object):
         self.drop = load_coordination_settings()['payload_drop_m'] if drop is None else drop
         if not 0 < self.drop < float('inf'):
             raise ValueError('Payload drop must be finite and positive')
+        self.reset()
+
+    def reset(self):
         self.samples = []
         self.last_stamp = None
         self.confirmed = False
@@ -26,9 +29,7 @@ class PickupTracker(object):
                 (self.last_stamp is not None and stamp <= self.last_stamp)):
             return False
         if self.last_stamp is not None and stamp - self.last_stamp > s['observation_timeout_s']:
-            self.samples = []
-            self.confirmed = False
-            self.confirmed_separation = None
+            self.reset()
         self.last_stamp = stamp
         separation = drone_z - tag_z
         if abs(separation - self.drop) > s['drop_tolerance_m'] or separation <= 0:
