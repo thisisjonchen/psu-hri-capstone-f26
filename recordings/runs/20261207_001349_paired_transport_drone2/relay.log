@@ -1,0 +1,13 @@
+1796620429.674 At start: Relaying peer telemetry.
+1796620432.525 Peer relay paused: pose/velocity timestamp skew
+1796620432.626 Relaying peer telemetry.
+1796620438.828 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796620438.926 Relaying peer telemetry.
+1796620443.527 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796620443.725 Relaying peer telemetry.
+1796620453.526 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796620453.727 Relaying peer telemetry.
+1796620492.261 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796620492.361 Peer relay paused: missing/stale pose
+1796620492.578 Peer relay waiting for both drones: no close frame received or sent
+1796620495.703 Peer relay waiting for both drones: Multiple exceptions: [Errno 61] Connect call failed ('fe80::9f5:e5b9:d788:8f23', 9090, 0, 14), [Errno 61] Connect call failed ('192.168.137.177', 9090)
