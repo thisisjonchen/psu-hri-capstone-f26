@@ -1938,7 +1938,7 @@ test('mapped AprilTags average positions by ID and clear reports on generation c
   assert.equal(app.fleetMap.mappedTags().length, 0);
 });
 
-test('routine tags stay hidden until revealed, at unchanged positions, without drone support', () => {
+test('routine tags are revealed by camera sightings, stage paths and proximity', () => {
   const app = dashboard();
   const a = app.connect('drone1'), b = app.connect('drone2');
   const now = () => app.Date.now() / 1000;  // the dashboard's (fake) clock
@@ -1953,7 +1953,6 @@ test('routine tags stay hidden until revealed, at unchanged positions, without d
   const fused = (x, y) => ({ header: { stamp: { secs: fusedTime++, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x, y, z: 1 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
   const shown = () => Array.from(app.fleetMap.mappedTags(), tag => [tag.id, tag.x, tag.y]);
-  // No /pidrone/routine/tag_reveal at all (drones on older code): still hidden at the start.
   app.receive(a, '/pidrone/coordination/tags', table());
   assert.deepEqual(shown(), [], 'both tags hidden when the routine starts');
   // A camera sighting from before the routine started does not reveal.
@@ -1986,9 +1985,6 @@ test('routine tags stay hidden until revealed, at unchanged positions, without d
   app.receive(a, '/pidrone/localization/fused_10hz', fused(1.6, 2.6));
   app.receive(b, '/pidrone/localization/fused_10hz', fused(2.4, 2.6));
   assert.deepEqual(shown(), [[1, 2, 3.2]], 'midpoint 0.6 m away');
-  // A routine that does report reveals (newer drone code) is honored too.
-  app.receive(a, '/pidrone/routine/tag_reveal', { data: JSON.stringify({ started: now(), simulated: [0, 1], forced: [0] }) });
-  assert.deepEqual(shown(), [[0, 1.5, 2.25], [1, 2, 3.2]]);
 });
 
 test('the run start uses drone time, so a laptop clock behind the drones cannot reveal early', () => {

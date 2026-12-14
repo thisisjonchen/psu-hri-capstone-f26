@@ -348,8 +348,8 @@ class FlightController(object):
 
     def heartbeat_infrared_callback(self, msg):
         """Update ir sensor heartbeat"""
+        self.range = msg.range if msg.min_range <= msg.range <= msg.max_range else None
         self.heartbeat_infrared = rospy.Time.now()
-        self.range = msg.range
 
     def heartbeat_state_estimator_callback(self, msg):
         """Update state_estimator heartbeat"""
@@ -386,7 +386,7 @@ class FlightController(object):
             if self.failsafe_end is not None:
                 fresh = rospy.Time.now() - self.heartbeat_infrared <= rospy.Duration.from_sec(0.2)
                 return (self.curr_mode != 'FLYING' or now >= self.failsafe_end
-                        or (fresh and self.range <= self.max_floor_height))
+                        or (fresh and self.range is not None and 0 <= self.range <= self.max_floor_height))
             if self.curr_mode == 'DISARMED' or not self.shouldIDisarm():
                 return False
             if self.curr_mode != 'FLYING':

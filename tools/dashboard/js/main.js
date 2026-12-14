@@ -25,7 +25,6 @@ class FleetMap {
     this.anchorStamps = {};
     this.tagReports = {};
     this.tagTables = {};
-    this.tagReveals = {};   // per drone: /pidrone/routine/tag_reveal from the routine, if it sends one
     this.tagSession = null; // the running routine's display-only tag reveals (revealedRoutineTags)
     this.routinePaths = {};
     this.layoutUsable = false;
@@ -334,24 +333,12 @@ class FleetMap {
     this.render();
   }
 
-  // A sim run's reveal status (paired_transport.TagReveal): which tags are simulated, the run
-  // start, and which the routine has said to show even if no camera saw the real tag.
-  updateTagReveal(id, message) {
-    let status;
-    try { status = JSON.parse(message.data); } catch (error) { return; }
-    if (!status || !Number.isFinite(status.started) || !Array.isArray(status.simulated) ||
-        !Array.isArray(status.forced)) return;
-    this.tagReveals[id] = { started: status.started, simulated: new Set(status.simulated),
-      forced: new Set(status.forced) };
-    this.render();
-  }
-
   // Display only: during a routine, a tag in its table (simulated or not) is drawn only once
   // revealed, then stays revealed for the run at the table's own position. Revealed by a
   // drone's camera map confirming that tag after the routine started; the payload also by
   // the routine's first horizontal move (centering, or the pick-up sweep when no centering
-  // was needed); the drop-off also once the drones' midpoint is within 1 m of it; any tag
-  // the routine itself reports (/pidrone/routine/tag_reveal). Nothing here reaches the drones.
+  // was needed); the drop-off also once the drones' midpoint is within 1 m of it.
+  // Nothing here reaches the drones.
   revealedRoutineTags(table) {
     // The run start in drone time (the routine table's own stamp), so camera image times
     // compare on the same clock; Date.now() only if the table carries no stamp.
@@ -365,10 +352,6 @@ class FleetMap {
         report.tags.forEach(tag => {
           if (tag.observed >= session.started) revealed.add(tag.id);
         });
-      }
-      const routine = this.tagReveals[id];
-      if (routine && routine.started >= session.started - 60) {
-        routine.forced.forEach(tag => revealed.add(tag));
       }
     });
     if (session.horizontalMove) revealed.add(0);
@@ -1044,7 +1027,6 @@ class DroneSession {
       { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/apriltag/map', 'pidrone_pkg/TagMap', message => fleetMap.updateTagMap(this.id, message));
     subscribe('/pidrone/coordination/tags', 'pidrone_pkg/TagTable', message => fleetMap.updateTagTable(this.id, message));
-    subscribe('/pidrone/routine/tag_reveal', 'std_msgs/String', message => fleetMap.updateTagReveal(this.id, message));
     // 10 Hz copies (fusion_node SLOW_TOPICS): rosbridge decodes every message it receives before
     // throttling, so subscribing to the full-rate topics costs the drone about half a core.
     subscribe('/pidrone/localization/fused_10hz', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),
@@ -1095,10 +1077,6 @@ class DroneSession {
         this.preflightReady = false;
         mode.title = 'Preflight unavailable';
         if (message.mode === 'DISARMED') delete fleetMap.routinePaths[this.id];
-        // Landing ends a sim run: its latched reveal status no longer applies.
-        if (message.mode === 'DISARMED' && ['ARMED', 'FLYING'].includes(mode.textContent)) {
-          delete fleetMap.tagReveals[this.id];
-        }
       }
       mode.textContent = message.mode;
       this.modeReceivedAt = Date.now();

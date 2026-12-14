@@ -1185,6 +1185,15 @@ class RoutineControlTest(unittest.TestCase):
         mid = [v for t, v in speeds if lowered + pause + 1 < t < swept - 1]
         self.assertAlmostEqual(sum(mid) / len(mid), .2, delta=.03)
 
+        # Zero pauses are supported: both height ramps must still reach their exact targets.
+        start = self.fusion.now
+        no_pause = (start, start + lower, start + lower, start + lower + sweep,
+                    start + lower + sweep, start + lower + sweep + climb)
+        p = drone.fused_pose.pose.pose.position
+        drone.pick_up_at((p.x, p.y + 1.), .4, .75, no_pause, no_pause[-1], check)
+        self.assertAlmostEqual(at(no_pause[2] + .2), .4, delta=1e-6)
+        self.assertAlmostEqual(drone.target_height, .75, delta=1e-6)
+
         # Failure at each boundary prevents a successful return or a later phase.
         for phase, boundary in (('lower', 2), ('sweep', 3), ('climb', None)):
             with self.subTest(phase=phase):
@@ -1205,6 +1214,21 @@ class RoutineControlTest(unittest.TestCase):
                     self.assertAlmostEqual(drone.target_height, .4, msg='a failed sweep never starts the climb')
                     command = self.fusion.messages['/pidrone/desired/twist'][-1]
                     self.assertEqual((command.linear.x, command.linear.y), (0., 0.))
+
+        # A room-frame reset during the sweep must stop motion and leave recovery to the routine.
+        failure[0] = None
+        drone.height = drone.target_height = .75
+        shift = self.fusion.now - times[0]
+        shifted = tuple(t + shift for t in times)
+        p = drone.fused_pose.pose.pose.position
+        def change_frame():
+            if self.fusion.now > shifted[2]:
+                drone.fused_pose.header.frame_id = 'reinitialized_map'
+        with self.assertRaisesRegex(RuntimeError, 'Position frame changed'):
+            drone.pick_up_at((p.x, p.y + 1.), .4, .75, shifted, shifted[5] + pause, change_frame)
+        command = self.fusion.messages['/pidrone/desired/twist'][-1]
+        self.assertEqual((command.linear.x, command.linear.y), (0., 0.))
+        self.assertEqual(drone.mode, 'FLYING')
 
 if __name__ == '__main__':
     unittest.main()

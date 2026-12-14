@@ -5,8 +5,6 @@
 
 .calibration-state.json*
 .DS_Store
-/recordings/*
-!/recordings/runs/
 firmware_backups/
 /datasets/
-/src/logs/
+/recordings/

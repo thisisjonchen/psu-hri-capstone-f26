@@ -24,7 +24,8 @@ Assuming that the base environment is already set up on the DD24 by following th
 Add flight routines to `routines/` to make them available in the dashboard.
 Tune XY hold, routine movement, and routine settling in `params/position.yaml`.
 Find altitude and velocity tuning, shared flight limits, and RC presets in `params/flight.yaml`.
-Set the paired drone spacing (payload hook spacing) and peer timeouts in `params/coordination.yaml`.
+Paired routines measure drone spacing at startup; `params/coordination.yaml` documents
+the payload geometry and sets the peer telemetry timeout.
 After updating to this layout, run `catkin_make` on each drone and use the
 dashboard from the same revision before restarting the nodes.
 

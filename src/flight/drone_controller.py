@@ -274,7 +274,7 @@ class Drone(object):
         self.local_pose = msg
 
     def _hold_pose(self, required=True, allow_prediction=False, local=False, max_age=None):
-        """Local odometry (IMU/flow, no UWB) or the fused room pose (UWB)."""
+        """Return controller odometry or the pose verified in the room frame."""
         msg = self.local_pose if local else self.fused_pose
         timeout = self.room_prediction_timeout if allow_prediction and not local else self.estimate_timeout
         if max_age is not None:
@@ -572,8 +572,8 @@ class Drone(object):
     def takeoff_at(self, height, start, end, check):
         """Timed takeoff for paired plans: arm at start, fly at start + ARM_SECONDS
         holding X/Y, ramp to height at takeoff_rate, and return once the ramp is done and the
-        height has been within altitude_tolerance_m for the last altitude_settle_s; raise if
-        that has not happened by end. check() is called every cycle. Like takeoff(),
+        height has been within altitude_tolerance_m for the last altitude_settle_s; log a
+        miss if that has not happened by end. check() is called every cycle. Like takeoff(),
         the height goes to the PID before arming, so its mode resets keep it as the ramp end."""
         self._check_ground_start()
         self._hold_pose(max_age=self.PLAN_POSE_SECONDS)              # EKF room estimate ready
@@ -691,9 +691,9 @@ class Drone(object):
                 check()
                 self._check_flight('pick-up')
                 now = time.time()
+                self._ramp_altitude(*height_target(now))
                 if now >= deadline:
                     return
-                self._ramp_altitude(*height_target(now))
                 self.twist_pub.publish(self._xy_hold_command())
                 rospy.sleep(min(0.1, deadline - now))
 
@@ -707,7 +707,8 @@ class Drone(object):
         check_height('lower', low)
         # Sweep: a setpoint moves from here to target at constant speed; fly at it with
         # the setpoint's velocity plus move_gain x the remaining error.
-        p0 = self._hold_pose(max_age=self.SENSOR_LOSS_SECONDS).pose.pose.position
+        pose = self._hold_pose(max_age=self.SENSOR_LOSS_SECONDS)
+        frame, p0 = pose.header.frame_id, pose.pose.pose.position
         start_xy, target = np.array((p0.x, p0.y)), np.asarray(target, dtype=float)
         self._show_path(target_xy=target, heights=(low, high))
         span = max(swept - sweep_at, 1e-6)
@@ -726,6 +727,8 @@ class Drone(object):
                     self.twist_pub.publish(Twist())
                     rospy.sleep(0.1)
                     continue
+                if msg.header.frame_id != frame:
+                    raise RuntimeError('Position frame changed during pick-up sweep')
                 p, q = msg.pose.pose.position, msg.pose.pose.orientation
                 yaw = tf.transformations.euler_from_quaternion((q.x, q.y, q.z, q.w))[2]
                 u = min(1.0, max(0.0, (now - sweep_at) / span))

@@ -95,6 +95,7 @@ class RunLogTest(unittest.TestCase):
         self.assertEqual([r.get('n') for r in self.records()], [1, 2, 3, 4, None], 'close writes the rest')
 
     def test_write_failure_warns_once_and_never_raises(self):
+        self.log.stream.close()
         self.log.stream = mock.Mock(write=mock.Mock(side_effect=IOError('No space left on device')))
         self.log.write('state', mode='FLYING')
         self.log.write('state', mode='FLYING')

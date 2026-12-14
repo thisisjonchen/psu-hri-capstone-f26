@@ -107,8 +107,10 @@ finally:
 - A move off target at its deadline or a missed pickup phase raises and ends the
   routine through the existing landing recovery. Takeoff and altitude settling misses
   still log `missed` and continue; overruns warn. The routine allows sensor gaps up to
-  3 s (`Drone.SENSOR_LOSS_SECONDS`), but the baseline flight-controller watchdog can
-  disarm after 1 s without range or state messages.
+  3 s (`Drone.SENSOR_LOSS_SECONDS`). After 1 s without range, state or PID messages
+  (3 s without the UI heartbeat), the flight-controller watchdog holds level below
+  the last commanded throttle and disarms at fresh floor range or after 5 s.
+  This fixed-throttle fallback cannot guarantee a descent rate.
 - Failures that end the routine (rejection, late acceptance, lost or failed peer,
   a sensor gap over 3 s, low battery, drones closer than 0.5 m) raise `RuntimeError`,
   tell the peer, and `finally: drone.finish()` lands each drone.
@@ -118,10 +120,10 @@ Adding a block: follow the architecture, contract and checklist in `../flight/RE
 
 | Action | Routine params | Does |
 |---|---|---|
-| `takeoff` | `[height]` (finite, positive meters) | Arm at the start; at +1 s lock X/Y and fly; ramp to the height at `takeoff_rate` (`../params/flight.yaml`, 0.25 m/s); be within 5 cm for the last 1 s before the end. The leader sets the action time to 1 s arm + 20 s (`Drone.TAKEOFF_TIMEOUT_SECONDS`, the solo takeoff's window), so a hooked payload has time to lift; a drone that settles early hovers until the end. Requires `ready()`, battery >= 15.2 V and fresh EKF local and room estimates. |
+| `takeoff` | `[height]` (finite, positive meters) | Arm at the start; at +1 s lock X/Y and fly; ramp to the height at `takeoff_rate` (`../params/flight.yaml`, 0.25 m/s); settle within the configured altitude tolerance for 1 s. The leader sets the action time to 1 s arm + 20 s (`Drone.TAKEOFF_TIMEOUT_SECONDS`, the solo takeoff's window), so a hooked payload has time to lift; each drone holds after settling, and the next plan can start once both are done. Requires `ready()`, battery >= 15.2 V and fresh EKF local and room estimates. |
 | `land` | none | Descend holding X/Y; disarm at ground + 5 cm, or after 1 s stalled below ground + 10 cm, by the end. The leader sets the action time to its own descent time (`landing_rate`, then `landing_final_rate` below `landing_slow_height_m`, in `../params/flight.yaml`) + 1 s stall window + 10 s; each drone rejects a plan shorter than its own descent. Requires flight with the X/Y lock. |
 | `move_to` | `[x, y, d]` or `[x, y, d, speed]` (d ≥ 0.5 m: pass `actions.measure_spacing(drone)`, measured once on the ground at routine start; speed cap 0-0.25 m/s, default 0.20) | Move to the room midpoint (x, y) with the drones d apart along room X: the drone at lower X takes `x − d/2`, so they never cross. Each drone flies straight at its target with velocity `move_gain` (0.5) × error, capped at the plan's speed. Arrival occurs within 6 cm on each axis; it then holds the planned room target. The leader plans the next step once both are done (`finishes_early`). The plan time is only a deadline: the longer of the two drones' paths / speed + 10 s. At the deadline, being within 0.15 m (`move_tolerance_m`) for the last 1 s also passes; otherwise both land. Targets come from the plan alone: a drone that has drifted out of formation still flies to its target. Each drone rejects the plan if either target is outside the anchor outline, or if the drones are not at least 0.25 m apart along X in the planned order. |
-| `move_to_altitude` | `[height]` (finite, positive meters) | Both drones ease their height target from the current one to the height (same `s = (1 − cos πu)/2` profile), holding X/Y, arriving 15 s before the end (time for a lifted payload to come up); must be within 5 cm for the last 1 s. The leader sets the time to its own change / 0.10 m/s + 15 s; each drone rejects a plan that needs over 0.12 m/s for its own change (eased peak ~0.19 m/s, under the 0.2 m/s descent limit). Requires flight. |
+| `move_to_altitude` | `[height]` (finite, positive meters) | Both drones ease their height target from the current one to the height (same `s = (1 − cos πu)/2` profile), holding X/Y, arriving 15 s before the end (time for a lifted payload to come up); uses the configured altitude tolerance and settle time; a miss is logged and the routine continues. The leader sets the time to its own change / 0.10 m/s + 15 s; each drone rejects a plan that needs over 0.12 m/s for its own change (eased peak ~0.19 m/s, under the 0.2 m/s descent limit). Requires flight. |
 | `pick_up` | `[x, y, d, low, high, sweep speed, vertical speed, pause]` | One handshake, then a fixed timeline from the shared start: lower to `low` holding X/Y, pause, sweep the midpoint to (x, y) d apart (sides as in `move_to`) with a setpoint moving at constant speed, pause, climb to `high`, pause. Heights ramp at the constant vertical speed (at most 0.2 m/s). The leader sets the phase times (its own height change, the longer drone path); each drone rejects a plan its own share can't meet. Drones follow the clock; a drone outside the configured position or altitude tolerance at a phase boundary fails the plan before proceeding. Both must report completion before the routine advances. Requires flight. |
 
 ### Paired routines available
@@ -130,7 +132,16 @@ Adding a block: follow the architecture, contract and checklist in `../flight/RE
 |---|---|
 | `paired_hover.py --fly [--height 0.5] [--seconds 10]` | `pair.takeoff(h, hold_s=N + 5)`, `pair.land(lead_s=N, hold_s=5)`; the drones hold X/Y during the land plan's lead time |
 | `paired_move.py --fly --x X --y Y [--height 0.5] [--log]` | measure D, `pair.takeoff(h)`, `pair.move_to(X, Y, D)`, `pair.land()` |
-| `paired_transport.py --fly [--log]` (parameters are constants in the file) | Step 1: `pair.takeoff(h)`, then `pair.wait_for(...)` hovers until either drone locates the payload tag (lands both after `PAYLOAD_SEARCH_S`, 60 s). Step 2: `pair.move_to(payload X, pair Y, D, CENTER_SPEED)` until the midpoint is within 10 cm of the payload X; repeats while the payload is seen (reading under 1 s old) and still off, no cap. Step 3: lock the newest payload (x, y), then one `pair.pick_up(x, y + 0.25, D, 0.4, 0.75, 0.20, 0.15, 0.5)` handshake runs the whole pick-up on a fixed timeline (lower to 0.4 m, sweep, climb to 0.75 m; 0.15 m/s vertical, 0.5 s pauses), then `drone.set_payload_attached()` (success assumed). Step 4: skipped if the drop-off is already in the tag table; otherwise `pair.move_to(room center, D, 0.20)` (`drone.room_center()`, center of the anchor outline), then `pair.move_to(pair X, pair Y + 0.25, D, 0.20)` hops until either drone sees it; a hop outside the anchor outline lands both. Step 5: `pair.move_to` halfway to the drop-off reading, then over a fresher reading if one arrived (else the original), then `pair.land()` so the payload rests on the marker; the tag table keeps the location while the tag is covered. Centering, sweep and carrying moves are capped at 0.20 m/s (`CENTER_SPEED`, `SWEEP_SPEED`, `CARRY_SPEED`), as on ai-int. <br>To test without a payload or drop-off, add `--sim-payload X Y` and/or `--sim-drop-off X Y` (room m): the leader reports each as a fresh sighting from takeoff, wherever the pair is, so a simulated drop-off skips the step 4 search; the payload stops once attached. <br>`--log` (both paired routines) records each drone's decisions, coordination and 10 Hz state; the dashboard saves it as `routine_log.jsonl` in the run's `recordings/runs/` folder. See `../../tools/diagnostics/ROUTINE_LOGS.md`. |
+| `paired_transport.py --fly [--log]` | Take off, locate and center on the payload, lower/sweep/climb in one timed pickup, find the drop-off, approach it halfway then fully, and land. The constants in the file set heights, speeds and pauses; payload attachment is assumed after the pickup trajectory succeeds. |
+
+Transport currently takes off to 1.0 m, sweeps at 0.9 m, and carries at 1.25 m,
+with 2 s pickup pauses. Add `--sim-payload X Y` and/or `--sim-drop-off X Y`
+(room meters) to supply known tag positions from takeoff; a simulated drop-off
+skips the search. The dashboard reveals tags on camera sightings, the payload
+on the first horizontal stage path, and the drop-off within 1 m of the pair.
+These display rules do not affect flight. `--log` on paired move/transport
+saves decisions and 10 Hz state under `recordings/runs/`; see
+[routine logs](../../tools/diagnostics/ROUTINE_LOGS.md).
 
 The drone spacing D is not configured: `actions.measure_spacing(drone)` averages the distance
 between the two drones' room positions over 1 s on the ground, and paired routines measure it
