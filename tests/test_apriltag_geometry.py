@@ -65,7 +65,7 @@ class AprilTagMappingTests(unittest.TestCase):
         for package, messages in [
                 ('geometry_msgs', {'Point': NS, 'PoseWithCovarianceStamped': Pose}),
                 ('pidrone_pkg', {'TagDetection': NS, 'TagMap': lambda: NS(
-                    header=NS(), tag_ids=[], zones=[], positions=[], sample_counts=[])}),
+                    header=NS(), tag_ids=[], zones=[], positions=[], sample_counts=[], observed=[])}),
                 ('sensor_msgs', {'CameraInfo': NS}),
                 ('std_msgs', {'Bool': NS, 'UInt32': NS})]:
             modules[package] = ModuleType(package)
@@ -113,6 +113,7 @@ class AprilTagMappingTests(unittest.TestCase):
         result = self.maps[-1]
         self.assertEqual(result.header.frame_id, 'map')
         self.assertEqual(result.sample_counts, [3])
+        self.assertEqual([stamp.to_sec() for stamp in result.observed], [self.now - .05])
         point = result.positions[0]
         np.testing.assert_allclose((point.x, point.y, point.z),
                                    (1, 3, 0), atol=1e-7)

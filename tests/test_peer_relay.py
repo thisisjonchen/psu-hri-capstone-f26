@@ -1,6 +1,7 @@
-"""Hardware-free checks of peer localization for paired preflight."""
+"""Hardware-free checks of the laptop peer relay parser."""
 import asyncio
 import copy
+import json
 import math
 from pathlib import Path
 import runpy
@@ -10,7 +11,7 @@ from unittest import mock
 
 class PeerRelayTest(unittest.TestCase):
     def setUp(self):
-        path = Path(__file__).resolve().parents[1] / 'peer_relay.py'
+        path = Path(__file__).resolve().parents[1] / 'tools' / 'dashboard' / 'peer_relay.py'
         self.module = runpy.run_path(str(path))
 
     def snapshot(self):
@@ -25,12 +26,21 @@ class PeerRelayTest(unittest.TestCase):
                      'child_frame_id': 'pidrone_body', 'twist': {'twist': {'linear': dict(x=.1, y=0)}}},
             'anchors': {'header': header, 'anchor_ids': ['1', '2', '3', '4'],
                         'positions': [dict(x=x, y=y, z=2) for x, y in ((0, 0), (3, 0), (3, 6), (0, 6))]},
-            'ready': {'data': True}, 'mode': {'mode': 'DISARMED'}, 'generation': {'data': 0}}
+            'ready': {'data': True}, 'generation': {'data': 0}}
         return {key: (message, 10) for key, message in messages.items()}
 
     def test_peer_state_preserves_oldest_measurement_and_converts_velocity(self):
         snapshots = [self.snapshot(), self.snapshot()]
+        table = {'tag_ids': [0], 'tag_x': [1.2], 'tag_y': [.8], 'tag_observed': [{'secs': 99, 'nsecs': 0}],
+                 'payload_attached': True}
+        snapshots[1]['tags'] = (table, 10)
         messages = self.module['peer_messages'](snapshots, 100.1, 10.1)
+        # Each drone receives the other's tag table; a drone without one sends an empty table.
+        self.assertEqual(messages[0]['tags'], table)
+        self.assertEqual(messages[1]['tags'], self.module['EMPTY_TAGS'])
+        snapshots[1]['tags'] = (table, 9.5)
+        self.assertEqual(self.module['peer_messages'](snapshots, 100.1, 10.1)[0]['tags'],
+                         self.module['EMPTY_TAGS'], 'a stopped routine stops sharing its table')
         for index, message in enumerate(messages):
             self.assertEqual(self.module['stamp'](message['header']), 99.95)
             self.assertEqual(message['header']['frame_id'], 'map')
@@ -42,25 +52,6 @@ class PeerRelayTest(unittest.TestCase):
         snapshots = [{k: (v[0], 11) for k, v in s.items()} for s in snapshots]
         with self.assertRaisesRegex(ValueError, 'timestamp'):
             self.module['peer_messages'](snapshots, 101, 11)
-
-    def test_preview_subscriptions_clear_cached_data_on_takeoff(self):
-        client = self.module['Client'](None)
-        client.send = mock.AsyncMock()
-
-        async def change_mode():
-            await client.set_preview(True)
-            client.latest = self.snapshot()
-            await client.set_preview(False)
-            self.assertEqual(set(client.latest), {'mode'})
-            await client.set_preview(True)
-            self.assertEqual(set(client.latest), {'mode'})
-
-        asyncio.run(change_mode())
-        packets = [call.args[0] for call in client.send.await_args_list]
-        keys = set(self.module['PREVIEW_KEYS'])
-        self.assertEqual({p['id'] for p in packets if p['op'] == 'subscribe'}, keys)
-        self.assertEqual({p['id'] for p in packets if p['op'] == 'unsubscribe'}, keys)
-        self.assertEqual(len(packets), 3 * len(keys))
 
     def test_pair_requires_matching_maps_and_both_fresh_inputs(self):
         first, second = self.snapshot(), self.snapshot()
@@ -78,7 +69,102 @@ class PeerRelayTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing/stale'):
             self.module['peer_messages']([first, second], 100.1, 10.1)
         with self.assertRaisesRegex(ValueError, 'missing/stale'):
-            self.module['peer_messages']([first, self.snapshot()], 100.1, 10.76)
+            self.module['peer_messages']([first, self.snapshot()], 100.1, 10.51)
+
+    def test_clock_offset_uses_each_drones_fastest_recent_status(self):
+        offsets = self.module['clock_offsets']
+        # drone2's clock is 30 ms ahead of drone1's; the laptop is 200 ms ahead of drone1.
+        # Fastest deliveries are 10 and 15 ms, so the estimate is off by their 5 ms difference.
+        drone1 = [(100 + i * .1, .010 + .05 * (i % 3) + .2) for i in range(50)]
+        drone2 = [(100 + i * .1, .015 + .04 * (i % 4) + .2 - .030) for i in range(50)]
+        first, second = offsets([drone1, drone2], 105)
+        self.assertAlmostEqual(first, .025)
+        self.assertAlmostEqual(second, -.025)
+        self.assertIsNone(offsets([drone1, drone2[:5]], 105), 'too few statuses')
+        self.assertIsNone(offsets([drone1, drone2], 120), 'statuses older than the window')
+
+    def test_handshake_messages_are_forwarded_to_the_other_drone(self):
+        plan = {'plan_id': 3, 'action': 'takeoff', 'params': [.5], 'start_time': {'secs': 110, 'nsecs': 0}}
+
+        class Socket:
+            def __init__(self, packets):
+                self.packets, self.sent = packets, []
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self.packets:
+                    raise StopAsyncIteration
+                return self.packets.pop(0)
+
+            async def send(self, packet):
+                self.sent.append(json.loads(packet))
+
+        leader = self.module['Client'](Socket([json.dumps(
+            {'op': 'publish', 'topic': '/pidrone/coordination/plan', 'msg': plan})]))
+        follower = self.module['Client'](Socket([]))
+        leader.peer, follower.peer = follower, leader
+        asyncio.run(leader.receive())
+        self.assertEqual(follower.socket.sent, [
+            {'op': 'publish', 'topic': '/pidrone/coordination/peer_plan', 'msg': plan}])
+        self.assertEqual(leader.socket.sent, [])
+
+    def test_a_slow_or_backed_up_drone_misses_one_send_without_ending_the_connection(self):
+        class Socket:
+            def __init__(self, stall=False, backlog=0):
+                self.stall, self.sent = stall, []
+                self.transport = mock.Mock(get_write_buffer_size=lambda: backlog)
+
+            async def send(self, packet):
+                if self.stall:
+                    await asyncio.sleep(10)  # a drone whose rosbridge is not reading
+                self.sent.append(json.loads(packet))
+
+        message = {'op': 'publish', 'topic': '/pidrone/coordination/peer', 'msg': {}}
+        healthy, stalled = self.module['Client'](Socket()), self.module['Client'](Socket(stall=True))
+        backed_up = self.module['Client'](Socket(backlog=self.module['MAX_BACKLOG_BYTES'] + 1))
+
+        async def both():
+            started = asyncio.get_running_loop().time()
+            sent = await asyncio.gather(*(c.send_or_skip(message) for c in (healthy, stalled, backed_up)))
+            return sent, asyncio.get_running_loop().time() - started
+        sent, took = asyncio.run(both())
+        self.assertEqual(sent, [True, False, False])
+        self.assertLess(took, self.module['SEND_TIMEOUT_S'] + .1, 'a stalled drone does not hold up the pair')
+        self.assertEqual(healthy.socket.sent, [message])
+        self.assertEqual(backed_up.socket.sent, [], 'nothing is queued behind a backlog')
+        self.assertEqual((healthy.skipped, stalled.skipped, backed_up.skipped), (0, 1, 1))
+        healthy.snapshot()  # still usable: no error recorded, so the relay keeps both connections
+        stalled.snapshot()
+
+    def test_pose_and_odometry_come_from_the_unthrottled_10hz_copies(self):
+        class Socket:
+            def __init__(self):
+                self.sent = []
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                raise StopAsyncIteration
+
+            async def send(self, packet):
+                self.sent.append(json.loads(packet))
+
+        async def start():
+            client = self.module['Client'](Socket())
+            await client.start()
+            await client.receiver
+            return client.socket.sent
+        subscriptions = dict((packet['id'], packet) for packet in asyncio.run(start())
+                             if packet['op'] == 'subscribe' and 'id' in packet)
+        # Full-rate topics cost rosbridge about half a core; a throttle on a 10 Hz input drops copies.
+        self.assertEqual((subscriptions['pose']['topic'], subscriptions['pose']['throttle_rate']),
+                         ('/pidrone/localization/fused_10hz', 0))
+        self.assertEqual((subscriptions['odom']['topic'], subscriptions['odom']['throttle_rate']),
+                         ('/pidrone/localization/odometry_10hz', 0))
+        self.assertEqual(subscriptions['ready']['throttle_rate'], 100, 'other topics keep their throttle')
 
     def test_partial_reports_preserve_peer_telemetry_but_do_not_extend_layout_expiry(self):
         client = self.module['Client'](None)
@@ -106,9 +192,9 @@ class PeerRelayTest(unittest.TestCase):
                     message['header']['stamp'] = dict(secs=100, nsecs=300000000)
                 snapshot[key] = (message, 10.3)
         with self.assertRaisesRegex(ValueError, 'missing/stale anchors'):
-            self.module['read_state']('drone1', snapshot, 100.49, 10.51, .5)
+            self.module['read_state'](snapshot, 100.49, 10.51)
         with self.assertRaisesRegex(ValueError, 'timestamp'):
-            self.module['read_state']('drone1', snapshot, 100.51, 10.49, .5)
+            self.module['read_state'](snapshot, 100.51, 10.49)
 
     def test_conflicting_partial_reports_require_a_new_complete_layout(self):
         partial = copy.deepcopy(self.snapshot()['anchors'][0])
@@ -140,3 +226,7 @@ class PeerRelayTest(unittest.TestCase):
                         self.module['peer_messages']([client.snapshot(), self.snapshot()], 100.2, 10.2)
                     client.update('anchors', self.snapshot()['anchors'][0])
                 self.module['peer_messages']([client.snapshot(), self.snapshot()], 100.2, 10.2)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -443,7 +443,7 @@ function dashboard({ discover = true, calibrationFetch = null } = {}) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/anchor-calibration.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/main.js'), 'utf8'), context);
   listeners.DOMContentLoaded();
-  const api = vm.runInContext('({ drones, fleetMap, anchorCalibration, dispatch, heldKeys, connectDrone, currentTarget, awaitSyncStart, confirmSyncStart })', context);
+  const api = vm.runInContext('({ drones, fleetMap, anchorCalibration, dispatch, heldKeys, connectDrone, currentTarget })', context);
   const receive = (drone, name, message) => drone.subscribers.find(topic => topic.name === name).receive(message);
   const connect = id => {
     api.drones[id].connect(); api.drones[id].ros.open();
@@ -473,7 +473,7 @@ const anchorsAt = (secs, points = [[0, 0, 2.25], [3, 0, 2.25], [3, 6, 2.25], [0,
 });
 
 function readyRoom(app, drone, seconds = 1) {
-  app.receive(drone, '/pidrone/localization/fused', {
+  app.receive(drone, '/pidrone/localization/fused_10hz', {
     header: { stamp: { secs: seconds, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x: 0, y: 0, z: .04 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } }
   });
@@ -496,11 +496,9 @@ test('flight-state tooltip shows preflight refusal and expires grants after arri
   app.receive(a, '/pidrone/coordination/preflight', grant);
   assert.equal(a.field('flightMode').title, 'Preflight ready');
   app.advanceTime(400);
-  app.receive(a, '/pidrone/coordination/preflight', grant);
+  app.receive(a, '/pidrone/coordination/preflight', report);
   app.advanceTime(101);
   app.maintenanceTimers.forEach(callback => callback());
-  assert.equal(a.field('flightMode').title, 'Preflight unavailable', 'a repeat does not extend a grant');
-  app.receive(a, '/pidrone/coordination/preflight', grant);
   assert.equal(a.field('flightMode').title, 'Preflight unavailable');
   // Freshness follows arrival, so a drone clock far from this computer's still grants.
   for (const drone of [a, b]) readyRoom(app, drone, 1e9);
@@ -519,7 +517,7 @@ test('room targets require live fused localization and explicit send, stay isola
   const pose = { header: { stamp: { secs: 100, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x: .5, y: 1, z: .4 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } };
   app.receive(a, '/pidrone/mode', { mode: 'FLYING' });
-  app.receive(a, '/pidrone/localization/fused', pose);
+  app.receive(a, '/pidrone/localization/fused_10hz', pose);
   app.receive(a, '/pidrone/localization/ready', { data: true });
   app.anchorCalibration.update({ stage: 'error', message: 'Layout unverified', boards: [],
     selection: ['ws://drone1.local:9090', 'ws://drone2.local:9090'], reserved: true, dirty: true, grounded: false });
@@ -546,14 +544,14 @@ test('fusion gaps and resets retain display markers without live control data an
   const app = dashboard(), a = app.connect('drone1');
   const pose = (secs, x = .5) => localizationAt(secs, x, 1, .4);
   app.receive(a, '/pidrone/localization/generation', { data: 0 });
-  app.receive(a, '/pidrone/localization/fused', pose(100));
+  app.receive(a, '/pidrone/localization/fused_10hz', pose(100));
   app.receive(a, '/pidrone/localization/fusion_status', { status: [{ level: 1, message: 'UWB innovation rejected' }] });
   assert.equal(a.fusedPose, null);
   assert.deepEqual(['X', 'Y', 'Z'].map(axis => a.field('fused' + axis).textContent), ['0.50 m', '1.00 m', '0.40 m']);
   assert.equal(sharedMarker(app, 'drone1').borderColor, '#0072b2');
   assert.equal(sharedMarker(app, 'drone1').data.length, 2);
   assert.equal(app.elements.get('map-stream-status').textContent, '');
-  app.receive(a, '/pidrone/localization/fused', pose(100));
+  app.receive(a, '/pidrone/localization/fused_10hz', pose(100));
   assert.equal(a.fusedPose, null);
   app.receive(a, '/pidrone/localization/generation', { data: 1 });
   assert.equal(sharedMarker(app, 'drone1').data.length, 2);
@@ -562,7 +560,7 @@ test('fusion gaps and resets retain display markers without live control data an
   app.receive(a, '/pidrone/localization/anchors', anchorsAt(50));
   assert.equal(app.fleetMap.layoutUsable, true);
   assert.equal(app.fleetMap.markerPosition('drone1').x, .5);
-  app.receive(a, '/pidrone/localization/fused', pose(50, .75));
+  app.receive(a, '/pidrone/localization/fused_10hz', pose(50, .75));
   assert.equal(a.fusedStamp, 50);
   assert.equal(app.fleetMap.markerPosition('drone1').x, .75);
 });
@@ -644,62 +642,6 @@ test('shared commands reach both bridges and individual commands only their targ
   for (const drone of [a, b]) {
     assert.equal(last(drone, 'twist').linear.y, 0.1);
   }
-});
-
-test('synchronized start waits for both routines and fresh preflight grants', () => {
-  const app = dashboard();
-  const a = app.connect('drone1'), b = app.connect('drone2');
-  const publishers = [a, b].map(drone => drone.publishers.routineStart);
-  const starts = () => publishers.map(topic => topic.messages.length);
-  assert.ok(a.publishers.routineStart.advertised && b.publishers.routineStart.advertised);
-  for (const drone of [a, b]) {
-    app.receive(drone, '/pidrone/mode', { mode: 'DISARMED' });
-    app.receive(drone, '/pidrone/routine/ready', {}); // Earlier Execute must not count.
-  }
-  app.awaitSyncStart(['drone1', 'drone2']);
-  app.receive(a, '/pidrone/routine/ready', {});
-  assert.deepEqual(starts(), [0, 0]);
-  app.advanceTime(600);
-  app.receive(b, '/pidrone/routine/ready', {});
-  assert.deepEqual(starts(), [0, 0]);  // drone1's ready is stale.
-  app.receive(a, '/pidrone/routine/ready', {});
-  assert.deepEqual(starts(), [0, 0]); // Wait for both HTTP launches to succeed too.
-  for (const drone of [a, b]) readyRoom(app, drone, 1.6);
-  app.confirmSyncStart();
-  assert.deepEqual(starts(), [0, 0], 'routine readiness alone cannot release either drone');
-  const report = { ...stamp(1.6), mode: 'DISARMED', ready: true, reason: 'ready' };
-  app.receive(a, '/pidrone/coordination/preflight', {
-    ...report, ...stamp(1), ready: false, reason: 'local_estimate_unavailable'
-  });
-  app.receive(b, '/pidrone/coordination/preflight', report);
-  assert.deepEqual(starts(), [0, 0], 'one blocked drone must hold both routines');
-  assert.equal(app.elements.get('drone1-controlStatus').textContent, 'Preflight blocked · local estimate unavailable');
-  assert.equal(app.elements.get('drone2-controlStatus').textContent, 'Preflight ready · waiting to start');
-  app.receive(a, '/pidrone/coordination/preflight', { ...report, ...stamp(1) });
-  assert.deepEqual(starts(), [0, 0], 'a repeated source timestamp cannot grant a start');
-  app.receive(a, '/pidrone/coordination/preflight', { ...report, ...stamp(1.7) });
-  assert.deepEqual(starts(), [1, 1]);
-  for (const drone of [a, b]) {
-    assert.equal(app.elements.get(drone.id + '-controlStatus').textContent, 'Synchronized start sent');
-  }
-  app.receive(a, '/pidrone/routine/ready', {});
-  app.receive(b, '/pidrone/routine/ready', {});
-  assert.deepEqual(starts(), [1, 1]);  // Released once per Execute.
-  app.awaitSyncStart(['drone1', 'drone2']);
-  app.awaitSyncStart(null); // A failed launch cancels release.
-  app.confirmSyncStart();
-  for (const drone of [a, b]) app.receive(drone, '/pidrone/routine/ready', {});
-  assert.deepEqual(starts(), [1, 1]);
-  app.awaitSyncStart(['drone1', 'drone2']);
-  app.confirmSyncStart();
-  app.dispatch('disarm', 'both');
-  for (const drone of [a, b]) app.receive(drone, '/pidrone/routine/ready', {});
-  assert.deepEqual(starts(), [1, 1]);
-  app.awaitSyncStart(['drone1', 'drone2']);
-  app.confirmSyncStart();
-  b.disconnect();
-  app.receive(a, '/pidrone/routine/ready', {});
-  assert.deepEqual(starts(), [1, 1]); // A lost partner must not release a partial start.
 });
 
 test('an offline partner blocks shared flight commands without queued or partial sends', () => {
@@ -1158,37 +1100,26 @@ test('restart recovers stale routine state but blocks concurrent dashboard actio
   assert.equal(terminal.enabled, false);
 });
 
-test('the out-and-back routine requires both dashboard targets', async () => {
-  const starts = [], dispatched = [];
+test('routines start on every selected drone with the typed arguments unchanged', async () => {
+  const dispatched = [];
   const context = vm.createContext({ document: { addEventListener() {} },
-    Option: class { constructor(text, value) { this.text = text; this.value = value; } },
-    awaitSyncStart(ids) { starts.push(Array.from(ids)); }, confirmSyncStart() {} });
+    Option: class { constructor(text, value) { this.text = text; this.value = value; } } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/routines.js'), 'utf8'), context);
   const runner = Object.create(vm.runInContext('RoutineRunner', context).prototype);
-  const script = 'out_and_back.py';
-  const terminals = ['drone1', 'drone2'].map(id => ({ id, enabled: id === 'drone1',
-    ready: true, scripts: ['square.py', script], pairedScripts: [script] }));
+  const script = 'paired_transport.py';
+  const terminals = ['drone1', 'drone2'].map(id => ({ id, enabled: true, ready: true,
+    scripts: id === 'drone1' ? ['square.py', script] : [script, 'hover.py'],
+    execute: (name, args) => dispatched.push([id, name, args]) }));
   const select = { value: '', options: [], replaceChildren(...options) { this.options = options; } };
-  Object.assign(runner, { terminals, select, args: { value: '--fly' }, button: {}, restartButton: {},
-    run() { throw new Error('A solo run should not be dispatched'); } });
+  const args = '--fly --sim-payload 1.2 2.0';
+  Object.assign(runner, { terminals, select, args: { value: '  ' + args + ' ' }, button: {}, restartButton: {} });
+  runner.run = (label, targets, action) => Promise.allSettled(targets.map(action));
   runner.render();
-  assert.deepEqual(select.options.map(option => option.value), ['', 'square.py']);
+  assert.deepEqual(select.options.map(option => option.value), ['', script], 'only scripts on both drones');
+  assert.deepEqual(select.options.slice(1).map(option => option.text), ['Paired transport']);
   select.value = script;
   await runner.execute();
-  terminals[1].enabled = true;
-  runner.render();
-  assert.deepEqual(select.options.map(option => option.value), ['', 'square.py', script]);
-  assert.deepEqual(select.options.slice(1).map(option => option.text), ['Square', 'Out and back']);
-  assert.equal(runner.button.disabled, false);
-  terminals.forEach(terminal => {
-    terminal.execute = (script, args) => dispatched.push([terminal.id, script, args]);
-  });
-  runner.run = (label, targets, action) => Promise.allSettled(targets.map(action));
-  await runner.execute();
-  assert.deepEqual(starts, [['drone1', 'drone2']]);
-  assert.deepEqual(dispatched.map(([id, name]) => [id, name]), [['drone1', script], ['drone2', script]]);
-  assert.match(dispatched[0][2], /^--fly --run-id [a-z0-9-]+$/);
-  assert.equal(dispatched[0][2], dispatched[1][2]);
+  assert.deepEqual(dispatched, [['drone1', script, args], ['drone2', script, args]]);
 });
 
 test('a stalled restart response releases the runner without retrying the command', async () => {
@@ -1237,7 +1168,7 @@ test('a dropped partner stops movement until a fresh key press', () => {
 test('the speed header uses controller velocity and keeps range-derived vertical speed separate', () => {
   const app = dashboard();
   const a = app.connect('drone1'), b = app.connect('drone2');
-  app.receive(a, '/pidrone/state', { ...stamp(100),
+  app.receive(a, '/pidrone/state_10hz', { ...stamp(100),
     twist_with_covariance: { twist: { linear: { x: -0.3, y: 0.4, z: 99 } } } });
   assert.equal(a.field('speed').textContent, '0.50 m/s');
   assert.equal(a.field('verticalSpeed').textContent, '—');
@@ -1247,10 +1178,10 @@ test('the speed header uses controller velocity and keeps range-derived vertical
   assert.equal(a.field('verticalSpeed').textContent, '0.20 m/s ↓');
   assert.equal(b.field('verticalSpeed').textContent, '—');
   assert.equal(b.field('speed').textContent, '—');
-  app.receive(a, '/pidrone/state', { ...stamp(100.3),
+  app.receive(a, '/pidrone/state_10hz', { ...stamp(100.3),
     twist_with_covariance: { twist: { linear: { x: 0, y: 0, z: 99 } } } });
   assert.equal(a.field('speed').textContent, '0.00 m/s');
-  app.receive(a, '/pidrone/state', { ...stamp(100.4),
+  app.receive(a, '/pidrone/state_10hz', { ...stamp(100.4),
     twist_with_covariance: { twist: { linear: { x: NaN, y: 0, z: 99 } } } });
   assert.equal(a.field('speed').textContent, '—');
 });
@@ -1310,8 +1241,8 @@ const localizationAt = (seconds, x, y, z) => ({
 test('shared map clears only the disconnected drone and accepts a fresh pose on reconnect', () => {
   const app = dashboard(), map = app.fleetMap;
   const a = app.connect('drone1'), b = app.connect('drone2');
-  app.receive(a, '/pidrone/localization/fused', localizationAt(100, -0.5, 0.2, 0.4));
-  app.receive(b, '/pidrone/localization/fused', localizationAt(100, 0.5, -0.2, 0.4));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(100, -0.5, 0.2, 0.4));
+  app.receive(b, '/pidrone/localization/fused_10hz', localizationAt(100, 0.5, -0.2, 0.4));
   assert.equal(map.markerPosition('drone1').x, -0.5);
   assert.equal(map.markerPosition('drone2').x, 0.5);
   a.disconnect();
@@ -1319,7 +1250,7 @@ test('shared map clears only the disconnected drone and accepts a fresh pose on 
   assert.equal(map.markerPosition('drone2').x, 0.5);
   app.connect('drone1');
   assert.equal(map.markerPosition('drone1'), null);
-  app.receive(a, '/pidrone/localization/fused', localizationAt(1, 0.25, 0, 0.4));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(1, 0.25, 0, 0.4));
   assert.equal(map.markerPosition('drone1').x, 0.25);
 });
 
@@ -1387,7 +1318,7 @@ test('room bounds stay stable through movement, faults and resize with equal met
   const a = app.connect('drone1');
   const limits = () => JSON.stringify(map.chart.options.scales);
   const initial = limits();
-  app.receive(a, '/pidrone/localization/fused', localizationAt(100, 100, -100, 0.4));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(100, 100, -100, 0.4));
   assert.equal(limits(), initial);
   assert.match(app.elements.get('map-stream-status').textContent, /Outside current view/);
   app.receive(a, '/pidrone/localization/fusion_status', { status: [{ level: 1, message: 'No fix' }] });
@@ -1418,12 +1349,12 @@ test('room previews stay separate from telemetry, reject invalid targets and nev
   assert.equal(target('drone1')[0].x, 1);
   assert.deepEqual([a, b].map(drone => Object.values(drone.publishers).map(topic => topic.messages.length)), sent);
   const pose = localizationAt(100, 1, 2, 0.4);
-  app.receive(a, '/pidrone/localization/fused', { ...pose, header: { ...pose.header, frame_id: 'odom' } });
+  app.receive(a, '/pidrone/localization/fused_10hz', { ...pose, header: { ...pose.header, frame_id: 'odom' } });
   assert.equal(map.markerPosition('drone1'), null);
   assert.match(app.elements.get('map-stream-status').textContent, /Hidden until aligned to map: Drone 1 fused position \(odom\)/);
   const aligned = localizationAt(101, 1, 2, 0.4);
   aligned.header.frame_id = '/map';
-  app.receive(a, '/pidrone/localization/fused', aligned);
+  app.receive(a, '/pidrone/localization/fused_10hz', aligned);
   assert.equal(map.markerPosition('drone1').x, 1);
   a.disconnect();
   assert.equal(app.elements.get('map-stream-status').textContent, '');
@@ -1458,7 +1389,7 @@ test('anchor discovery waits for four, matches hardware IDs, and freezes on stal
   assert.equal(app.elements.get('room-status').textContent, '');
   assert.equal(app.elements.get('room-status').hidden, true);
   const original = map.room;
-  app.receive(a, '/pidrone/localization/fused', localizationAt(100, 1, 2, 0.5));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(100, 1, 2, 0.5));
   map.previewTarget('drone1', 1, 2);
   map.setZoom(1.25);
   const reordered = anchorsAt(102);
@@ -1482,7 +1413,7 @@ test('anchor discovery waits for four, matches hardware IDs, and freezes on stal
   assert.equal(map.zoom, 1);
   assert.equal(Object.keys(map.targets).length, 0);
   assert.equal(sharedMarker(app, 'drone1').data.length, 0);
-  app.receive(a, '/pidrone/localization/fused', localizationAt(101, 2, 3, 0.5));
+  app.receive(a, '/pidrone/localization/fused_10hz', localizationAt(101, 2, 3, 0.5));
   const agreed = map.room;
   app.advanceTime(1000);
   const partial = anchorsAt(104, [[0, 0, 2.25], [4, 0, 2.25], [4, 6, 2.25]]);
@@ -1534,13 +1465,13 @@ test('verified calibration displays the room before a complete tag report and us
   app.receive(drone, '/pidrone/mode', { mode: 'FLYING' });
   const pose = { header: { stamp: { secs: 100, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x: 1, y: 2, z: .4 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } };
-  app.receive(drone, '/pidrone/localization/fused', pose);
+  app.receive(drone, '/pidrone/localization/fused_10hz', pose);
   app.receive(drone, '/pidrone/localization/ready', { data: true });
   map.sendTarget();
   assert.equal(drone.publishers.roomTarget.messages.length, 0);
   app.receive(drone, '/pidrone/localization/anchors', {
     ...report, anchor_ids: report.anchor_ids.slice(0, 3), positions: report.positions.slice(0, 3) });
-  app.receive(drone, '/pidrone/localization/fused', localizationAt(100, 1, 2, .4));
+  app.receive(drone, '/pidrone/localization/fused_10hz', localizationAt(100, 1, 2, .4));
   assert.equal(sharedMarker(app, 'drone2').data.length, 2);
   map.sendTarget();
   assert.equal(drone.publishers.roomTarget.messages.length, 1);
@@ -1868,7 +1799,7 @@ test('dragging a drone previews its own target and sends only after explicit con
   const pose = { header: { stamp: { secs: 100, nsecs: 0 }, frame_id: 'map' },
     pose: { pose: { position: { x: 1, y: 2, z: .7 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } };
   app.receive(b, '/pidrone/mode', { mode: 'FLYING' });
-  app.receive(b, '/pidrone/localization/fused', pose);
+  app.receive(b, '/pidrone/localization/fused_10hz', pose);
   app.receive(b, '/pidrone/localization/ready', { data: true });
   const telemetry = JSON.stringify(map.markerPosition('drone2'));
   const canvas = app.elements.get('fleet-xyChart');
@@ -1990,18 +1921,99 @@ test('mapped AprilTags average positions by ID and clear reports on generation c
   assert.equal(app.fleetMap.tagReports.drone1, undefined);
   assert.equal(app.fleetMap.mappedTags().length, 2); // Drone 2's independent map remains.
   assert.equal(app.fleetMap.mappedTags()[0].x, 1.5);
+  // A routine's shared table replaces the camera maps: drone1's first, then drone2's.
+  const table = (x, attached = false) => ({ header: { frame_id: 'map' }, tag_ids: [0], tag_x: [x], tag_y: [1],
+    tag_observed: [{ secs: 100, nsecs: 0 }], payload_attached: attached });
+  app.receive(b, '/pidrone/coordination/tags', table(2.5));
+  app.receive(a, '/pidrone/coordination/tags', table(2, true));
+  // In a real run the table's tag comes from a camera sighting, which also reveals it on the map.
+  const sighting = tagMap(1.5, 6, 200, 3);
+  sighting.observed = [{ secs: Math.ceil(app.Date.now() / 1000) + 1, nsecs: 0 }];
+  app.receive(b, '/pidrone/apriltag/map', sighting);
+  assert.deepEqual(Array.from(app.fleetMap.mappedTags(), tag => [tag.zone, tag.x, tag.attached]), [['PAYLOAD', 2, true]]);
+  app.advanceTime(1501);
+  app.receive(b, '/pidrone/coordination/tags', table(2.5));
+  assert.deepEqual(Array.from(app.fleetMap.mappedTags(), tag => [tag.x, tag.attached]), [[2.5, false]]);
   b.disconnect();
   assert.equal(app.fleetMap.mappedTags().length, 0);
 });
 
-test('routine execution synchronizes start for one or two drones', async () => {
-  let released, sends = [];
-  const context = vm.createContext({ document: { addEventListener() {} },
-    awaitSyncStart(ids) { released = ids; }, confirmSyncStart() {} });
+test('routine tags are revealed by camera sightings, stage paths and proximity', () => {
+  const app = dashboard();
+  const a = app.connect('drone1'), b = app.connect('drone2');
+  const now = () => app.Date.now() / 1000;  // the dashboard's (fake) clock
+  const table = () => ({ header: { frame_id: 'map' }, tag_ids: [0, 1], tag_x: [1.5, 2], tag_y: [2.25, 3.2],
+    tag_observed: [{ secs: 100, nsecs: 0 }, { secs: 100, nsecs: 0 }], payload_attached: false });
+  const cameraMap = (id, observed, time) => ({
+    header: { stamp: { secs: time, nsecs: 0 }, frame_id: 'map' }, tag_ids: [id], zones: ['TAG'],
+    positions: [{ x: 9, y: 9, z: 0 }], sample_counts: [3], observed: [{ secs: Math.floor(observed), nsecs: Math.round((observed % 1) * 1e9) }] });
+  const path = (xy, time) => ({ header: { stamp: { secs: time, nsecs: 0 }, frame_id: 'map' },
+    poses: xy.map(([x, y]) => ({ pose: { position: { x, y, z: 1 } } })) });
+  let fusedTime = 10;
+  const fused = (x, y) => ({ header: { stamp: { secs: fusedTime++, nsecs: 0 }, frame_id: 'map' },
+    pose: { pose: { position: { x, y, z: 1 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
+  const shown = () => Array.from(app.fleetMap.mappedTags(), tag => [tag.id, tag.x, tag.y]);
+  app.receive(a, '/pidrone/coordination/tags', table());
+  assert.deepEqual(shown(), [], 'both tags hidden when the routine starts');
+  // A camera sighting from before the routine started does not reveal.
+  app.receive(b, '/pidrone/apriltag/map', cameraMap(1, now() - 30, 1));
+  assert.deepEqual(shown(), []);
+  // The takeoff path (vertical only) does not reveal the payload.
+  app.receive(a, '/pidrone/routine/path', path([[1, 1], [1, 1]], 2));
+  assert.deepEqual(shown(), []);
+  // Drone2's camera confirms the drop-off: it appears at the TABLE position, not the camera's.
+  app.advanceTime(1000);
+  app.receive(b, '/pidrone/apriltag/map', cameraMap(1, now() + 1, 3));
+  app.receive(a, '/pidrone/coordination/tags', table());
+  assert.deepEqual(shown(), [[1, 2, 3.2]]);
+  // It stays shown even after that camera's map is cleared.
+  delete app.fleetMap.tagReports.drone2;
+  app.receive(a, '/pidrone/coordination/tags', table());
+  assert.deepEqual(shown(), [[1, 2, 3.2]]);
+  // The first horizontal move (centering) reveals the never-seen payload.
+  app.receive(a, '/pidrone/routine/path', path([[1, 1], [1.5, 1]], 4));
+  assert.deepEqual(shown(), [[0, 1.5, 2.25], [1, 2, 3.2]]);
+  // The routine ends (no table); the next routine hides everything again.
+  app.advanceTime(1501);
+  assert.deepEqual(shown(), []);
+  app.receive(a, '/pidrone/coordination/tags', table());
+  assert.deepEqual(shown(), [], 'a new routine starts hidden');
+  // Never-seen drop-off: revealed once the drones' midpoint is within 1 m of it.
+  app.receive(a, '/pidrone/localization/fused_10hz', fused(1.0, 1.0));
+  app.receive(b, '/pidrone/localization/fused_10hz', fused(1.8, 1.0));
+  assert.deepEqual(shown(), [], 'midpoint 2.3 m away');
+  app.receive(a, '/pidrone/localization/fused_10hz', fused(1.6, 2.6));
+  app.receive(b, '/pidrone/localization/fused_10hz', fused(2.4, 2.6));
+  assert.deepEqual(shown(), [[1, 2, 3.2]], 'midpoint 0.6 m away');
+});
+
+test('the run start uses drone time, so a laptop clock behind the drones cannot reveal early', () => {
+  const app = dashboard();
+  const a = app.connect('drone1'), b = app.connect('drone2');
+  const laptop = app.Date.now() / 1000;
+  const droneStart = laptop + 120;  // the drones' clocks run 2 minutes ahead of this laptop
+  const table = { header: { frame_id: 'map', stamp: { secs: droneStart, nsecs: 0 } }, tag_ids: [0], tag_x: [1.5],
+    tag_y: [2.25], tag_observed: [{ secs: droneStart, nsecs: 0 }], payload_attached: false };
+  const seen = observed => ({ header: { stamp: { secs: 1, nsecs: 0 }, frame_id: 'map' }, tag_ids: [0], zones: ['PAYLOAD'],
+    positions: [{ x: 9, y: 9, z: 0 }], sample_counts: [3], observed: [{ secs: observed, nsecs: 0 }] });
+  app.receive(a, '/pidrone/coordination/tags', table);
+  app.receive(b, '/pidrone/apriltag/map', seen(droneStart - 10));  // seen 10 s before the run (drone time)
+  app.receive(a, '/pidrone/coordination/tags', table);
+  assert.deepEqual(app.fleetMap.mappedTags(), [], 'a pre-run sighting stays hidden despite the laptop clock');
+  const later = seen(droneStart + 3);
+  later.header.stamp.secs = 2;
+  app.receive(b, '/pidrone/apriltag/map', later);
+  app.receive(a, '/pidrone/coordination/tags', table);
+  assert.deepEqual(Array.from(app.fleetMap.mappedTags(), tag => [tag.id, tag.x]), [[0, 1.5]],
+    'a sighting during the run reveals it at the table position');
+});
+
+test('routine execution targets active drones and waits for readiness', async () => {
+  let sends = [];
+  const context = vm.createContext({ document: { addEventListener() {} } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/routines.js'), 'utf8'), context);
   const Runner = vm.runInContext('RoutineRunner', context);
   for (const ids of [[], ['drone1'], ['drone2'], ['drone1', 'drone2']]) {
-    released = null;
     const runner = Object.create(Runner.prototype);
     Object.assign(runner, { select: { value: 'prototype_1.py' },
       args: { value: '--fly --distance .3' },
@@ -2009,13 +2021,10 @@ test('routine execution synchronizes start for one or two drones', async () => {
         execute(script, args) { sends.push({ id, script, args }); } })),
       async run(label, targets, action) { return Promise.allSettled(targets.map(action)); } });
     await runner.execute();
-    assert.deepEqual(released ? Array.from(released) : [], ids);
     assert.deepEqual(sends, ids.map(id => ({ id, script: 'prototype_1.py', args: '--fly --distance .3' })));
     sends = [];
-    released = null;
     if (ids.length) runner.terminals.find(terminal => terminal.id === ids[0]).ready = false;
     await runner.execute();
     assert.deepEqual(sends, [], 'wait for every active drone before executing');
-    assert.equal(released, null);
   }
 });

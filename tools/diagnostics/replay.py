@@ -20,7 +20,6 @@ from pathlib import Path
 import sys
 
 import numpy as np
-from rosbags.typesys import Stores, get_typestore, get_types_from_msg
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 from localization.ekf import ErrorStateEKF, _array
@@ -28,33 +27,9 @@ from localization.ekf_native import imu_means
 from localization.rotations import quaternion_matrix, quaternion_multiply
 from localization.ekf_replay import DelayedEKF
 from localization.ekf_sensors import FloorCamera, FloorRange, UwbTag, mounting_rotation
-from capture import read_ekf_events
+from capture import CaptureDecoder, read_ekf_events
 
 UWB_TOPIC = '/pidrone/localization/uwb'
-
-
-class CaptureDecoder:
-    def __init__(self):
-        self.store = get_typestore(Stores.EMPTY)
-        self.schemas = {}
-
-    def decode(self, record):
-        name = record['type'].replace('/', '/msg/', 1)
-        key = (name, record['md5sum'])
-        if key not in self.schemas:
-            self.store.register(get_types_from_msg(record['definition'], name))
-            if self.store.generate_msgdef(name)[1] != record['md5sum']:
-                raise ValueError('Recorded schema MD5 mismatch: ' + name)
-            self.schemas[key] = record['definition']
-        elif self.schemas[key] != record['definition']:
-            raise ValueError('Recorded schema changed without an MD5 change')
-        message = self.store.deserialize_ros1(record['payload'], name)
-        header = getattr(message, 'header', None)
-        if header is not None:
-            stamp = header.stamp.sec*10**9 + header.stamp.nanosec
-            if stamp != record['header_stamp_ns']:
-                raise ValueError('Recorded header disagrees with payload timestamp')
-        return message
 
 
 class Replay:

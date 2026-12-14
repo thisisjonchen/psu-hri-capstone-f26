@@ -25,6 +25,12 @@ from localization.fusion import anchor_outline
 from localization.rotations import quaternion_matrix
 from localization.uwb_velocity import UwbVelocityCheck
 
+# The laptop dashboard and peer relay read these copies through rosbridge, which decodes every
+# message it receives before throttling; full-rate topics cost it about half a core.
+SLOW_PERIOD_S = 0.1  # 10 Hz copies of state, odometry and the room pose
+SLOW_TOPICS = {'state': 'pidrone/state_10hz', 'odom': 'pidrone/localization/odometry_10hz',
+               'pose': 'pidrone/localization/fused_10hz'}
+
 
 class FusionLocalizationNode(object):
     def __init__(self):
@@ -75,6 +81,10 @@ class FusionLocalizationNode(object):
         self.state_pub = rospy.Publisher('pidrone/state', State, queue_size=1, tcp_nodelay=True)
         self.pose_pub = rospy.Publisher('pidrone/localization/fused', PoseWithCovarianceStamped, queue_size=1)
         self.odom_pub = rospy.Publisher('pidrone/localization/odometry', Odometry, queue_size=1)
+        self.slow_pubs = {'state': rospy.Publisher(SLOW_TOPICS['state'], State, queue_size=1),
+                          'odom': rospy.Publisher(SLOW_TOPICS['odom'], Odometry, queue_size=1),
+                          'pose': rospy.Publisher(SLOW_TOPICS['pose'], PoseWithCovarianceStamped, queue_size=1)}
+        self.slow_stamp = None
         self.status_pub = rospy.Publisher('pidrone/localization/fusion_status', DiagnosticArray, queue_size=1)
         self.local_pub = rospy.Publisher('pidrone/localization/local_ready', Bool, queue_size=1)
         self.ready_pub = rospy.Publisher('pidrone/localization/ready', Bool, queue_size=1)
@@ -357,23 +367,32 @@ class FusionLocalizationNode(object):
         self.state_pub.publish(state)
         self.ekf_published_stamp = stamp
         self.state_stamp = state.header.stamp.to_sec()
-        if not local_ready:
-            return
-        limited = copy(odometry)
-        limited.pose = pose
-        self.odom_pub.publish(limited)
-        p = pose.pose.position
-        z = p.z + self.floor_z
-        self.broadcaster.sendTransform((p.x, p.y, z), quaternion, odometry.header.stamp,
-                                       self.body_frame, self.frame)
-        if ready:
-            room = PoseWithCovarianceStamped()
-            room.header = odometry.header
-            room.pose = pose
-            if self.floor_z:
-                room.pose = deepcopy(pose)
-                room.pose.pose.position.z = z
-            self.pose_pub.publish(room)
+        copies = {'state': state}
+        if local_ready:
+            limited = copy(odometry)
+            limited.pose = pose
+            self.odom_pub.publish(limited)
+            copies['odom'] = limited
+            p = pose.pose.position
+            z = p.z + self.floor_z
+            self.broadcaster.sendTransform((p.x, p.y, z), quaternion, odometry.header.stamp,
+                                           self.body_frame, self.frame)
+            if ready:
+                room = PoseWithCovarianceStamped()
+                room.header = odometry.header
+                room.pose = pose
+                if self.floor_z:
+                    room.pose = deepcopy(pose)
+                    room.pose.pose.position.z = z
+                self.pose_pub.publish(room)
+                copies['pose'] = room
+        # After the full-rate topics, so flight consumers never wait on a copy. One copy of each
+        # per SLOW_PERIOD_S of EKF time, all from the same update (matching timestamps); an earlier
+        # stamp (a restarted estimate) publishes at once instead of waiting for the old clock.
+        if self.slow_stamp is None or not 0 <= stamp - self.slow_stamp < SLOW_PERIOD_S:
+            self.slow_stamp = stamp
+            for name, msg in copies.items():
+                self.slow_pubs[name].publish(msg)
 
 
 def main():

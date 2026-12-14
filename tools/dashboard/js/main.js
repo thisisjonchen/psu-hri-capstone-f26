@@ -2,6 +2,7 @@
 
 const roomFrame = frame => typeof frame === 'string' ? frame.replace(/^\/+/, '') : '';
 const droneColor = id => id === 'drone1' ? '#0072b2' : '#d55e00';
+const tagZones = { 0: 'PAYLOAD', 1: 'DROP_OFF' }; // apriltag_detection_drone
 function roomTick(value, index, ticks) {
   // Exact viewport limits can land very close to the first/last regular tick.
   const direction = index === 0 ? 1 : index === ticks.length - 1 ? -1 : 0;
@@ -23,6 +24,8 @@ class FleetMap {
     this.anchorReports = {};
     this.anchorStamps = {};
     this.tagReports = {};
+    this.tagTables = {};
+    this.tagSession = null; // the running routine's display-only tag reveals (revealedRoutineTags)
     this.routinePaths = {};
     this.layoutUsable = false;
     const datasets = Object.keys(drones).flatMap(id => [0, 1, 2].map(segment => ({
@@ -197,6 +200,7 @@ class FleetMap {
           Object.values(drones).forEach(drone => { drone.fusedMarker = []; });
           this.chart.data.datasets.filter(dataset => dataset.droneId).forEach(dataset => { dataset.data = []; });
           this.tagReports = {};
+          this.tagTables = {};
         }
         this.room = candidate;
         this.targets = {};
@@ -250,6 +254,10 @@ class FleetMap {
       return [points[i - 1], points[i + 1]].every(neighbor =>
         neighbor.x === point.x && neighbor.y === point.y && Number.isFinite(neighbor.z) && neighbor.z > point.z);
     });
+    // A horizontal move during a routine (centering or the pick-up sweep) reveals the payload.
+    if (this.tagSession && points.some(p => p.x !== points[0].x || p.y !== points[0].y)) {
+      this.tagSession.horizontalMove = true;
+    }
     this.routinePaths[id] = { frame, stamp: time, receivedAt: Date.now(),
       room: previous && time === previous.stamp ? previous.room : null,
       dip: dip ? { x: dip.x, y: dip.y, z: dip.z } : null,
@@ -317,14 +325,72 @@ class FleetMap {
         !points.every(point => point && [point.x, point.y, point.z].every(Number.isFinite))) return;
     const previous = this.tagReports[id];
     if (previous && stamp <= previous.stamp) return;
+    const observed = Array.isArray(message.observed) ? message.observed : [];
     this.tagReports[id] = { frame, stamp, tags: tags.map((tag, i) => ({
-      id: tag, zone: zones[i], x: points[i].x, y: points[i].y
+      id: tag, zone: zones[i], x: points[i].x, y: points[i].y,
+      observed: observed[i] ? observed[i].secs + observed[i].nsecs / 1e9 : NaN
+    })) };
+    this.render();
+  }
+
+  // Display only: during a routine, a tag in its table (simulated or not) is drawn only once
+  // revealed, then stays revealed for the run at the table's own position. Revealed by a
+  // drone's camera map confirming that tag after the routine started; the payload also by
+  // the routine's first horizontal move (centering, or the pick-up sweep when no centering
+  // was needed); the drop-off also once the drones' midpoint is within 1 m of it.
+  // Nothing here reaches the drones.
+  revealedRoutineTags(table) {
+    // The run start in drone time (the routine table's own stamp), so camera image times
+    // compare on the same clock; Date.now() only if the table carries no stamp.
+    const session = this.tagSession || (this.tagSession = {
+      started: Number.isFinite(table.stamp) && table.stamp > 0 ? table.stamp : Date.now() / 1000,
+      revealed: new Set() });
+    const revealed = session.revealed;
+    Object.keys(drones).forEach(id => {
+      const report = this.tagReports[id];
+      if (drones[id].connected && report) {
+        report.tags.forEach(tag => {
+          if (tag.observed >= session.started) revealed.add(tag.id);
+        });
+      }
+    });
+    if (session.horizontalMove) revealed.add(0);
+    const dropOff = table.tags.find(tag => tag.id === 1);
+    const pair = ['drone1', 'drone2'].map(id => drones[id]).filter(drone => drone && drone.connected &&
+      drone.fusedPose && Date.now() - drone.fusedReceivedAt <= 1000).map(drone => drone.fusedPose.pose.pose.position);
+    if (dropOff && pair.length === 2 &&
+        Math.hypot((pair[0].x + pair[1].x) / 2 - dropOff.x, (pair[0].y + pair[1].y) / 2 - dropOff.y) <= 1) {
+      revealed.add(1);
+    }
+    return revealed;
+  }
+
+  // A running routine's shared tag table (see Drone.tag_xy).
+  updateTagTable(id, message) {
+    const ids = message.tag_ids, xs = message.tag_x, ys = message.tag_y;
+    const frame = roomFrame(message.header && message.header.frame_id);
+    if (!frame || ![ids, xs, ys].every(Array.isArray) || ids.length !== xs.length || ids.length !== ys.length ||
+        !ids.every(tag => Number.isInteger(tag) && tag >= 0) || ![...xs, ...ys].every(Number.isFinite)) return;
+    const attached = message.payload_attached === true;
+    const stamp = message.header && message.header.stamp;
+    this.tagTables[id] = { frame, receivedAt: Date.now(), stamp: stamp ? stamp.secs + stamp.nsecs / 1e9 : NaN,
+      tags: ids.map((tag, i) => ({
+      id: tag, zone: tagZones[tag] || 'TAG', x: xs[i], y: ys[i], attached: attached && tag === 0
     })) };
     this.render();
   }
 
   mappedTags() {
     if (!this.room || !this.layoutUsable) return [];
+    // The leader's table is authoritative; drone2's stands in while drone1 is disconnected.
+    const table = ['drone1', 'drone2'].map(id => drones[id] && drones[id].connected && this.tagTables[id])
+      .find(table => table && Date.now() - table.receivedAt <= 1500 && table.frame === this.room.frame);
+    if (table) {
+      const revealed = this.revealedRoutineTags(table);
+      return table.tags.filter(tag => revealed.has(tag.id)).sort((a, b) => a.id - b.id);
+    }
+    this.tagSession = null; // no routine table: the next routine starts with every tag hidden
+    // Without a routine, show each camera's own map.
     const groups = new Map();
     Object.keys(drones).forEach(id => {
       const report = this.tagReports[id];
@@ -352,7 +418,8 @@ class FleetMap {
     ctx.beginPath(); ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top); ctx.clip();
     ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     this.mappedTags().forEach(tag => {
-      const text = tag.zone + ' · Tag ' + tag.id + ' (' + tag.x.toFixed(2) + ', ' + tag.y.toFixed(2) + ')';
+      const text = tag.zone + ' · Tag ' + tag.id + ' (' + tag.x.toFixed(2) + ', ' + tag.y.toFixed(2) + ')' +
+        (tag.attached ? ' · picked up' : '');
       const px = chart.scales['room-x'].getPixelForValue(tag.x);
       const py = chart.scales['room-y'].getPixelForValue(tag.y);
       const x = Math.min(area.right - ctx.measureText(text).width - 4, Math.max(area.left + 4, px + 10));
@@ -495,7 +562,7 @@ class FleetMap {
       const path = this.routinePaths[id];
       const dip = route.data.length && path && path.dip;
       [[marker, 'Drone ' + id.slice(-1), -12], [dataset.data[0], 'D' + id.slice(-1) + ' target', -12],
-        [route.data[0], 'D' + id.slice(-1) + ' Home', 18],
+        [route.data[0], 'D' + id.slice(-1) + ' path start', 18],
         [dip, dip && 'D' + id.slice(-1) + ' dip · ' + dip.z.toFixed(2) + ' m', -12]].forEach(([point, label, offset]) => {
         if (!point) return;
         const p = this.targetPixel(point);
@@ -615,6 +682,7 @@ class FleetMap {
     delete this.anchorReports[id];
     delete this.anchorStamps[id];
     delete this.tagReports[id];
+    delete this.tagTables[id];
     delete this.routinePaths[id];
     this.refreshAnchors();
   }
@@ -639,7 +707,6 @@ class DroneSession {
     this.preflightReceivedAt = null;
     this.preflightStamp = null;
     this.preflightReady = false;
-    this.routineReadyAt = null;
     this.root = document.getElementById(id);
     this.ros = null;
     this.publishers = {};
@@ -916,7 +983,6 @@ class DroneSession {
   }
 
   disconnect(status = 'Disconnected') {
-    if (syncStart && syncStart.ids.includes(this.id)) awaitSyncStart(null);
     clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.waitUntil = 0;
@@ -949,9 +1015,6 @@ class DroneSession {
     publisher('roomTarget', '/pidrone/desired/room_target', 'geometry_msgs/PoseStamped');
     publisher('cancelRoomTarget', '/pidrone/desired/cancel_room_target', 'std_msgs/Empty');
     publisher('reset', '/pidrone/reset_transform', 'std_msgs/Empty');
-    publisher('routineStart', '/pidrone/routine/start', 'std_msgs/Empty');
-    // ROSLIB advertises on first publish, and the routine would miss that first start.
-    this.publishers.routineStart.advertise();
     this.publish('heartbeat', {});
     this.heartbeat = setInterval(() => this.publish('heartbeat', {}), 1000);
 
@@ -963,7 +1026,10 @@ class DroneSession {
     subscribe('/pidrone/apriltag/detections', 'pidrone_pkg/TagDetection', message => this.updateDetection(message),
       { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/apriltag/map', 'pidrone_pkg/TagMap', message => fleetMap.updateTagMap(this.id, message));
-    subscribe('/pidrone/localization/fused', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),
+    subscribe('/pidrone/coordination/tags', 'pidrone_pkg/TagTable', message => fleetMap.updateTagTable(this.id, message));
+    // 10 Hz copies (fusion_node SLOW_TOPICS): rosbridge decodes every message it receives before
+    // throttling, so subscribing to the full-rate topics costs the drone about half a core.
+    subscribe('/pidrone/localization/fused_10hz', 'geometry_msgs/PoseWithCovarianceStamped', message => this.updateFusion(message),
       { throttle_rate: 200, queue_length: 1 });
     subscribe('/pidrone/localization/generation', 'std_msgs/UInt32', message => {
       if (!Number.isInteger(message.data)) return;
@@ -975,6 +1041,7 @@ class DroneSession {
         delete fleetMap.anchorStamps[this.id];
         delete fleetMap.anchorReports[this.id];
         delete fleetMap.tagReports[this.id];
+        delete fleetMap.tagTables[this.id];
         fleetMap.refreshAnchors();
       }
       this.fusionGeneration = message.data;
@@ -1002,6 +1069,7 @@ class DroneSession {
       battery.classList.toggle('alert-success', message.vbat > 14);
     }, { throttle_rate: 500, queue_length: 1 });
     subscribe('/pidrone/mode', 'pidrone_pkg/Mode', message => {
+      if (message.mode === 'DISARMED') this.landRequested = false;
       const mode = this.field('flightMode');
       const changed = mode.textContent !== message.mode;
       if (changed) {
@@ -1040,12 +1108,6 @@ class DroneSession {
         status.title = 'Preflight unavailable';
       }
       this.refreshPreflight();
-      releaseSyncStart();
-    });
-
-    subscribe('/pidrone/routine/ready', 'std_msgs/Empty', () => {
-      this.routineReadyAt = Date.now();
-      releaseSyncStart();
     });
     subscribe('/pidrone/range', 'sensor_msgs/Range', message => {
       const time = this.time(message);
@@ -1059,7 +1121,7 @@ class DroneSession {
       this.field('height').textContent = valid ? message.range.toFixed(2) + ' m' : '—';
       this.updateVerticalSpeed(time, valid ? message.range : NaN);
     });
-    subscribe('/pidrone/state', 'pidrone_pkg/State', message => {
+    subscribe('/pidrone/state_10hz', 'pidrone_pkg/State', message => {
       const velocity = message.twist_with_covariance.twist.linear;
       const speed = Math.hypot(velocity.x, velocity.y);
       this.field('speed').textContent = Number.isFinite(speed) ? speed.toFixed(2) + ' m/s' : '—';
@@ -1179,43 +1241,7 @@ function connectDrone(id) {
   });
 }
 
-// Release the routines together once all selected drones report ready.
-let syncStart = null;
-function awaitSyncStart(ids) {
-  syncStart = ids && { ids: ids.slice(), dispatched: false, expires: Date.now() + 120000 };
-  if (ids) ids.forEach(id => { drones[id].routineReadyAt = null; });
-}
-function confirmSyncStart() {
-  if (syncStart) { syncStart.dispatched = true; releaseSyncStart(); }
-}
-function releaseSyncStart() {
-  if (!syncStart || !syncStart.dispatched) return;
-  if (Date.now() > syncStart.expires) { awaitSyncStart(null); return; }
-  const group = syncStart.ids.map(id => drones[id]);
-  if (!group.every(drone => drone.connected && drone.routineReadyAt !== null &&
-      Date.now() - drone.routineReadyAt >= 0 && Date.now() - drone.routineReadyAt <= 500 &&
-      drone.field('flightMode').textContent === 'DISARMED' && drone.modeReceivedAt !== null &&
-      Date.now() - drone.modeReceivedAt >= 0 && Date.now() - drone.modeReceivedAt <= 1500)) return;
-  const blocked = group.filter(drone => !drone.preflightReady || drone.preflightReceivedAt === null ||
-    Date.now() - drone.preflightReceivedAt < 0 || Date.now() - drone.preflightReceivedAt > 500);
-  if (blocked.length) {
-    group.forEach(drone => {
-      const message = blocked.includes(drone)
-        ? (drone.preflightReady ? 'Preflight unavailable' : drone.field('flightMode').title)
-        : 'Preflight ready · waiting to start';
-      drone.reportControlStatus(message, 'progress');
-    });
-    return;
-  }
-  syncStart = null;
-  group.forEach(drone => {
-    drone.publish('routineStart', {});
-    drone.reportControlStatus('Synchronized start sent', 'success');
-  });
-}
-
 function dispatch(action, target = currentTarget()) {
-  if (action === 'disarm' || action === 'stop') awaitSyncStart(null);
   const sessions = sessionsFor(target);
   const available = sessions.filter(drone => drone.connected);
   // Stop and disarm can still reach a remaining drone if its partner is offline.
@@ -1234,6 +1260,21 @@ function dispatch(action, target = currentTarget()) {
     else drone.reportControlStatus(label + ' command sent', 'success');
   });
   return targets;
+}
+
+// One request per drone until it disarms: a second Ctrl-C would interrupt the landing.
+function emergencyLand() {
+  routineRunner.terminals.filter(terminal => terminal.enabled).forEach(terminal => {
+    const drone = drones[terminal.id];
+    if (drone.landRequested) return;
+    drone.landRequested = true;
+    terminal.post('/api/land', {})
+      .then(() => drone.reportControlStatus('Emergency land sent', 'success'))
+      .catch(error => {
+        drone.landRequested = false;
+        drone.reportControlStatus('Emergency land failed · ' + error.message, 'error');
+      });
+  });
 }
 
 function stopHeldKeys() {
@@ -1319,6 +1360,12 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     stopHeldKeys();
     dispatch('disarm', 'both');
+    return;
+  }
+  if (key === 'x') {
+    event.preventDefault();
+    stopHeldKeys();
+    emergencyLand();
     return;
   }
   if (movementKeys[key]) {

@@ -69,7 +69,7 @@ class FusionNodeTest(unittest.TestCase):
         sys.modules['nav_msgs.msg'].Odometry = lambda: NS(header=NS(), child_frame_id='')
         sys.modules['pidrone_pkg.msg'].State = state
         sys.modules['pidrone_pkg.msg'].FlightReadiness = lambda: NS(
-            header=NS(stamp=Stamp(0), frame_id=''), mode='', paired=False, ready=False, reason='')
+            header=NS(stamp=Stamp(0), frame_id=''), mode='', ready=False, reason='')
         sys.modules['pidrone_pkg.msg'].Mode = sys.modules['pidrone_pkg.msg'].RC = NS
         sys.modules['geometry_msgs.msg'].TwistStamped = NS
         sys.modules['geometry_msgs.msg'].PoseStamped = NS
@@ -142,6 +142,48 @@ class FusionNodeTest(unittest.TestCase):
         self.assertEqual(len(self.messages['pidrone/state']), count)
         self.assertFalse(self.messages['pidrone/localization/local_ready'][-1].data)
 
+
+    def test_dashboard_copies_are_10hz_after_the_full_rate_topics_with_matching_stamps(self):
+        order = []
+        for name, pub in (('state', self.node.state_pub), ('odom', self.node.odom_pub),
+                          ('pose', self.node.pose_pub)):
+            pub.publish = lambda msg, name=name, publish=pub.publish: (order.append(name), publish(msg))
+        for name, pub in self.node.slow_pubs.items():
+            pub.publish = lambda msg, name=name, publish=pub.publish: (order.append(name + '_10hz'), publish(msg))
+        for _ in range(120):  # 2 s of EKF updates at 60 Hz
+            self.tick()
+            self.node.step()
+        full = dict((name, len(self.messages[topic])) for name, topic in (
+            ('state', 'pidrone/state'), ('odom', 'pidrone/localization/odometry'), ('pose', 'pidrone/localization/fused')))
+        slow = dict((name, self.messages[topic]) for name, topic in self.node.step.__globals__['SLOW_TOPICS'].items())
+        self.assertGreaterEqual(full['state'], 100, 'full rate is unchanged')
+        self.assertGreater(full['pose'], 0, 'the room pose is ready in this setup')
+        for name in ('state', 'odom', 'pose'):
+            with self.subTest(topic=name):
+                stamps = [m.header.stamp.to_sec() for m in slow[name]]
+                self.assertTrue(18 <= len(stamps) <= 21, '%d copies in 2 s' % len(stamps))
+                self.assertTrue(all(b - a >= .1 - 1e-9 for a, b in zip(stamps, stamps[1:])), 'at most 10 Hz')
+        self.assertEqual([m.header.stamp.to_sec() for m in slow['odom']],
+                         [m.header.stamp.to_sec() for m in slow['pose']], 'pose and odometry copies pair up')
+        # Within each update, every full-rate publish comes before any copy.
+        update = []
+        for name in order + ['state']:
+            if name == 'state' and update:
+                copies = [i for i, n in enumerate(update) if n.endswith('_10hz')]
+                self.assertTrue(not copies or all(not n.endswith('_10hz') for n in update[:copies[0]]))
+                self.assertTrue(not copies or all(n.endswith('_10hz') for n in update[copies[0]:]), update)
+                update = []
+            update.append(name)
+
+    def test_copies_follow_readiness(self):
+        self.node = type(self.node)()  # no anchors: local odometry only, no room pose
+        for _ in range(30):
+            self.tick(height=.05)
+            self.node.step()
+        topics = self.node.step.__globals__['SLOW_TOPICS']
+        self.assertGreater(len(self.messages[topics['odom']]), 0)
+        self.assertEqual(self.messages[topics['pose']], [], 'no room-pose copy before the room pose is ready')
+        self.assertEqual(self.messages['pidrone/localization/fused'], [])
 
     def report_anchors(self, shift=0, count=4):
         msg = Layout()
@@ -558,7 +600,7 @@ class FusionNodeTest(unittest.TestCase):
         controller.room_ready_callback(NS(data=False))
         report = controller.flight_readiness()
         self.assertTrue(report.ready)
-        self.assertFalse(report.paired)
+        self.assertFalse(hasattr(report, 'paired'), 'the paired field was removed')
         self.assertEqual(report.header.stamp.to_sec(), self.ros_now)
         self.ros_now += .51
         self.assertEqual(controller.flight_readiness().reason, 'local_estimate_unavailable')
@@ -644,6 +686,26 @@ class FusionNodeTest(unittest.TestCase):
         # 0.15 m above the 0.35 m target and climbing: the cascade reduces throttle.
         self.assertAlmostEqual(controller.altitude.target, .35)
         self.assertLess(command[3], controller.altitude.hover_throttle)
+
+    def test_takeoff_height_survives_the_flying_reset_and_a_relative_target_cancels_the_ramp(self):
+        controller = self.controller()
+        current = state()
+        current.header.stamp = Stamp(self.ros_now)
+        current.pose_with_covariance.pose.orientation.w = 1
+        current.pose_with_covariance.pose.position.z = .05
+        controller.current_state_callback(current)
+        controller.takeoff_height_callback(NS(data=.75))  # sent before arming
+        controller.current_mode = 'ARMED'
+        controller.current_mode_callback(NS(mode='FLYING'))
+        self.assertAlmostEqual(controller.desired_position.z, .75, msg='the FLYING reset keeps the takeoff height')
+        self.ros_now += 1
+        controller.step()
+        self.assertAlmostEqual(controller.altitude.target, .05 + controller.altitude.takeoff_rate,
+                               msg='climbs on the takeoff ramp toward the takeoff height')
+        controller.desired_pose_callback(NS(position=NS(x=0, y=0, z=-.25)))
+        self.assertIsNone(controller.altitude.takeoff, 'a relative target cancels the ramp')
+        controller.step()
+        self.assertAlmostEqual(controller.altitude.target, .5)
 
     def test_manual_velocity_expires_before_output_and_reset_clears_yaw(self):
         controller = self.controller()

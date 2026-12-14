@@ -181,37 +181,27 @@ class TerminalBridgeTest(unittest.TestCase):
                 client.exec_command.assert_not_called()
 
 
+REAL_SEND_OR_SKIP = peer_relay.Client.send_or_skip  # the tests patch Client itself
+
+
+def real_send_or_skip(client):
+    """Give a mocked relay Client the real skip-on-stall send, over its mocked send()."""
+    client.socket.transport = None
+    client.skipped = 0
+    client.send_or_skip = lambda message: REAL_SEND_OR_SKIP(client, message)
+
+
 class PeerRelayLifecycleTest(unittest.TestCase):
-    def test_reports_which_drone_sensor_stamp_failed_the_age_check(self):
-        for topic, stamp, reason in (
-                ('pose', 99, '1.000 s old'), ('odom', 101, '1.000 s ahead of the laptop clock'),
-                ('anchors', 0, 'invalid')):
-            with self.subTest(topic=topic):
-                snapshot = {key: ({'header': {'stamp': {'secs': 100, 'nsecs': 0}},
-                                   'data': True}, 19.9) for key in peer_relay.TOPICS}
-                snapshot[topic][0]['header']['stamp']['secs'] = stamp
-                with self.assertRaisesRegex(peer_relay.SensorTimeError,
-                                            f'drone2 {topic} timestamp.*{reason}.*received 0.100 s ago'):
-                    peer_relay.read_state('drone2', snapshot, 100., 20., .5)
-
-    def test_preflight_requires_both_modes_to_be_fresh_and_disarmed(self):
-        def snapshot(mode, received=19.9):
-            return {'mode': ({'mode': mode}, received)}
-
-        self.assertTrue(peer_relay.both_disarmed([snapshot('DISARMED')] * 2, 20.))
-        for peer in ({}, snapshot('DISARMED', 19.), snapshot('ARMED'), snapshot('FLYING')):
-            with self.subTest(peer=peer):
-                self.assertFalse(peer_relay.both_disarmed([snapshot('DISARMED'), peer], 20.))
-
     def test_waits_for_pair_skips_invalid_data_and_reconnects_after_loss(self):
         stop = threading.Event()
         sockets = [mock.MagicMock() for _ in range(5)]
         clients = [mock.Mock() for _ in sockets]
         for client in clients:
             client.snapshot.return_value = {}
+            client.delays = []  # no plan statuses, so no clock offset is sent
             client.start = mock.AsyncMock()
-            client.set_preview = mock.AsyncMock()
             client.send = mock.AsyncMock()
+            real_send_or_skip(client)
         # First attempt: drone2 is offline. Second: valid pair, then a lost
         # connection. Third: both reconnect with new telemetry subscriptions.
         clients[1].snapshot.side_effect = [{}, {}, RuntimeError('connection lost')]
@@ -219,7 +209,6 @@ class PeerRelayLifecycleTest(unittest.TestCase):
         attempts = [sockets[0], OSError('drone2 offline')] + sockets[1:]
         with mock.patch('websockets.asyncio.client.connect', side_effect=attempts) as connect, \
                 mock.patch.object(peer_relay, 'Client', side_effect=clients), \
-                mock.patch.object(peer_relay, 'both_disarmed', return_value=True), \
                 mock.patch.object(peer_relay, 'peer_messages',
                                   side_effect=[ValueError('stale pose'), messages, messages]) as states:
             async def wait(_):
@@ -231,11 +220,10 @@ class PeerRelayLifecycleTest(unittest.TestCase):
         for call in connect.call_args_list:
             self.assertIn('proxy', call.kwargs)
             self.assertIsNone(call.kwargs['proxy'])
-            self.assertEqual(call.kwargs['happy_eyeballs_delay'], .25)
         clients[0].send.assert_not_called()
         for index, client in enumerate(clients[1:]):
             client.send.assert_called_once_with({
-                'op': 'publish', 'topic': peer_relay.PREVIEW_TOPIC,
+                'op': 'publish', 'topic': peer_relay.PEER_TOPIC,
                 'msg': messages[index % 2]})
         for socket in sockets:
             socket.__aexit__.assert_awaited_once()
@@ -254,39 +242,16 @@ class PeerRelayLifecycleTest(unittest.TestCase):
             delivered.set()
         for client, send in zip(clients, (blocked, healthy)):
             client.start = mock.AsyncMock()
-            client.set_preview = mock.AsyncMock()
             client.send = send
             client.snapshot.return_value = {}
+            client.delays = []
+            real_send_or_skip(client)
         async def wait(_):
             stop.set()
         with mock.patch('websockets.asyncio.client.connect', side_effect=[mock.MagicMock(), mock.MagicMock()]), \
                 mock.patch.object(peer_relay, 'Client', side_effect=clients), \
-                mock.patch.object(peer_relay, 'both_disarmed', return_value=True), \
                 mock.patch.object(peer_relay, 'peer_messages', return_value=[{}, {}]), \
                 mock.patch.object(peer_relay.asyncio, 'sleep', side_effect=wait):
             peer_relay.run(stop)
         self.assertTrue(delivered.is_set())
         self.assertTrue(cancelled.is_set())
-
-    def test_relays_only_fresh_stages_while_airborne(self):
-        stop = threading.Event()
-        clients = [mock.Mock(start=mock.AsyncMock(), set_preview=mock.AsyncMock(), send=mock.AsyncMock())
-                   for _ in range(2)]
-        progress = {'data': '{"run_id":"same-run","stamp":123,"completed":2,"aborted":false}'}
-        clients[0].snapshot.side_effect = lambda: {'stage': (progress, peer_relay.time.monotonic())}
-        clients[1].snapshot.side_effect = lambda: {
-            'stage': ({'data': 'stale'}, peer_relay.time.monotonic() - peer_relay.STATE_TIMEOUT - 1)}
-
-        async def wait(_):
-            stop.set()
-
-        with mock.patch('websockets.asyncio.client.connect', side_effect=[mock.MagicMock(), mock.MagicMock()]), \
-                mock.patch.object(peer_relay, 'Client', side_effect=clients), \
-                mock.patch.object(peer_relay, 'both_disarmed', return_value=False), \
-                mock.patch.object(peer_relay, 'peer_messages') as previews, \
-                mock.patch.object(peer_relay.asyncio, 'sleep', side_effect=wait):
-            peer_relay.run(stop)
-        previews.assert_not_called()
-        clients[0].send.assert_not_awaited()
-        clients[1].send.assert_awaited_once_with(
-            {'op': 'publish', 'topic': peer_relay.PEER_STAGE_TOPIC, 'msg': progress})

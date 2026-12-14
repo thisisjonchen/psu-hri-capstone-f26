@@ -1,12 +1,17 @@
-# Minimum starting lane spacing along map X for Out and Back (m).
-min_distance: 0.85
-# Vertical drop between the drone and payload attachment points (m), for planning.
-# Taut equal ropes meeting below the midpoint are about 0.707 m each before knots.
+# Paired flight. Distances in meters.
+# The drone spacing D is measured when a paired routine starts (actions.measure_spacing).
+# For a pickup, place the drones the hook spacing apart: 0.762 m (2.5 ft) on the board,
+# since each drone hovers above one hook.
+# Vertical cord drop from each drone's attachment point to its hook, for planning only;
+# it does not set altitude.
 payload_drop_m: 0.5
+# One cord runs from drone 1 down through both hooks and back up to drone 2, so both
+# legs carry equal tension and each drone lifts half the board. With the drones directly
+# above the hooks the legs are vertical: no lateral pull. A spacing error e tilts each
+# leg by about atan(e / 2 / payload_drop_m) and pulls the drones together (too wide) or
+# apart (too narrow). Cord length = 2 * payload_drop_m + hook spacing, about
+# 1.762 m; allow extra for knots and fittings. The board is mounted out of the downward
+# range sensor's beam.
 
-# Maximum age for local readiness and confirmation to start a stage (s).
+# Maximum age of peer state and preflight reports (s).
 state_timeout_s: 0.5
-# Allow this age for peer localization only while both drones are disarmed (s).
-preflight_peer_timeout_s: 0.75
-# Land on a sustained lapse in staged coordination (s, measured from the peer's stamp).
-stage_loss_timeout_s: 1.5

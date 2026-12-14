@@ -265,21 +265,22 @@ private:
     }
     void publish_ready(bool value,const std::string& reason,const pals::Snapshot& s) {
         const ros::WallTime now=ros::WallTime::now();
-        const bool changed=reason!=last_ready_reason_;
-        if (changed) {
-            ROS_INFO("EKF: %s",reason.c_str());
-            last_ready_reason_=reason;
-        }
         if (!ready_sent_ || value!=last_ready_ || (now-ready_at_).toSec()>=.05) {
             std_msgs::Bool msg; msg.data=value; ready_pub_.publish(msg);
             ready_sent_=true; last_ready_=value; ready_at_=now;
         }
-        publish_status(value,reason,s,now,changed);
+        publish_status(value,reason,s,now);
     }
     void publish_status(bool value,const std::string& reason,const pals::Snapshot& s,
-                        const ros::WallTime& now,bool changed) noexcept {
+                        const ros::WallTime& now) noexcept {
         try {
-            if (!status_pub_.getNumSubscribers() || (!changed && (now-status_at_).toSec()<.5)) return;
+            if ((now-status_at_).toSec()<.5) return;
+            status_at_=now;
+            if (reason!=last_ready_reason_) {
+                ROS_INFO("EKF: %s",reason.c_str());
+                last_ready_reason_=reason;
+            }
+            if (!status_pub_.getNumSubscribers()) return;
             diagnostic_msgs::DiagnosticArray output;
             output.header.stamp=ros::Time::now();
             diagnostic_msgs::DiagnosticStatus status;
@@ -346,16 +347,13 @@ private:
             }
             output.status.push_back(status);
             status_pub_.publish(output);
-            status_at_=now;
         } catch (...) {}  // Diagnostics must not interrupt flight estimation.
     }
     void watchdog(const ros::WallTimerEvent&) {
         const auto s=snapshot(); std::string reason;
         const double now=ros::Time::now().toSec();
         const bool ready=s.ready(now,last_published_ ? last_output_ : s.filter,reason);
-        const bool lagging=s.initialized && now-s.origin_ns/1.e9-s.filter.stamp>profile_.delay+.35;
-        if (lagging && s.fault.empty()) reason="Delayed fusion is more than 0.35 seconds behind its horizon";
-        publish_ready(!failed_ && ready && !lagging,reason,s);
+        publish_ready(!failed_ && ready,reason,s);
     }
     void publish(const pals::Snapshot& s,std::int64_t stamp) {
         const double now=ros::Time::now().toSec(),age=now-stamp/1.e9;

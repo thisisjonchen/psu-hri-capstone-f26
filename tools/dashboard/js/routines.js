@@ -44,7 +44,6 @@ class RoutineTerminal {
     this.fit = null;
     this.socket = null;
     this.scripts = null;
-    this.pairedScripts = [];
     this.nodes = false;
     this.running = false;
     this.polling = false;
@@ -147,7 +146,6 @@ class RoutineTerminal {
       if (!response.ok) throw new Error(body.error || response.statusText);
       if (body.scripts) {
         this.scripts = body.scripts;
-        this.pairedScripts = body.paired_scripts || [];
       }
       if (body.nodes !== undefined) this.nodes = body.nodes;
       this.running = body.running;
@@ -164,7 +162,7 @@ class RoutineTerminal {
   }
 
   get ready() {
-    // The synchronized start reaches the routine over this drone's rosbridge.
+    // Paired routines also need this drone's rosbridge for the peer relay.
     return this.enabled && !!this.scripts && this.nodes && !this.running &&
       this.socket?.readyState === WebSocket.OPEN &&
       drones[this.id].connected;
@@ -269,16 +267,11 @@ class RoutineRunner {
     return this.terminals.filter(terminal => terminal.enabled);
   }
 
-  requiresPair(script, targets) {
-    return targets.some(terminal => terminal.pairedScripts?.includes(script));
-  }
-
   render() {
     const targets = this.active;
     const lists = targets.filter(terminal => terminal.scripts).map(terminal => terminal.scripts);
     // Offer only scripts available on every active drone.
-    const scripts = lists.length ? lists[0].filter(name =>
-      (!this.requiresPair(name, targets) || targets.length === 2) && lists.every(list => list.includes(name))) : [];
+    const scripts = lists.length ? lists[0].filter(name => lists.every(list => list.includes(name))) : [];
     const selected = this.select.value;
     if (scripts.join() !== Array.from(this.select.options, option => option.value).filter(Boolean).join()) {
       const options = scripts.map(name => new Option(routineLabel(name), name));
@@ -311,19 +304,10 @@ class RoutineRunner {
 
   async execute() {
     const script = this.select.value;
-    let args = this.args.value.trim();
+    const args = this.args.value.trim();
     const targets = this.active;
-    const paired = this.requiresPair(script, targets);
-    if (this.busy || !script || !targets.length || !targets.every(terminal => terminal.ready) ||
-        (paired && targets.length !== 2)) return;
-    if (paired) {
-      const runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-      args = (args + ' --run-id ' + runId).trim();
-    }
-    awaitSyncStart(targets.map(terminal => terminal.id));
-    const results = await this.run('Starting ' + routineLabel(script), targets, terminal => terminal.execute(script, args));
-    if (results.every(result => result.status === 'fulfilled')) confirmSyncStart();
-    else awaitSyncStart(null);
+    if (this.busy || !script || !targets.length || !targets.every(terminal => terminal.ready)) return;
+    await this.run('Starting ' + routineLabel(script), targets, terminal => terminal.execute(script, args));
   }
 
   restart() {

@@ -12,6 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sys
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import paramiko
@@ -25,6 +26,52 @@ sys.path.insert(0, str(ROOT))
 from calibration.calibration_service import AnchorCalibration
 import drones
 import peer_relay
+
+RUN_RECORDINGS = ROOT.parents[1] / 'recordings' / 'runs'
+MAX_RUN_RECORDING_S = 1800
+RUN_RECORDING_HZ = 10  # routine recordings keep about this many messages per topic (flight is unaffected)
+
+
+def record_run(drone, script, args):
+    """Record telemetry for each flight routine until it exits, in recordings/runs/.
+    With --log, also save the relay's status changes and the drone's routine log there."""
+    if '--fly' not in args.split():
+        return
+    sys.path.insert(0, str(ROOT.parent / 'diagnostics'))
+    from capture import record_ekf
+    started = time.time()
+    name = '%s_%s_%s' % (time.strftime('%Y%m%d_%H%M%S', time.localtime(started)), Path(script).stem, drone)
+    folder = RUN_RECORDINGS / name
+    log = '--log' in args.split()
+
+    def worker():
+        # record_ekf creates the folder, so relay lines are kept until it finishes.
+        relay = ['%.3f At start: %s' % (started, peer_relay.last_status)]
+        listener = lambda when, status: relay.append('%.3f %s' % (when, status))
+        if log:
+            peer_relay.status_listeners.append(listener)
+        try:
+            record_ekf(drone, MAX_RUN_RECORDING_S, folder, images=False, until_routine=True,
+                       max_hz=RUN_RECORDING_HZ)
+        except (OSError, RuntimeError, ValueError) as error:
+            logging.warning('Run recording %s failed: %s', name, error)
+        finally:
+            if log:
+                peer_relay.status_listeners.remove(listener)
+        if log:
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / 'relay.log').write_text('\n'.join(relay) + '\n', encoding='utf-8')
+                text = drones.fetch_routine_log(drone, script, started)
+                if text is None:
+                    logging.warning('%s wrote no routine log for %s', drone, name)
+                else:
+                    (folder / 'routine_log.jsonl').write_text(text, encoding='utf-8')
+                    logging.info('Saved routine log to %s', folder / 'routine_log.jsonl')
+            except (OSError, RuntimeError, ValueError) as error:
+                logging.warning('Routine log download for %s failed: %s', name, error)
+    logging.info('Recording %s to %s', drone, RUN_RECORDINGS / name)
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def release_dashboard_ports(port):
@@ -164,7 +211,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if not self.allowed():
             return
         headers = {'/api/calibration': 'X-Calibration-Request', '/api/execute': 'X-Routine-Request',
-                   '/api/nodes': 'X-Routine-Request', '/api/branches': 'X-Routine-Request'}
+                   '/api/nodes': 'X-Routine-Request', '/api/branches': 'X-Routine-Request',
+                   '/api/land': 'X-Routine-Request'}
         if self.path not in headers:
             self.send_error(404)
             return
@@ -182,6 +230,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return
             if self.path == '/api/execute':
                 drones.execute(request['drone'], request['script'], request['args'])
+                self.respond(200, {'started': True})
+                return
+            if self.path == '/api/land':
+                drones.land(request['drone'])
                 self.respond(200, {'started': True})
                 return
             if self.path == '/api/nodes':
@@ -286,6 +338,7 @@ def main():
         parser.exit(1, 'dashboard: %s\n' % error)
     logging.basicConfig(level=logging.INFO)
     handler = partial(DashboardHandler, directory=str(ROOT))
+    drones.routine_started = record_run
     with ThreadingHTTPServer(('127.0.0.1', args.port), handler) as server:
         server.calibration = AnchorCalibration(args.state)
         origins = ['http://localhost:%d' % args.port, 'http://127.0.0.1:%d' % args.port]

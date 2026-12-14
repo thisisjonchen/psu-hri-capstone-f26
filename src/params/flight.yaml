@@ -8,11 +8,8 @@ max_floor_height_m: 0.12
 # Routine battery thresholds (V).
 min_start_v: 15.2
 low_flight_v: 14.0
-# Disarm clearance above the measured floor and maximum routine disarm range (m).
+# Disarm clearance above the measured floor (m).
 land_disarm_clearance_m: 0.05
-max_disarm_height_m: 0.30
-# Time to wait for the dashboard's synchronized start (s).
-start_timeout_s: 30.0
 
 # Betaflight RC presets (us), in roll, pitch, yaw, throttle, AUX1–AUX4 order.
 rc:
@@ -22,7 +19,7 @@ rc:
 
 altitude:
   # Throttle (us) at hover and takeoff, ramp time to hover (s), and limits (us).
-  hover_throttle: 1550.0
+  hover_throttle: 1570.0
   takeoff_throttle: 1490.0
   takeoff_throttle_ramp_s: 2.0
   throttle_range: [1200.0, 1900.0]
@@ -30,18 +27,18 @@ altitude:
   height_p: 0.8
   rate_p: 1.43
   rate_i: 0.55
-  rate_i_limit: 0.71
+  rate_i_limit: 1.25
   # Vertical rates (m/s) and final approach transition height (m above the floor).
   climb_limit: 0.3
   descent_limit: 0.2
-  takeoff_rate: 0.15
+  takeoff_rate: 0.25
   landing_rate: 0.15
   landing_final_rate: 0.10
   landing_slow_height_m: 0.15
   # Climb-rate integral gain during final descent (1/s^2).
   landing_final_rate_i: 1.25
   # Limit for downward integral plus trim, blended in from slow height to full trim height (m/s^2).
-  landing_downward_correction_limit: 0.80
+  landing_downward_correction_limit: 1.34
   # Taper the hover-equivalent throttle reduction between these clearances in meters.
   landing_throttle_trim_us: 5.0
   landing_throttle_trim_start_height_m: 0.20
@@ -52,7 +49,7 @@ altitude:
 
 velocity:
   # Horizontal velocity PI (1/s and 1/s^2), shared by roll and pitch.
-  gain_p: 1.8
+  gain_p: 1.6
   gain_i: 0.50
   i_limit_deg: 3.0
   max_lean_deg: 5.0

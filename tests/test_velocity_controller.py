@@ -11,6 +11,7 @@ import unittest
 from collections import deque
 
 from flight.velocity_controller import VelocityController
+from flight.settings import load_flight_settings
 
 G = 9.80665
 RATE = 60.0
@@ -34,7 +35,7 @@ class SimulatedAxis(object):
 class Flight(object):
     def __init__(self, push_deg=(0.0, 0.0), delay=0.05, noise=0.03, controller=None, seed=1):
         self.axes = [SimulatedAxis(push_deg[0]), SimulatedAxis(push_deg[1])]
-        self.controller = controller or VelocityController()
+        self.controller = controller or VelocityController(**load_flight_settings()['velocity'])
         self.rng, self.delay, self.noise = random.Random(seed), delay, noise
         self.history = deque()
         self.now, self.velocities, self.commands = 10.0, [], []

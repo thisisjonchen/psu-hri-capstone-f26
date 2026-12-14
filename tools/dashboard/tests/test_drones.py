@@ -73,12 +73,16 @@ class ExecuteTest(unittest.TestCase):
                          "docker exec pidrone_pkg screen -S pidrone -p routine -X stuff "
                          "'^Upython -u ~/catkin_ws/src/pidrone_pkg/routines/prototype_1.py --fly --distance 0.25^M'")
 
-    def test_out_and_back_requires_run_id_before_dispatch(self):
-        with self.assertRaisesRegex(ValueError, 'missing its shared run ID'):
-            drones.execute('drone1', 'out_and_back.py', '--fly')
-        self.assertEqual(self.commands, [])
-        command = drones.routine_command('out_and_back.py', '--fly --run-id pair123')
-        self.assertTrue(command.endswith('/out_and_back.py --fly --run-id pair123'))
+    def test_emergency_land_interrupts_a_running_routine_or_starts_land(self):
+        self.running = 0  # the fake returns this status for the whole remote if-command
+        drones.land('drone1')
+        command = self.commands[-1]
+        self.assertTrue(command.startswith('if docker exec pidrone_pkg pgrep'))
+        then, otherwise = command.split('; then ')[1].split('; else ')
+        self.assertEqual(then, 'docker exec pidrone_pkg screen -S pidrone -p routine -X stuff ^C')
+        self.assertIn("stuff '^Upython -u ~/catkin_ws/src/pidrone_pkg/routines/land.py^M'", otherwise)
+        with self.assertRaises(ValueError):
+            drones.land('drone3')
 
     def test_rejects_unsafe_or_unavailable_requests(self):
         for drone, script, args in [('drone3', 'hover.py', ''),
@@ -131,7 +135,7 @@ class RoutineStatusTest(unittest.TestCase):
                 with mock.patch.object(drones, 'run', side_effect=run) as ssh:
                     if listed:
                         self.assertEqual(drones.status('drone1'),
-                                         {'scripts': ['a.py', 'z.py'], 'paired_scripts': [],
+                                         {'scripts': ['a.py', 'z.py'],
                                           'nodes': nodes, 'running': running})
                     else:
                         with self.assertRaisesRegex(RuntimeError, 'drone1 has no .*routines'):

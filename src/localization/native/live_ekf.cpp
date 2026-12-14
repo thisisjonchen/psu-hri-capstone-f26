@@ -344,6 +344,8 @@ bool Snapshot::range_ready(double now) const {
 bool Snapshot::ready(double now, const Filter& estimate, std::string& reason) const {
     const double current=now-origin_ns/1.e9;
     if (!fault.empty()) reason=fault;
+    else if (initialized && current-filter.stamp>delay+.35)
+        reason="Delayed fusion is more than 0.35 seconds behind its horizon";
     else if (!initialized && !uwb_reference_valid) reason="UWB room reference lost; restart localization on the floor";
     else if (waiting_for_uwb) reason="Initializing: waiting for enough valid UWB fixes";
     else if (!initialized) reason="Initializing: disarmed, still on floor, facing +Y with fresh ToF";

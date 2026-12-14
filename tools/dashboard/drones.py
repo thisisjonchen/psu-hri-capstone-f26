@@ -18,11 +18,11 @@ CONTAINER = 'pidrone_pkg'
 SESSION = 'pidrone'
 PACKAGE = '~/catkin_ws/src/pidrone_pkg'
 ROUTINES = PACKAGE + '/routines'
+LOGS = PACKAGE + '/logs'  # routines write --log files here (flight/run_log.py)
 START = 'bash ' + PACKAGE + '/boot/pals-start.sh'
 LIST_ROUTINES = 'ls -1 ' + ROUTINES
 CHECK_ROUTINE = 'docker exec %s pgrep -f "(^|[ /])[r]outines/[A-Za-z0-9_-]+[.]py([[:space:]]|$)"' % CONTAINER
 SCRIPT = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_-]*\.py$')
-PAIRED_SCRIPTS = frozenset(('out_and_back.py', 'paired_out_and_back.py'))
 # Arguments are typed into a screen window, so exclude quotes and screen/shell escapes.
 ARGS = re.compile(r'^[A-Za-z0-9 _.,:=+/@%-]*$')
 
@@ -35,6 +35,9 @@ Host drone1 drone2
     IdentitiesOnly yes
 '''
 
+
+# Called as routine_started(drone, script, args) after a routine starts; set by the server.
+routine_started = None
 
 _setup_lock = threading.Lock()
 _clients = {}
@@ -275,9 +278,7 @@ def status(drone):
     if not separator or flags not in ('0 0', '0 1', '1 0', '1 1'):
         raise RuntimeError('Invalid routine status from %s' % drone)
     nodes, running = flags.split()
-    names = script_names(scripts)
-    return {'scripts': names, 'paired_scripts': [name for name in names if name in PAIRED_SCRIPTS],
-            'nodes': nodes == '1', 'running': running == '1'}
+    return {'scripts': script_names(scripts), 'nodes': nodes == '1', 'running': running == '1'}
 
 
 def node_action(drone, action, on_progress=None):
@@ -302,16 +303,29 @@ def node_action(drone, action, on_progress=None):
     return lines[-1]
 
 
+def fetch_routine_log(drone, script, since):
+    """Text of the newest --log file `script` wrote on `drone` since `since` (laptop
+    epoch seconds; the clocks are chrony-synced), or None if there is none."""
+    host(drone)
+    if not SCRIPT.match(script):
+        raise ValueError('Invalid script name')
+    pattern = '%s/*_%s_%s.jsonl' % (LOGS, script[:-3], drone)
+    code, output = run(drone, 'f=$(ls -1t %s 2>/dev/null | head -1); [ -n "$f" ] && stat -c "%%Y %%n" "$f"' % pattern)
+    parts = output.strip().split(' ', 1)
+    if code or len(parts) != 2 or not parts[0].isdigit() or int(parts[0]) < since - 60:
+        return None
+    code, text = run(drone, 'cat ' + shlex.quote(parts[1]), timeout=120)
+    if code:
+        raise RuntimeError('%s: could not read %s' % (drone, parts[1]))
+    return text
+
+
 def routine_command(script, args):
     if not SCRIPT.match(script):
         raise ValueError('Invalid script name')
     if not ARGS.match(args):
         raise ValueError('Arguments may only contain letters, digits, spaces and _.,:=+/@%-')
-    arguments = args.split()
-    if script in PAIRED_SCRIPTS and '--fly' in arguments:
-        if not any(arg == '--run-id' or arg.startswith('--run-id=') for arg in arguments):
-            raise ValueError('Out and Back is missing its shared run ID. Reload the dashboard and select both drones.')
-    return ' '.join(['python', '-u', ROUTINES + '/' + script] + arguments)
+    return ' '.join(['python', '-u', ROUTINES + '/' + script] + args.split())
 
 
 def execute(drone, script, args):
@@ -326,6 +340,19 @@ def execute(drone, script, args):
     stuff = 'docker exec %s screen -S %s -p routine -X stuff %s' % (
         CONTAINER, SESSION, shlex.quote('^U' + command + '^M'))
     status, _ = run(drone, stuff)
+    if status:
+        raise RuntimeError('%s nodes are not started' % drone)
+    if routine_started is not None:
+        routine_started(drone, script, args)
+
+
+def land(drone):
+    """Emergency land: Ctrl-C a running routine, whose `finally: drone.finish()` lands
+    it with the shared landing code; otherwise start land.py, which runs the same code."""
+    host(drone)
+    stuff = 'docker exec %s screen -S %s -p routine -X stuff ' % (CONTAINER, SESSION)
+    status, _ = run(drone, 'if %s >/dev/null; then %s^C; else %s%s; fi' % (
+        CHECK_ROUTINE, stuff, stuff, shlex.quote('^U' + routine_command('land.py', '') + '^M')))
     if status:
         raise RuntimeError('%s nodes are not started' % drone)
 

@@ -26,6 +26,9 @@ add_message_files(
   AnchorLayout.msg
   UwbRanges.msg
   PeerState.msg
+  TagTable.msg
+  Plan.msg
+  PlanStatus.msg
   FlightReadiness.msg
   MspImu.msg
   IntegratedImu.msg
@@ -47,6 +50,7 @@ add_subdirectory(localization/native)
 catkin_install_python(PROGRAMS
   perception/apriltag_detector
   perception/apriltag_mapping_node
+  perception/payload_estimator_node
   localization/uwb_node
   localization/fusion_node
   boot/rosbridge_websocket.py

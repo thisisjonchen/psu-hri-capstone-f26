@@ -24,9 +24,14 @@ Assuming that the base environment is already set up on the DD24 by following th
 Add flight routines to `routines/` to make them available in the dashboard.
 Tune XY hold, routine movement, and routine settling in `params/position.yaml`.
 Find altitude and velocity tuning, shared flight limits, and RC presets in `params/flight.yaml`.
-Set Out and Back starting lane spacing and coordination timeouts in `params/coordination.yaml`.
+Paired routines measure drone spacing at startup; `params/coordination.yaml` documents
+the payload geometry and sets the peer telemetry timeout.
 After updating to this layout, run `catkin_make` on each drone and use the
 dashboard from the same revision before restarting the nodes.
+
+Solo routines fly one drone and refuse to take off while both drones are connected.
+To fly both together, select both and run a `paired_*.py` routine (see
+`routines/README.md`; architecture in `flight/README.md`).
 
 For the complete firmware, driver and code rollout, see the
 [drone update guide](../tools/migration/DRONE_UPDATE.md).
