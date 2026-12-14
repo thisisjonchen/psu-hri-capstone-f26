@@ -117,6 +117,7 @@ class Drone(object):
         self.started = rospy.get_time()
         self.tags = {}
         self.payload_attached = False
+        self.pickup_climb_at = None  # scheduled climb start of the last completed pickup
         self.carrying = False  # this drone's routine attached the payload (leader)
         self.tags_pub = rospy.Publisher('/pidrone/coordination/tags', TagTable, queue_size=1)
         rospy.Subscriber('/pidrone/apriltag/map', TagMap, self._tag_map_received, queue_size=1)
@@ -752,6 +753,7 @@ class Drone(object):
         self._show_path(heights=(high,))
         wait_until(end, lambda now: (low, high, climb_at, climbed - climb_at, now))
         check_height('climb', high)
+        self.pickup_climb_at = climb_at
         rospy.loginfo('Pick-up done at %.2f m', self.height)
 
     def move_to_altitude_at(self, height, start, arrive, end, check):

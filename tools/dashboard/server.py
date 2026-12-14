@@ -30,6 +30,7 @@ import peer_relay
 RUN_RECORDINGS = ROOT.parents[1] / 'recordings' / 'runs'
 MAX_RUN_RECORDING_S = 1800
 RUN_RECORDING_HZ = 10  # routine recordings keep about this many messages per topic (flight is unaffected)
+HOVER_RECORDING_HZ = 30  # classifier training needs at least 20 Hz of trim and throttle
 
 
 def record_run(drone, script, args):
@@ -43,6 +44,7 @@ def record_run(drone, script, args):
     name = '%s_%s_%s' % (time.strftime('%Y%m%d_%H%M%S', time.localtime(started)), Path(script).stem, drone)
     folder = RUN_RECORDINGS / name
     log = '--log' in args.split()
+    max_hz = HOVER_RECORDING_HZ if script == 'paired_hover.py' else RUN_RECORDING_HZ
 
     def worker():
         # record_ekf creates the folder, so relay lines are kept until it finishes.
@@ -52,7 +54,7 @@ def record_run(drone, script, args):
             peer_relay.status_listeners.append(listener)
         try:
             record_ekf(drone, MAX_RUN_RECORDING_S, folder, images=False, until_routine=True,
-                       max_hz=RUN_RECORDING_HZ)
+                       max_hz=max_hz)
         except (OSError, RuntimeError, ValueError) as error:
             logging.warning('Run recording %s failed: %s', name, error)
         finally:

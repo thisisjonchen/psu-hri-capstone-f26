@@ -1,10 +1,11 @@
-"""Paired transport step 2 (center on payload) against a simulated pair, without ROS."""
+"""Paired transport against a simulated pair, without ROS."""
+import json
 import math
 import os
 import runpy
 import sys
 import unittest
-from types import ModuleType
+from types import ModuleType, SimpleNamespace as NS
 from unittest import mock
 
 from contracts import drone_mock, pair_mock
@@ -67,7 +68,18 @@ def load(name, now=lambda: 100.0):
 
 class PickUpPayloadTest(unittest.TestCase):
     def setUp(self):
-        self.step = load('pick_up_payload')[0]
+        self.now = 100.
+        self.step = load('pick_up_payload', lambda: self.now)[0]
+        ros = self.step.__globals__['rospy']
+        self.listeners = {}
+        def subscribe(topic, kind, callback, callback_args, queue_size):
+            self.listeners[topic] = lambda data: callback(NS(data=json.dumps(data)), callback_args)
+        ros.Subscriber = subscribe
+        modules = mock.patch.dict(sys.modules, {'rospy': ros, 'std_msgs.msg': NS(String=NS)})
+        modules.start()
+        self.addCleanup(modules.stop)
+        self.scores = [(.9, .8)]
+        self.tag_ratio = None
         self.calls = []
         self.tags = {PAYLOAD: (2.0, 3.0)}
         self.pair = pair_mock()
@@ -78,7 +90,25 @@ class PickUpPayloadTest(unittest.TestCase):
             self.calls.append(('pick_up',) + params)
             self.assertGreaterEqual(timing['hold_s'], timing['lead_s'], 'hold covers the next lead')
             self.tags[PAYLOAD] = (2.3, 3.4)  # a newer, different reading arrives meanwhile
+            self.drone.pickup_climb_at = self.now
+            if self.tag_ratio is not None:
+                for i in range(7):
+                    self.now += .2
+                    self.listeners['/pidrone/apriltag/relative'](dict(
+                        stamp=self.now, drone_height=1.1 + i * .025,
+                        tags=[dict(id=PAYLOAD, tag_height=.1 + i * .025 * self.tag_ratio)]))
+            self.now += 4.
         self.pair.pick_up.side_effect = pick_up
+
+        def hold(condition, timeout, what):
+            self.assertFalse(condition())
+            self.now += 5.
+            self.assertTrue(condition())
+            for prefix, p in zip(('', 'peer_'), self.scores.pop(0)):
+                if p is not None:
+                    self.listeners['/pidrone/payload/' + prefix + 'estimate'](
+                        dict(valid=True, p=p, window_end=self.now - .25))
+        self.pair.wait_for.side_effect = hold
 
     def test_one_handshake_lowers_sweeps_past_the_locked_payload_climbs_then_marks_attached(self):
         with mock.patch.dict(self.step.__globals__, SWEEP_HEIGHT_M=.4, CARRY_HEIGHT_M=.75):
@@ -86,6 +116,54 @@ class PickUpPayloadTest(unittest.TestCase):
         self.assertEqual(self.calls, [('pick_up', 2.0, 3.25, D, .4, .75, .2, .15, 2.0), ('attached',)])
         self.pair.move_to.assert_not_called()
         self.pair.move_to_altitude.assert_not_called()
+
+    def test_partial_pickup_backs_off_and_retries_the_original_point(self):
+        self.scores = [(.95, .1), (.85, .8)]
+        self.assertTrue(self.step(self.pair, self.drone, D))
+        self.assertEqual(self.pair.move_to.call_args.args, (2., 2.7, D, .2))
+        self.assertEqual([call[:3] for call in self.calls],
+                         [('pick_up', 2., 3.25), ('pick_up', 2., 3.25), ('attached',)])
+        self.pair.land.assert_not_called()
+
+    def test_missing_estimate_on_retry_cannot_reuse_previous_success(self):
+        self.scores = [(.9, .1), (None, .9)]
+        self.assertFalse(self.step(self.pair, self.drone, D))
+        self.assertEqual(self.pair.pick_up.call_count, 2)
+        self.pair.land.assert_called_once()
+        self.drone.set_payload_attached.assert_not_called()
+
+    def test_stale_replayed_and_invalid_peer_estimates_do_not_authorize_delivery(self):
+        def hold(*args):
+            peer = self.listeners['/pidrone/payload/peer_estimate']
+            early = dict(valid=True, p=.95, window_end=self.now)
+            peer(early)
+            self.now += 5.
+            peer(early)
+            for p in (True, '0.9', float('nan'), 1.01):
+                peer(dict(valid=True, p=p, window_end=self.now))
+            peer(dict(valid=False, p=.99, window_end=self.now))
+            self.listeners['/pidrone/payload/estimate'](dict(valid=True, p=.95, window_end=self.now))
+        self.pair.wait_for.side_effect = hold
+        self.assertFalse(self.step(self.pair, self.drone, D))
+        self.pair.pick_up.assert_called_once()
+        self.pair.land.assert_called_once()
+        self.drone.set_payload_attached.assert_not_called()
+
+    def test_tag_can_veto_but_cannot_replace_telemetry(self):
+        self.tag_ratio = .5
+        self.scores = [(.9, .9), (.9, .9), (.9, .9), (.9, .4)]
+        self.assertTrue(self.step(self.pair, self.drone, D))
+        self.assertFalse(self.step(self.pair, self.drone, D, attempts=1, tag_veto=True))
+        self.tag_ratio = 1.
+        self.assertTrue(self.step(self.pair, self.drone, D, tag_veto=True))
+        self.assertFalse(self.step(self.pair, self.drone, D, attempts=1, tag_veto=True))
+        self.assertEqual(self.pair.land.call_count, 2)
+        self.assertEqual(self.drone.set_payload_attached.call_count, 2)
+
+    def test_simulated_payload_needs_no_physical_hook_reports(self):
+        self.assertTrue(self.step(self.pair, self.drone, D, simulated=True))
+        self.pair.wait_for.assert_not_called()
+        self.drone.set_payload_attached.assert_called_once()
 
     def test_failed_pick_up_never_marks_the_payload_attached(self):
         self.pair.pick_up.side_effect = RuntimeError('Peer plan status is stale')
@@ -345,7 +423,7 @@ class SimulatedTagsTest(unittest.TestCase):
 
 
 class WholeRoutineTest(unittest.TestCase):
-    def run_main(self, role, fail_at=None, argv=()):
+    def run_main(self, role, fail_at=None, argv=(), picked_up=True):
         calls = []
         self.timers = []
         rospy = ModuleType('rospy')
@@ -391,6 +469,8 @@ class WholeRoutineTest(unittest.TestCase):
                     self.assertEqual(args[2], D, 'every move uses the spacing measured at startup')
                 if name == fail_at:
                     raise RuntimeError('step failed')
+                if name == 'pick_up_payload':
+                    return picked_up
             return step
         for name in steps:
             main.__globals__[name] = fake(name)
@@ -413,6 +493,11 @@ class WholeRoutineTest(unittest.TestCase):
 
     def test_follower_only_runs_the_plans(self):
         self.assertEqual(self.run_main('drone2'), ['follower run', 'drone finish'])
+
+    def test_unverified_pickup_finishes_after_landing_without_delivery(self):
+        self.assertEqual(self.run_main('drone1', picked_up=False), [
+            'measure spacing', 'lift_off_and_hover', 'center_on_payload', 'pick_up_payload',
+            'pair finish', 'drone finish'])
 
     def test_sim_arguments_start_simulation_on_the_leader_only_and_steps_are_unchanged(self):
         argv = ['--sim-payload', '1.2', '3.0', '--sim-drop-off', '1.8', '3.2']

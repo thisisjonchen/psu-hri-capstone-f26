@@ -4,7 +4,7 @@ Goal: decide from real flights whether (A) telemetry can tell the load states ap
 (B) the pair can carry the payload within controller authority, (C) the cameras can
 see the payload/hooks, and (D) a payload in view degrades EKF camera tracking.
 No new flight logic is used: payload states are set up **by hand on the ground before
-takeoff**; drones fly the existing `hover_routine.py`.
+takeoff**. Use `paired_hover.py` so both drones follow one plan.
 
 ## Setup
 
@@ -18,9 +18,8 @@ takeoff**; drones fly the existing `hover_routine.py`.
 - Hover height must exceed `L_v` + hook height above the floor by ≥ 0.15 m so the payload
   is clearly lifted. Use one fixed `--height` for every run (e.g. 0.914 m if it satisfies
   this; otherwise the lowest value that does).
-- Deploy this revision (it adds `/pidrone/controller/trim`) to both drones and the
-  laptop. Python-only change: switch branch, then **Restart** the nodes; no rebuild needed.
-- Use the same Separation Guard setting for every run (the one you will use for carrying).
+- Use matching revisions on both drones and the laptop. Confirm the dashboard
+  receives both drones' positions before starting.
 
 ## Bench check before any loaded flight (props off)
 
@@ -33,9 +32,10 @@ move the thread's attachment point off the sensor axis before flying runs 3–7.
 
 ## Runs
 
-Each run: both drones, dashboard synchronized start, `hover_routine.py --fly --height H
---seconds 20`. Start the recordings just before **Run**; 60 s covers takeoff, hover and
-landing.
+Select both drones in the dashboard and run `paired_hover.py --fly --height H --seconds 20`.
+The dashboard records telemetry under `recordings/runs/` with a 30 Hz cap for
+paired hover. The classifier requires at least 20 Hz of trim and throttle.
+The usual 10 Hz transport logs cannot train it.
 
 | # | Condition | Repeats | Recording |
 |---|-----------|---------|-----------|
@@ -47,15 +47,17 @@ landing.
 | 6 | Thread + payload, both hooks caught, drone held ~0.3 m above lift-off height | 1 | telemetry |
 | 7 | Optional, only if 3 is stable: one hook caught, other end resting on the floor | 2 | telemetry |
 
-- Spread conditions across sessions/batteries (do not run all repeats of one condition
-  back to back). The classifier is validated across sessions, so this matters.
+- Spread conditions across sessions and batteries.
 - Run 7 is the hard negative ("hooked on one side"). Fly it low and be ready to disarm.
 - Image captures buffer JPEGs on the Pi during flight; record images on **one drone per
   run** and keep those runs short.
 - The CNN needs images of both classes in every session: in each session, also record
   images (`ekf`) for one thread-only run and, if flown, one run-7 flight per drone.
 
-## Commands (laptop, repository root, one terminal per drone)
+## Recording and training
+
+Keep `runs.csv` alongside the recording folders. For full-rate manual captures,
+the following commands use `recordings/step0/` instead of the dashboard folder.
 
 ```sh
 python3 tools/diagnostics/capture.py telemetry --drone drone1 --seconds 60 --out recordings/step0/r03_payload_d1
@@ -64,19 +66,23 @@ python3 tools/diagnostics/capture.py telemetry --drone drone2 --seconds 60 --out
 python3 tools/diagnostics/capture.py ekf --drone drone1 --seconds 40 --out recordings/step0/r05_images_d1
 ```
 
-Name folders `r<run>_<condition>_<drone>`. Keep a run log at `recordings/step0/runs.csv`,
-one row per drone recording (the model training scripts read it):
+Use one row per drone recording, with the exact folder name.
 
 ```
-folder,session,drone,condition,own_hook,battery_start_v,height_m,notes
-r03_payload_d1,s1,drone1,payload,1,16.1,0.914,slight swing after lift-off
-r07_onehook_d2,s2,drone2,one_hook,0,15.8,0.914,drone1 side caught only
+folder,session,run,drone,condition,own_hook,battery_start_v,height_m,notes
+r03_payload_d1,s1,r03,drone1,payload,1,16.1,0.914,slight swing after lift-off
+r03_payload_d2,s1,r03,drone2,payload,1,16.0,0.914,
 ```
 
 - `own_hook`: 1 only if **this drone's** hook was caught for the whole flight; 0 for no
   thread, thread only, or when only the other drone's hook was caught.
-- `session`: same value for recordings made together (same day and battery set).
-  Models are validated on whole held-out sessions, so record at least three sessions.
+- Give both drones in one flight the same unique `run`. Validation holds out
+  whole flights. Omit the `run` column to hold out whole sessions instead.
+
+Install `tools/payload/requirements.txt` on the laptop. Run
+`python3 tools/payload/train_telemetry.py recordings/runs --report-only` to check
+held-out predictions. Substitute `recordings/step0` for manual captures.
+Omitting `--report-only` replaces `src/params/payload_classifier.json`.
 
 ## What we look at afterwards
 
@@ -90,5 +96,5 @@ r07_onehook_d2,s2,drone2,one_hook,0,15.8,0.914,drone1 side caught only
 - **D (EKF):** compare camera correction acceptance and readiness (`/pidrone/ekf/status`,
   `/pidrone/localization/fusion_status`) between runs 3 and 5 vs 1.
 
-Hand back `recordings/step0/` (all run folders + `runs.csv`) for analysis and the
-classifier training pipeline.
+Use the timestamped `/pidrone/apriltag/relative` frames from loaded, unloaded
+and one-hook climbs to check the tag veto thresholds.

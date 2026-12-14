@@ -29,8 +29,14 @@ TOPICS = {
 TAGS_TOPIC = ('/pidrone/coordination/tags', 'pidrone_pkg/TagTable')
 EMPTY_TAGS = {'tag_ids': [], 'tag_x': [], 'tag_y': [], 'tag_observed': [], 'payload_attached': False}
 PEER_TOPIC = '/pidrone/coordination/peer'
-# Handshake messages pass to the other drone unchanged; the drones validate them.
+# The leader needs the follower's original measurement times for pickup verification.
+PICKUP_TOPICS = {
+    '/pidrone/payload/estimate': ('/pidrone/payload/peer_estimate', 'std_msgs/String'),
+    '/pidrone/apriltag/relative': ('/pidrone/apriltag/peer_relative', 'std_msgs/String'),
+}
+# Handshake messages pass both ways unchanged. Pickup reports go only to the leader.
 FORWARD = {
+    **PICKUP_TOPICS,
     '/pidrone/coordination/plan': ('/pidrone/coordination/peer_plan', 'pidrone_pkg/Plan'),
     '/pidrone/coordination/plan_status': ('/pidrone/coordination/peer_plan_status', 'pidrone_pkg/PlanStatus'),
 }
@@ -60,7 +66,7 @@ class Client:
         self.skipped = 0  # periodic sends dropped because this drone was not keeping up
         self.delays = deque(maxlen=100)  # (laptop receipt time, receipt time - drone stamp)
 
-    async def start(self):
+    async def start(self, leader):
         for key, (topic, kind) in TOPICS.items():
             # The 10 Hz copies are already rate-limited onboard; a 100 ms throttle would drop
             # every copy that arrives a little early.
@@ -71,8 +77,10 @@ class Client:
         await self.send({'op': 'advertise', 'topic': PEER_TOPIC, 'type': 'pidrone_pkg/PeerState'})
         await self.send({'op': 'advertise', 'topic': CLOCK_TOPIC, 'type': 'std_msgs/Float64'})
         for topic, (peer_topic, kind) in FORWARD.items():
-            await self.send({'op': 'subscribe', 'topic': topic, 'type': kind, 'queue_length': 1})
-            await self.send({'op': 'advertise', 'topic': peer_topic, 'type': kind})
+            if topic not in PICKUP_TOPICS or not leader:
+                await self.send({'op': 'subscribe', 'topic': topic, 'type': kind, 'queue_length': 1})
+            if topic not in PICKUP_TOPICS or leader:
+                await self.send({'op': 'advertise', 'topic': peer_topic, 'type': kind})
         self.receiver = asyncio.create_task(self.receive())
 
     async def send(self, message):
@@ -110,7 +118,7 @@ class Client:
                 if message.get('topic') in keys:
                     self.update(keys[message['topic']], message['msg'])
                 elif message.get('topic') in FORWARD and self.peer is not None:
-                    # Drop a stalled delivery; the sender re-publishes its state at 10 Hz.
+                    # Drop a stalled delivery so new reports can get through.
                     try:
                         await asyncio.wait_for(self.peer.send({
                             'op': 'publish', 'topic': FORWARD[message['topic']][0],
@@ -246,7 +254,7 @@ async def relay(stop, endpoints=('ws://drone1.local:9090', 'ws://drone2.local:90
                     # Connect directly to the drones; telemetry still expires after 0.5 s.
                     clients.append(Client(await stack.enter_async_context(connect(
                         url, proxy=None, open_timeout=3, close_timeout=.3, ping_interval=1, ping_timeout=5))))
-                    await asyncio.wait_for(clients[-1].start(), timeout=1)
+                    await asyncio.wait_for(clients[-1].start(leader=len(clients) == 1), timeout=1)
                     stack.callback(clients[-1].receiver.cancel)
                 clients[0].peer, clients[1].peer = clients[1], clients[0]
                 deadline = time.monotonic()

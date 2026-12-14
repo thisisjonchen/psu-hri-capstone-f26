@@ -132,12 +132,25 @@ Adding a block: follow the architecture, contract and checklist in `../flight/RE
 |---|---|
 | `paired_hover.py --fly [--height 0.5] [--seconds 10]` | `pair.takeoff(h, hold_s=N + 5)`, `pair.land(lead_s=N, hold_s=5)`; the drones hold X/Y during the land plan's lead time |
 | `paired_move.py --fly --x X --y Y [--height 0.5] [--log]` | measure D, `pair.takeoff(h)`, `pair.move_to(X, Y, D)`, `pair.land()` |
-| `paired_transport.py --fly [--log]` | Take off, locate and center on the payload, lower/sweep/climb in one timed pickup, find the drop-off, approach it halfway then fully, and land. The constants in the file set heights, speeds and pauses; payload attachment is assumed after the pickup trajectory succeeds. |
+| `paired_transport.py --fly [--log] [--attempts 3] [--tag-veto]` | Take off, center on the payload, lower, sweep, climb and verify both hooks. After a verified pickup, find the drop-off, approach it halfway then fully, and land. |
 
 Transport currently takes off to 1.0 m, sweeps at 0.9 m, and carries at 1.25 m,
-with 2 s pickup pauses. Add `--sim-payload X Y` and/or `--sim-drop-off X Y`
-(room meters) to supply known tag positions from takeoff; a simulated drop-off
-skips the search. The dashboard reveals tags on camera sightings, the payload
+with 2 s pickup pauses. Both drones need the Payload node and
+`params/payload_classifier.json`. The current dashboard relays drone2's reports
+to drone1. No separate mission coordinator is needed.
+
+After each pickup the pair holds for 5 s. The leader averages each drone's valid
+hook estimates in log-odds. Both must reach 0.6. Missing estimates or a last
+valid estimate older than 1 s lead to a paired landing. For a low score the pair
+backs up to 0.30 m behind the original pickup point and tries again, landing
+after the last attempt (`--attempts` accepts 1–5). The tag lift check is
+advisory by default. `--tag-veto` also retries if a reliably observed payload
+tag fails to rise with the pair. Its thresholds still need flight validation.
+
+Add `--sim-payload X Y` and/or `--sim-drop-off X Y` (room meters) to supply
+known tag positions from takeoff. A simulated payload skips physical hook
+verification. A simulated drop-off skips the search.
+The dashboard reveals tags on camera sightings, the payload
 on the first horizontal stage path, and the drop-off within 1 m of the pair.
 These display rules do not affect flight. `--log` on paired move/transport
 saves decisions and 10 Hz state under `recordings/runs/`; see
@@ -150,8 +163,8 @@ a pickup, the hook spacing (0.762 m). The payload board and cord are described i
 `../params/coordination.yaml`.
 
 For simulated transport, the centering, pickup sweep and drop-off targets supplied on
-the command line are checked for both drones before takeoff. Pickup completion checks
-verify the trajectory; physical payload attachment is still assumed.
+the command line are checked for both drones before takeoff. The same trajectory
+checks run during simulated and real pickups.
 
 Paired transport shows each drone's current stage path on the dashboard map, updating
 for centering, pickup, search hops, delivery and landing. Vertical moves share one XY

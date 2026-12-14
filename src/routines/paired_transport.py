@@ -6,11 +6,14 @@ Select both drones and run this once with --fly; drone1 leads the plan handshake
 drone2 follows. Place the drones side by side along X on the same Y, facing +Y, with the
 payload tag ahead of them; for a pickup, place them the hook spacing (0.762 m) apart. The
 leader measures their spacing D at startup and keeps it for every move. Each step's
-parameters are set below.
+parameters are set below. After the lift, the leader checks both drones' payload
+estimates for five seconds. --attempts limits pickup tries (default 3). --tag-veto
+lets a well-observed payload tag that failed to rise veto a positive estimate.
 
 To test without the real payload or drop-off, add --sim-payload X Y and/or
 --sim-drop-off X Y (room meters); the leader then acts as if it sees those tags from
-takeoff, wherever they are, so a simulated drop-off skips the step 4 search.
+takeoff. A simulated payload skips physical verification. A simulated drop-off
+skips the step 4 search.
 Add --log to record each drone's decisions, coordination and state for debugging
 (tools/diagnostics/ROUTINE_LOGS.md).
 """
@@ -27,6 +30,7 @@ from flight import actions, run_log  # actions registers the paired blocks
 from flight.coordination import LEADER, Follower, Leader, identity
 from flight.drone_controller import Drone
 from flight.room_course import RoutinePath
+from perception.payload_verification import PickupVerifier, VERIFY_S
 
 # Between steps
 STEP_LEAD_S = 2.0  # notice before each step starts (1-60 s); the drones hover meanwhile
@@ -48,6 +52,7 @@ SWEEP_SPEED = 0.20     # sweep speed (m/s), as ai-int's moves; at most 0.25
 CARRY_HEIGHT_M = 1.25  # climb in place to this height after the sweep
 PICKUP_VERTICAL_SPEED = 0.15  # lower and climb rate (m/s), constant; at most 0.2
 PICKUP_PAUSE_S = 2.0   # settle after lowering, after the sweep and after the climb
+RETRY_BACK_M = 0.30    # return this far behind the original payload before a new sweep
 
 # Steps 4-5: find the drop-off zone tag, then set the payload down on it
 SEARCH_HOP_M = 0.25  # forward hop while the drop-off is not seen
@@ -104,20 +109,36 @@ def center_on_payload(pair, drone, spacing):
         moved = True
 
 
-def pick_up_payload(pair, drone, spacing):
-    """Step 3 (SWEEP_HEIGHT_M, SWEEP_PAST_M, SWEEP_SPEED, CARRY_HEIGHT_M,
-    PICKUP_VERTICAL_SPEED, PICKUP_PAUSE_S): one handshake, then a fixed timeline: lower,
-    fly forward through the payload so the cord catches both hooks, stop SWEEP_PAST_M past
-    it, then climb in place. The newest payload reading at the start is the ground
-    truth for the whole step; later readings keep updating the table but don't move it."""
+def pick_up_payload(pair, drone, spacing, attempts=3, tag_veto=False, simulated=False):
+    """Step 3. Lock the original pickup point across attempts. Return False after
+    a coordinated landing if the pair could not verify the pickup."""
     x, y = drone.tag_xy(Drone.PAYLOAD_TAG_ID)
-    rospy.loginfo('Picking up the payload at (%.2f, %.2f)', x, y)
-    pair.pick_up(x, y + SWEEP_PAST_M, spacing, SWEEP_HEIGHT_M, CARRY_HEIGHT_M, SWEEP_SPEED,
-                 PICKUP_VERTICAL_SPEED, PICKUP_PAUSE_S, lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)
-    # Pickup success is assumed for now. A neural-net check of the pickup goes here:
-    # mark the payload attached only if it passes, otherwise handle the failed pickup.
-    drone.set_payload_attached()
-    rospy.loginfo('Pickup trajectory complete; payload attachment assumed, not verified')
+    timing = dict(lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)
+    verifier = None if simulated else PickupVerifier(Drone.PAYLOAD_TAG_ID, CARRY_HEIGHT_M)
+    for attempt in range(1, attempts + 1):
+        if attempt > 1:
+            pair.move_to(x, y - RETRY_BACK_M, spacing, CENTER_SPEED, **timing)
+        rospy.loginfo('Pickup attempt %d at (%.2f, %.2f)', attempt, x, y)
+        pair.pick_up(x, y + SWEEP_PAST_M, spacing, SWEEP_HEIGHT_M, CARRY_HEIGHT_M, SWEEP_SPEED,
+                     PICKUP_VERTICAL_SPEED, PICKUP_PAUSE_S, **timing)
+        if verifier is None:
+            rospy.loginfo('Simulated pickup complete, skipping hook verification')
+            decision = 'carry'
+        else:
+            verify_at = rospy.get_time()
+            pair.wait_for(lambda: rospy.get_time() >= verify_at + VERIFY_S, VERIFY_S + 1., 'Pickup hold')
+            decision, beliefs, tag = verifier.decide(drone.pickup_climb_at, verify_at, tag_veto)
+            if decision == 'retry' and attempt == attempts:
+                decision = 'land'
+            drone.record('pickup_check', attempt=attempt, decision=decision, beliefs=beliefs, tag=tag)
+            rospy.loginfo('Pickup %d: %s, hook probabilities %s, tag %s', attempt, decision, beliefs, tag)
+        if decision == 'carry':
+            drone.set_payload_attached()
+            return True
+        if decision != 'retry':
+            break
+    pair.land(lead_s=STEP_LEAD_S, hold_s=HOLD_PAD_S)
+    return False
 
 
 def search_for_drop_off(pair, drone, spacing):
@@ -162,14 +183,19 @@ def deliver_to_drop_off(pair, drone, spacing):
 def step(drone, function, *args):
     """Run one routine step, marking its start and end in the --log file."""
     drone.record('step', name=function.__name__, phase='start')
-    function(*args)
+    result = function(*args)
     drone.record('step', name=function.__name__, phase='done')
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fly', action='store_true', help='run the flight')
     parser.add_argument('--log', action='store_true', help='record a debugging log on each drone')
+    parser.add_argument('--attempts', type=int, choices=range(1, 6), default=3,
+                        help='maximum pickup attempts before landing (default 3)')
+    parser.add_argument('--tag-veto', action='store_true',
+                        help='retry when a reliably tracked tag fails to rise during pickup')
     for name, what in (('payload', 'payload'), ('drop-off', 'drop-off zone')):
         parser.add_argument('--sim-' + name, nargs=2, type=finite_xy, metavar=('X', 'Y'),
                             help='test without a %s: act as if its tag is at room X Y' % what)
@@ -207,9 +233,10 @@ def main():
                 simulate_tags(drone, simulated)
             step(drone, lift_off_and_hover, pair, drone)
             step(drone, center_on_payload, pair, drone, spacing)
-            step(drone, pick_up_payload, pair, drone, spacing)
-            step(drone, search_for_drop_off, pair, drone, spacing)
-            step(drone, deliver_to_drop_off, pair, drone, spacing)
+            if step(drone, pick_up_payload, pair, drone, spacing, args.attempts,
+                    args.tag_veto, bool(args.sim_payload)):
+                step(drone, search_for_drop_off, pair, drone, spacing)
+                step(drone, deliver_to_drop_off, pair, drone, spacing)
             pair.finish()
         else:
             pair = Follower(drone)

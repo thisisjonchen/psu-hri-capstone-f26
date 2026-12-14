@@ -45,6 +45,7 @@ and `kind`.
 | `peer_gap` | peer status late by more than 0.3 s | `seconds`; both land after 1.5 s |
 | `action_start` / `action_end` | each plan's action | planned `start`/`end`, `late`, `overrun` |
 | `tag` | a tag reading replaces the table entry | `id` (0 payload, 1 drop-off), `x`, `y`, `observed`, `source` (camera, peer, set: simulated or attach) |
+| `pickup_check` | leader finishes a physical pickup check | `attempt`, `decision` (carry, retry, land), per-drone `beliefs` (null if unavailable), `tag` (visibility, climb, ratio, trust) |
 | `payload_attached` | leader marks pickup | `attached` |
 | `mode` | flight mode changes | `mode`, `previous` |
 | `ekf_status`, `fusion_status` | a status level or message changes | the diagnostic entries |
