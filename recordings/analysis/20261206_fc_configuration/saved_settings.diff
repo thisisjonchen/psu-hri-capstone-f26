@@ -1,0 +1,28 @@
+--- drone1 saved
++++ drone2 saved
+@@ -12,7 +12,7 @@
+ 
+ board_name SPEEDYBEEF405V3
+ manufacturer_id SPBE
+-mcu_id 002600173133471137333237
++mcu_id 004200213133510434353337
+ signature 
+ 
+ # feature
+@@ -24,7 +24,6 @@
+ 
+ # beeper
+ beeper -RX_LOST
+-beeper -RX_LOST_LANDING
+ 
+ # map
+ map AERT1234
+@@ -37,7 +36,7 @@
+ rxfail 3 h
+ 
+ # master
+-set acc_calibration = 19,-15,36,1
++set acc_calibration = -49,-26,59,1
+ set baro_hardware = NONE
+ set motor_pwm_protocol = DSHOT300
+ set serial_update_rate_hz = 250

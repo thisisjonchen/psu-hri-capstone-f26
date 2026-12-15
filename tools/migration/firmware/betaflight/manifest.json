@@ -2,12 +2,12 @@
   "source_commit": "6dbc4218fd6bc33bf16ea32c670304d4f89321d5",
   "config_revision": "749fff1",
   "compiler": "Arm GNU Toolchain 13.3.Rel1, GCC 13.3.1",
-  "firmware_revision": "imu100001",
+  "firmware_revision": "imuavxyz",
   "serial_update_rate_hz": 250,
   "board": "SPEEDYBEEF405V3",
   "version": "2026.6.1",
-  "file": "betaflight_2026.6.1_SPEEDYBEEF405V3_imu100001.dfu",
-  "sha256": "a338bafcc28357ce7b6813b34efa390fe5430fe0a3e3a8b3ec3807958e6f0d52",
+  "file": "betaflight_2026.6.1_SPEEDYBEEF405V3_imuavxyz.dfu",
+  "sha256": "58d4e0c85f556d4f5ce2bad8641369c23062323993fd04cd4e69b68c5221f154",
   "supported_images": [
     {
       "revision": "6dbc4218f",
@@ -51,6 +51,21 @@
           "address": 134250496,
           "size": 454136,
           "sha256": "a6f64cf4b8d3c73eb6f1f79df6ab71f1540ba52a09987781c87bc36adf4c35cd"
+        }
+      ]
+    },
+    {
+      "revision": "imuavxyz",
+      "regions": [
+        {
+          "address": 134217728,
+          "size": 392,
+          "sha256": "a593f909b2ebfcf19e6a458158de6813eaa0545e5905bc9c012dbbad57125601"
+        },
+        {
+          "address": 134250496,
+          "size": 456008,
+          "sha256": "16fb362b84aa2b1c446391d9e1203fde88ae7cb125a00cf25ca256d64bd73448"
         }
       ]
     }

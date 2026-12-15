@@ -1,0 +1,23 @@
+1796584431.287 At start: Relaying peer telemetry.
+1796584453.941 Peer relay paused: both drones need fresh localization
+1796584454.041 Relaying peer telemetry.
+1796584460.140 Peer relay paused: pose/velocity timestamp skew
+1796584460.241 Relaying peer telemetry.
+1796584465.741 Peer relay paused: both drones need fresh localization
+1796584465.841 Relaying peer telemetry.
+1796584468.941 Peer relay paused: both drones need fresh localization
+1796584469.041 Relaying peer telemetry.
+1796584476.242 Peer relay paused: both drones need fresh localization
+1796584476.441 Relaying peer telemetry.
+1796584482.341 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796584482.441 Relaying peer telemetry.
+1796584512.640 Peer relay paused: pose/velocity timestamp skew
+1796584512.741 Relaying peer telemetry.
+1796584517.942 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796584518.040 Relaying peer telemetry.
+1796584520.140 Peer relay paused: both drones need fresh localization
+1796584520.641 Peer relay paused: missing/stale pose
+1796584520.740 Relaying peer telemetry.
+1796584522.240 Peer relay paused: both drones need fresh localization
+1796584522.442 Peer relay paused: missing/stale pose
+1796584522.541 Relaying peer telemetry.

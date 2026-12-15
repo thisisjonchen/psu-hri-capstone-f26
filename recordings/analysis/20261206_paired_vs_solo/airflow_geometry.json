@@ -1,0 +1,109 @@
+{
+  "runs": {
+    "20261206_023850": {
+      "pre_move_8s": {
+        "n": 80,
+        "horizontal_separation_m": {
+          "min": 1.654699022386222,
+          "median": 1.842214756947536,
+          "max": 1.8753461731513148
+        },
+        "drone2_minus_drone1_tof_height_cm": {
+          "min": -5.228478616612309,
+          "median": -1.4487377789488054,
+          "max": 5.368484375892879
+        },
+        "drone2_height_std_cm": 2.1558583244747145
+      },
+      "post_move_8s": {
+        "n": 80,
+        "horizontal_separation_m": {
+          "min": 1.8263170824941988,
+          "median": 1.888031310394555,
+          "max": 1.958074789079209
+        },
+        "drone2_minus_drone1_tof_height_cm": {
+          "min": -13.982044830309803,
+          "median": 0.29797795012649897,
+          "max": 10.276309431579723
+        },
+        "drone2_height_std_cm": 4.813308212662317
+      }
+    },
+    "20261206_024448": {
+      "pre_move_8s": {
+        "n": 80,
+        "horizontal_separation_m": {
+          "min": 1.7397897721907947,
+          "median": 1.8329584320437688,
+          "max": 1.946028861964468
+        },
+        "drone2_minus_drone1_tof_height_cm": {
+          "min": -11.457040493243086,
+          "median": 2.6684759802595828,
+          "max": 10.932946299900959
+        },
+        "drone2_height_std_cm": 4.407493409390165
+      },
+      "post_move_8s": {
+        "n": 80,
+        "horizontal_separation_m": {
+          "min": 1.7523141773717583,
+          "median": 1.9337125503667947,
+          "max": 2.124901680090487
+        },
+        "drone2_minus_drone1_tof_height_cm": {
+          "min": -18.002371692610563,
+          "median": 0.49848354343469126,
+          "max": 12.062912897000988
+        },
+        "drone2_height_std_cm": 7.712113004861767
+      }
+    },
+    "20261206_03280": {
+      "pre_move_8s": {
+        "n": 80,
+        "horizontal_separation_m": {
+          "min": 1.2330126240456936,
+          "median": 1.2948701182628994,
+          "max": 1.4132436778197048
+        },
+        "drone2_minus_drone1_tof_height_cm": {
+          "min": -12.115582677088565,
+          "median": -4.388782033756811,
+          "max": 7.137776281367536
+        },
+        "drone2_height_std_cm": 7.662039110698483
+      },
+      "post_move_8s": {
+        "n": 80,
+        "horizontal_separation_m": {
+          "min": 1.3421584821273431,
+          "median": 1.4266812948948893,
+          "max": 1.6077865818131387
+        },
+        "drone2_minus_drone1_tof_height_cm": {
+          "min": -10.776793593389456,
+          "median": 5.433863003881018,
+          "max": 20.850233764457215
+        },
+        "drone2_height_std_cm": 7.436094305177219
+      }
+    }
+  },
+  "limitations": [
+    "Horizontal geometry is onboard estimated position, not independent ground truth.",
+    "Relative height compares raw downward range, assumes a common level floor, and interpolates Drone 1 readings onto Drone 2 timestamps.",
+    "Historical runs differ in battery, side and spacing; this is not a controlled aerodynamic comparison."
+  ],
+  "interpretation": {
+    "direct_downwash": "The sampled geometry is predominantly side-by-side at similar heights, not vertically stacked; direct downward wake impingement is not established.",
+    "indoor_recirculation": "Plausible aerodynamic mechanism, but no airflow measurements are available and rotor-pair ground-effect experiments do not directly predict this room geometry.",
+    "distance_trend": "Post-move Drone 2 height standard deviations were 4.81 cm at median 1.89 m separation, 7.71 cm at 1.93 m, and 7.44 cm at 1.43 m. Battery, side and room position differed; no controlled monotonic distance effect is established.",
+    "next_comparison": "Use the existing paired_hover routine at fixed height. Keep Drone 2 fixed; vary only Drone 1 horizontal separation within the mapped flight area, keeping batteries, hardware, software and logging comparable. Assumes no connecting payload or cord."
+  },
+  "sources": [
+    "https://crazyswarm.readthedocs.io/en/latest/api.html",
+    "https://doi.org/10.2514/1.J061105"
+  ]
+}

@@ -1,0 +1,1367 @@
+{
+  "runs": {
+    "20261206_023850_paired_move_drone1": {
+      "origin": 1796542766.840484,
+      "target_xy": [
+        0.8676337757053294,
+        1.5
+      ],
+      "argv": [
+        "--fly",
+        "--log",
+        "--height",
+        "0.75",
+        "--x",
+        "1.8",
+        "--y",
+        "1.5"
+      ],
+      "gain": {
+        "angle_limit_deg": 60.0,
+        "gain_i": 0.5,
+        "gain_p": 1.6,
+        "i_limit_deg": 3.0,
+        "max_lean_deg": 5.0
+      },
+      "revision": "2b78bf849187caeb85cd9a1bd38f21bf57699889",
+      "arrival_s": 7.812334060668945,
+      "land_s": 17.841296195983887,
+      "disarm_s": 27.117804050445557,
+      "end": {
+        "error": null,
+        "kind": "end",
+        "t": 1796542800.562391
+      },
+      "metrics": {
+        "pre_move_8s": {
+          "window_s": [
+            -8,
+            0
+          ],
+          "sample_counts": [
+            80,
+            81,
+            80
+          ],
+          "x_span_cm": 11.080320698482648,
+          "x_error_rms_cm": 15.353961263032886,
+          "xy_error_rms_cm": 119.40985974994041,
+          "xy_error_max_cm": 126.51665098553342,
+          "vx_std_cm_s": 2.971946391576173,
+          "vx_peak_cm_s": 10.194172509216195,
+          "roll_std_deg": 0.3243555508941134,
+          "roll_span_deg": 1.4000000000000001,
+          "pitch_std_deg": 0.22831162973959168,
+          "height_min_max_cm": [
+            72.50000238418579,
+            79.60000038146973
+          ],
+          "height_std_cm": 2.2408700405961204,
+          "battery_median_v": 15.5,
+          "local_age_max_ms": 170.0599193572998,
+          "roll_command_std_deg": 0.2929848578394258,
+          "battery_min_v": 15.399999618530273,
+          "height_median_cm": 75.14999806880951,
+          "throttle_median_us": 1566.8511352539062,
+          "throttle_max_us": 1571.0203857421875,
+          "climb_trim_median": -0.07196657392399475,
+          "climb_trim_max": -0.03579943901901878,
+          "final_error_xy_cm": [
+            18.860018337353445,
+            -114.95885677673785
+          ],
+          "roll_mean_deg": -0.9530864197530865
+        },
+        "first_6s_move": {
+          "window_s": [
+            0,
+            6
+          ],
+          "sample_counts": [
+            60,
+            60,
+            60
+          ],
+          "x_span_cm": 8.213707966034733,
+          "x_error_rms_cm": 13.385782615398542,
+          "xy_error_rms_cm": 74.90401325495007,
+          "xy_error_max_cm": 116.89689774344572,
+          "vx_std_cm_s": 2.111109794651671,
+          "vx_peak_cm_s": 6.571353550756491,
+          "roll_std_deg": 0.2785827226037777,
+          "roll_span_deg": 1.1,
+          "pitch_std_deg": 0.702050567979259,
+          "height_min_max_cm": [
+            63.70000243186951,
+            79.10000085830688
+          ],
+          "height_std_cm": 4.380862252330931,
+          "battery_median_v": 15.300000190734863,
+          "local_age_max_ms": 163.9404296875,
+          "roll_command_std_deg": 0.24735501926255313,
+          "battery_min_v": 15.300000190734863,
+          "height_median_cm": 75.54999887943268,
+          "throttle_median_us": 1565.613525390625,
+          "throttle_max_us": 1576.005615234375,
+          "climb_trim_median": -0.10225261032331145,
+          "climb_trim_max": -0.028015023283473644,
+          "final_error_xy_cm": [
+            11.296149523105859,
+            -10.097171808748406
+          ],
+          "roll_mean_deg": -1.3349999999999997
+        },
+        "move_and_hold": {
+          "window_s": [
+            0,
+            17.841296195983887
+          ],
+          "sample_counts": [
+            178,
+            178,
+            178
+          ],
+          "x_span_cm": 19.695157441037694,
+          "x_error_rms_cm": 8.738317767232761,
+          "xy_error_rms_cm": 43.86857404120147,
+          "xy_error_max_cm": 116.89689774344572,
+          "vx_std_cm_s": 2.946388667047154,
+          "vx_peak_cm_s": 8.842173085247087,
+          "roll_std_deg": 0.3132776903141679,
+          "roll_span_deg": 1.7,
+          "pitch_std_deg": 0.4856948709199269,
+          "height_min_max_cm": [
+            63.70000243186951,
+            79.10000085830688
+          ],
+          "height_std_cm": 3.708180361176127,
+          "battery_median_v": 15.199999809265137,
+          "local_age_max_ms": 163.9404296875,
+          "roll_command_std_deg": 0.30216768759120094,
+          "battery_min_v": 15.100000381469727,
+          "height_median_cm": 74.80000257492065,
+          "throttle_median_us": 1566.5247802734375,
+          "throttle_max_us": 1576.005615234375,
+          "climb_trim_median": -0.07616597891219898,
+          "climb_trim_max": -0.01895183208084317,
+          "final_error_xy_cm": [
+            7.106202562662556,
+            -4.6195495993816005
+          ],
+          "roll_mean_deg": -1.2831460674157302
+        },
+        "hold_first_8s": {
+          "window_s": [
+            7.812334060668945,
+            15.812334060668945
+          ],
+          "sample_counts": [
+            80,
+            80,
+            80
+          ],
+          "x_span_cm": 5.8751223607142355,
+          "x_error_rms_cm": 2.8866115731600908,
+          "xy_error_rms_cm": 4.535150351752897,
+          "xy_error_max_cm": 7.602593411293064,
+          "vx_std_cm_s": 2.714162370645042,
+          "vx_peak_cm_s": 8.842173085247087,
+          "roll_std_deg": 0.2774633984870797,
+          "roll_span_deg": 1.3,
+          "pitch_std_deg": 0.2893851240129665,
+          "height_min_max_cm": [
+            70.09999752044678,
+            78.79999876022339
+          ],
+          "height_std_cm": 2.609190427500433,
+          "battery_median_v": 15.199999809265137,
+          "local_age_max_ms": 124.35412406921387,
+          "roll_command_std_deg": 0.28037916769498117,
+          "battery_min_v": 15.100000381469727,
+          "height_median_cm": 75.70000290870667,
+          "throttle_median_us": 1566.7296752929688,
+          "throttle_max_us": 1572.0113525390625,
+          "climb_trim_median": -0.07603426745913039,
+          "climb_trim_max": -0.03415492023568391,
+          "final_error_xy_cm": [
+            5.043304421476291,
+            5.688981199630949
+          ],
+          "roll_mean_deg": -1.1337499999999998
+        },
+        "full_post_arrival_hold": {
+          "window_s": [
+            7.812334060668945,
+            17.841296195983887
+          ],
+          "sample_counts": [
+            100,
+            100,
+            100
+          ],
+          "x_span_cm": 8.908723163207677,
+          "x_error_rms_cm": 4.176403319973101,
+          "xy_error_rms_cm": 5.443361383538013,
+          "xy_error_max_cm": 8.544942500465424,
+          "vx_std_cm_s": 2.682263280795076,
+          "vx_peak_cm_s": 8.842173085247087,
+          "roll_std_deg": 0.3494223805081752,
+          "roll_span_deg": 1.7,
+          "pitch_std_deg": 0.2960726262253909,
+          "height_min_max_cm": [
+            70.09999752044678,
+            78.79999876022339
+          ],
+          "height_std_cm": 2.6903476217593583,
+          "battery_median_v": 15.199999809265137,
+          "local_age_max_ms": 124.35412406921387,
+          "roll_command_std_deg": 0.335153724094428,
+          "battery_min_v": 15.100000381469727,
+          "height_median_cm": 74.85000193119049,
+          "throttle_median_us": 1567.2063598632812,
+          "throttle_max_us": 1572.0113525390625,
+          "climb_trim_median": -0.06923391657240469,
+          "climb_trim_max": -0.03415492023568391,
+          "final_error_xy_cm": [
+            7.106202562662556,
+            -4.6195495993816005
+          ],
+          "roll_mean_deg": -1.2519999999999998
+        },
+        "near_target_last_7s": {
+          "window_s": [
+            10.841296195983887,
+            17.841296195983887
+          ],
+          "sample_counts": [
+            70,
+            70,
+            70
+          ],
+          "x_span_cm": 7.511544076657484,
+          "x_error_rms_cm": 4.732682959053953,
+          "xy_error_rms_cm": 6.160223782674751,
+          "xy_error_max_cm": 8.544942500465424,
+          "vx_std_cm_s": 2.0580825955143354,
+          "vx_peak_cm_s": 4.632998149806081,
+          "roll_std_deg": 0.2856999996428392,
+          "roll_span_deg": 1.1,
+          "pitch_std_deg": 0.3160470127777105,
+          "height_min_max_cm": [
+            70.09999752044678,
+            78.79999876022339
+          ],
+          "height_std_cm": 2.729791866331508,
+          "battery_median_v": 15.100000381469727,
+          "local_age_max_ms": 124.35412406921387,
+          "roll_command_std_deg": 0.2675273685580652,
+          "battery_min_v": 15.100000381469727,
+          "height_median_cm": 73.35000038146973,
+          "throttle_median_us": 1568.2066040039062,
+          "throttle_max_us": 1572.0113525390625,
+          "climb_trim_median": -0.059543506084852024,
+          "climb_trim_max": -0.03415492023568391,
+          "final_error_xy_cm": [
+            7.106202562662556,
+            -4.6195495993816005
+          ],
+          "roll_mean_deg": -1.3457142857142856
+        }
+      },
+      "compute": {
+        "imu_output_max_ms": {
+          "median": 3.661684,
+          "max": 14.945709,
+          "max_at_s": 3.4675493240356445
+        },
+        "worker_queue_peak_depth": {
+          "median": 6.0,
+          "max": 26.0,
+          "max_at_s": -6.683175325393677
+        },
+        "worker_imu_wait_max_ms": {
+          "median": 28.444894,
+          "max": 180.593925,
+          "max_at_s": -6.683175325393677
+        },
+        "worker_imu_work_max_ms": {
+          "median": 34.633275,
+          "max": 120.798513,
+          "max_at_s": -6.683175325393677
+        },
+        "worker_jpeg_work_max_ms": {
+          "median": 17.276208,
+          "max": 44.783447,
+          "max_at_s": 24.801969289779663
+        },
+        "ekf_odometry_age_s": {
+          "median": 0.022684,
+          "max": 0.131291,
+          "max_at_s": 26.85210347175598
+        }
+      },
+      "flight_warnings": [],
+      "velocity_faults_s": [],
+      "peer_gaps": [
+        {
+          "t": 21.273722171783447,
+          "seconds": 0.34594297409057617
+        },
+        {
+          "t": 24.02232003211975,
+          "seconds": 0.3024301528930664
+        }
+      ],
+      "flight_logs": [
+        {
+          "kind": "log",
+          "level": "INFO",
+          "message": "Landing stalled at 0.140 m (below 0.153 m) for 1.1 s; disarming",
+          "t": 27.0638689994812
+        }
+      ],
+      "capture_complete": true
+    },
+    "20261206_023850_paired_move_drone2": {
+      "origin": 1796542766.840484,
+      "target_xy": [
+        2.7323662242946707,
+        1.5
+      ],
+      "argv": [
+        "--fly",
+        "--log",
+        "--height",
+        "0.75",
+        "--x",
+        "1.8",
+        "--y",
+        "1.5"
+      ],
+      "gain": {
+        "angle_limit_deg": 60.0,
+        "gain_i": 0.5,
+        "gain_p": 1.6,
+        "i_limit_deg": 3.0,
+        "max_lean_deg": 5.0
+      },
+      "revision": "2b78bf849187caeb85cd9a1bd38f21bf57699889",
+      "arrival_s": 6.409049034118652,
+      "land_s": 17.847021102905273,
+      "disarm_s": 28.694701194763184,
+      "end": {
+        "error": null,
+        "kind": "end",
+        "t": 1796542800.712654
+      },
+      "metrics": {
+        "pre_move_8s": {
+          "window_s": [
+            -8,
+            0
+          ],
+          "sample_counts": [
+            80,
+            80,
+            80
+          ],
+          "x_span_cm": 19.191527870943446,
+          "x_error_rms_cm": 11.093550333887652,
+          "xy_error_rms_cm": 107.19404793794214,
+          "xy_error_max_cm": 113.05442506681433,
+          "vx_std_cm_s": 3.6852954959675603,
+          "vx_peak_cm_s": 10.868796371176934,
+          "roll_std_deg": 0.421893055169198,
+          "roll_span_deg": 2.1,
+          "pitch_std_deg": 0.4782634603437732,
+          "height_min_max_cm": [
+            71.10000252723694,
+            79.90000247955322
+          ],
+          "height_std_cm": 2.1558583244747145,
+          "battery_median_v": 15.5,
+          "local_age_max_ms": 170.52078247070312,
+          "roll_command_std_deg": 0.4023449047151865,
+          "battery_min_v": 15.399999618530273,
+          "height_median_cm": 74.09999966621399,
+          "throttle_median_us": 1566.2869262695312,
+          "throttle_max_us": 1571.686279296875,
+          "climb_trim_median": -0.08479522772922923,
+          "climb_trim_max": -0.05935448333451807,
+          "final_error_xy_cm": [
+            16.707507408232345,
+            -111.52036603272597
+          ],
+          "roll_mean_deg": 0.22749999999999998
+        },
+        "first_6s_move": {
+          "window_s": [
+            0,
+            6
+          ],
+          "sample_counts": [
+            59,
+            60,
+            60
+          ],
+          "x_span_cm": 24.035059655645963,
+          "x_error_rms_cm": 11.445312039195787,
+          "xy_error_rms_cm": 68.97741103225479,
+          "xy_error_max_cm": 112.59890334727783,
+          "vx_std_cm_s": 6.122714785489467,
+          "vx_peak_cm_s": 16.32002248018949,
+          "roll_std_deg": 0.5618323197854993,
+          "roll_span_deg": 2.4000000000000004,
+          "pitch_std_deg": 0.9020886258505252,
+          "height_min_max_cm": [
+            65.20000100135803,
+            83.09999704360962
+          ],
+          "height_std_cm": 4.659774457800255,
+          "battery_median_v": 15.300000190734863,
+          "local_age_max_ms": 143.10669898986816,
+          "roll_command_std_deg": 0.5296497406948073,
+          "battery_min_v": 15.199999809265137,
+          "height_median_cm": 74.85000193119049,
+          "throttle_median_us": 1566.6497192382812,
+          "throttle_max_us": 1574.12353515625,
+          "climb_trim_median": -0.13314543684520974,
+          "climb_trim_max": -0.09098542553075821,
+          "final_error_xy_cm": [
+            -1.8771598007419232,
+            -8.287760284501822
+          ],
+          "roll_mean_deg": 0.19666666666666668
+        },
+        "move_and_hold": {
+          "window_s": [
+            0,
+            17.847021102905273
+          ],
+          "sample_counts": [
+            178,
+            178,
+            178
+          ],
+          "x_span_cm": 29.948162069212714,
+          "x_error_rms_cm": 8.704481343333386,
+          "xy_error_rms_cm": 40.52773707437794,
+          "xy_error_max_cm": 112.59890334727783,
+          "vx_std_cm_s": 7.28246874608894,
+          "vx_peak_cm_s": 17.82845452531234,
+          "roll_std_deg": 0.8035420576449261,
+          "roll_span_deg": 3.4000000000000004,
+          "pitch_std_deg": 0.7450175366445007,
+          "height_min_max_cm": [
+            63.89999985694885,
+            83.09999704360962
+          ],
+          "height_std_cm": 4.728219688862303,
+          "battery_median_v": 15.199999809265137,
+          "local_age_max_ms": 143.10669898986816,
+          "roll_command_std_deg": 0.735740450332269,
+          "battery_min_v": 15.100000381469727,
+          "height_median_cm": 73.1000006198883,
+          "throttle_median_us": 1567.7877197265625,
+          "throttle_max_us": 1582.1053466796875,
+          "climb_trim_median": -0.07968574727033087,
+          "climb_trim_max": 0.037784145025837775,
+          "final_error_xy_cm": [
+            -11.981237183243687,
+            -4.378269436065496
+          ],
+          "roll_mean_deg": -0.13258426966292136
+        },
+        "hold_first_8s": {
+          "window_s": [
+            6.409049034118652,
+            14.409049034118652
+          ],
+          "sample_counts": [
+            79,
+            80,
+            80
+          ],
+          "x_span_cm": 10.710536709349983,
+          "x_error_rms_cm": 6.402807029195539,
+          "xy_error_rms_cm": 9.39464696355376,
+          "xy_error_max_cm": 13.54193578563253,
+          "vx_std_cm_s": 6.727600930072396,
+          "vx_peak_cm_s": 13.154645697023689,
+          "roll_std_deg": 0.7618142408093983,
+          "roll_span_deg": 2.8999999999999995,
+          "pitch_std_deg": 0.5823658643842373,
+          "height_min_max_cm": [
+            63.89999985694885,
+            80.80000281333923
+          ],
+          "height_std_cm": 4.813308212662317,
+          "battery_median_v": 15.199999809265137,
+          "local_age_max_ms": 122.96009063720703,
+          "roll_command_std_deg": 0.6659933582740732,
+          "battery_min_v": 15.199999809265137,
+          "height_median_cm": 73.60000014305115,
+          "throttle_median_us": 1568.1229858398438,
+          "throttle_max_us": 1582.1053466796875,
+          "climb_trim_median": -0.0559282348667307,
+          "climb_trim_max": 0.037784145025837775,
+          "final_error_xy_cm": [
+            9.832971382145939,
+            -6.70327067662444
+          ],
+          "roll_mean_deg": -0.49624999999999997
+        },
+        "full_post_arrival_hold": {
+          "window_s": [
+            6.409049034118652,
+            17.847021102905273
+          ],
+          "sample_counts": [
+            114,
+            114,
+            114
+          ],
+          "x_span_cm": 23.387555086637903,
+          "x_error_rms_cm": 7.06190421683582,
+          "xy_error_rms_cm": 10.007189929308643,
+          "xy_error_max_cm": 14.025462246937098,
+          "vx_std_cm_s": 6.913464980401593,
+          "vx_peak_cm_s": 17.308628389580843,
+          "roll_std_deg": 0.8313980297683771,
+          "roll_span_deg": 2.8999999999999995,
+          "pitch_std_deg": 0.5319153877131749,
+          "height_min_max_cm": [
+            63.89999985694885,
+            80.80000281333923
+          ],
+          "height_std_cm": 4.709295892264375,
+          "battery_median_v": 15.199999809265137,
+          "local_age_max_ms": 124.65977668762207,
+          "roll_command_std_deg": 0.7559059180253199,
+          "battery_min_v": 15.100000381469727,
+          "height_median_cm": 72.84999787807465,
+          "throttle_median_us": 1571.217529296875,
+          "throttle_max_us": 1582.1053466796875,
+          "climb_trim_median": -0.01959519756094138,
+          "climb_trim_max": 0.037784145025837775,
+          "final_error_xy_cm": [
+            -11.981237183243687,
+            -4.378269436065496
+          ],
+          "roll_mean_deg": -0.2570175438596491
+        },
+        "near_target_last_7s": {
+          "window_s": [
+            10.847021102905273,
+            17.847021102905273
+          ],
+          "sample_counts": [
+            70,
+            70,
+            70
+          ],
+          "x_span_cm": 23.387555086637903,
+          "x_error_rms_cm": 7.791898931458764,
+          "xy_error_rms_cm": 10.022147528742163,
+          "xy_error_max_cm": 14.025462246937098,
+          "vx_std_cm_s": 6.657287445442968,
+          "vx_peak_cm_s": 17.308628389580843,
+          "roll_std_deg": 0.8167743924507338,
+          "roll_span_deg": 2.5,
+          "pitch_std_deg": 0.4510056789542451,
+          "height_min_max_cm": [
+            64.30000066757202,
+            80.80000281333923
+          ],
+          "height_std_cm": 4.81881704373167,
+          "battery_median_v": 15.199999809265137,
+          "local_age_max_ms": 124.65977668762207,
+          "roll_command_std_deg": 0.7171385117185857,
+          "battery_min_v": 15.100000381469727,
+          "height_median_cm": 73.80000054836273,
+          "throttle_median_us": 1571.5608520507812,
+          "throttle_max_us": 1578.826416015625,
+          "climb_trim_median": -0.017790093965578055,
+          "climb_trim_max": 0.03329091869656589,
+          "final_error_xy_cm": [
+            -11.981237183243687,
+            -4.378269436065496
+          ],
+          "roll_mean_deg": -0.08714285714285712
+        }
+      },
+      "compute": {
+        "imu_output_max_ms": {
+          "median": 3.2691660000000002,
+          "max": 28.039977,
+          "max_at_s": -14.89455270767212
+        },
+        "worker_queue_peak_depth": {
+          "median": 8.0,
+          "max": 28.0,
+          "max_at_s": 4.417641639709473
+        },
+        "worker_imu_wait_max_ms": {
+          "median": 34.825791,
+          "max": 153.433672,
+          "max_at_s": 4.417641639709473
+        },
+        "worker_imu_work_max_ms": {
+          "median": 38.5670055,
+          "max": 112.990321,
+          "max_at_s": 22.692119598388672
+        },
+        "worker_jpeg_work_max_ms": {
+          "median": 17.636882,
+          "max": 58.616135,
+          "max_at_s": 7.961172103881836
+        },
+        "ekf_odometry_age_s": {
+          "median": 0.0218625,
+          "max": 0.062742,
+          "max_at_s": -7.783475637435913
+        }
+      },
+      "flight_warnings": [
+        {
+          "t": -7.657362937927246,
+          "name": "fusion_localization",
+          "level": 1,
+          "message": "EKF odometry missing or stale",
+          "values": {
+            "velocity_source": "EKF",
+            "local_ready": "False",
+            "height_source": "EKF + ToF",
+            "frame_id": "map",
+            "uwb_airborne_aiding": "True",
+            "correction_gap_m": "0.000",
+            "raw_range_age_s": "0.110",
+            "ekf_odometry_age_s": "0.189",
+            "controller_state_age_s": "0.189"
+          }
+        },
+        {
+          "t": 22.53001618385315,
+          "name": "fusion_localization",
+          "level": 1,
+          "message": "EKF odometry missing or stale",
+          "values": {
+            "velocity_source": "EKF",
+            "local_ready": "False",
+            "height_source": "EKF + ToF",
+            "frame_id": "map",
+            "uwb_airborne_aiding": "True",
+            "correction_gap_m": "0.000",
+            "raw_range_age_s": "0.113",
+            "ekf_odometry_age_s": "0.220",
+            "controller_state_age_s": "0.220"
+          }
+        }
+      ],
+      "velocity_faults_s": [],
+      "peer_gaps": [
+        {
+          "t": 1.097379207611084,
+          "seconds": 0.37808799743652344
+        },
+        {
+          "t": 14.942142009735107,
+          "seconds": 0.31374597549438477
+        },
+        {
+          "t": 24.09177803993225,
+          "seconds": 0.35457515716552734
+        }
+      ],
+      "flight_logs": [
+        {
+          "kind": "log",
+          "level": "INFO",
+          "message": "Landing height 0.112 m reached disarm threshold 0.115 m",
+          "t": 28.686094045639038
+        }
+      ],
+      "capture_complete": true
+    },
+    "20261206_024448_paired_move_drone1": {
+      "origin": 1796543126.341494,
+      "target_xy": [
+        0.8572151066045525,
+        1.5
+      ],
+      "argv": [
+        "--fly",
+        "--log",
+        "--height",
+        "0.75",
+        "--x",
+        "1.8",
+        "--y",
+        "1.5"
+      ],
+      "gain": {
+        "angle_limit_deg": 60.0,
+        "gain_i": 0.5,
+        "gain_p": 1.6,
+        "i_limit_deg": 3.0,
+        "max_lean_deg": 5.0
+      },
+      "revision": "2b78bf849187caeb85cd9a1bd38f21bf57699889",
+      "arrival_s": 9.157917022705078,
+      "land_s": 19.179044008255005,
+      "disarm_s": 30.344040870666504,
+      "end": {
+        "error": null,
+        "kind": "end",
+        "t": 1796543161.25641
+      },
+      "metrics": {
+        "pre_move_8s": {
+          "window_s": [
+            -8,
+            0
+          ],
+          "sample_counts": [
+            80,
+            80,
+            80
+          ],
+          "x_span_cm": 13.915829779630052,
+          "x_error_rms_cm": 10.11773164496839,
+          "xy_error_rms_cm": 109.63706845378671,
+          "xy_error_max_cm": 115.09537348601344,
+          "vx_std_cm_s": 4.407636364118267,
+          "vx_peak_cm_s": 12.346023115601577,
+          "roll_std_deg": 0.4904334817281545,
+          "roll_span_deg": 1.7000000000000002,
+          "pitch_std_deg": 0.2479793338163485,
+          "height_min_max_cm": [
+            68.09999942779541,
+            76.99999809265137
+          ],
+          "height_std_cm": 2.2456902215214503,
+          "battery_median_v": 14.899999618530273,
+          "local_age_max_ms": 197.33738899230957,
+          "roll_command_std_deg": 0.4572299552605839,
+          "battery_min_v": 14.800000190734863,
+          "height_median_cm": 71.99999988079071,
+          "throttle_median_us": 1568.8968505859375,
+          "throttle_max_us": 1572.990966796875,
+          "climb_trim_median": -0.06240394739622946,
+          "climb_trim_max": -0.03170963660726443,
+          "final_error_xy_cm": [
+            10.366139420784892,
+            -105.93538224336645
+          ],
+          "roll_mean_deg": -1.0150000000000001
+        },
+        "first_6s_move": {
+          "window_s": [
+            0,
+            6
+          ],
+          "sample_counts": [
+            60,
+            60,
+            60
+          ],
+          "x_span_cm": 5.670281074756966,
+          "x_error_rms_cm": 6.862913825316667,
+          "xy_error_rms_cm": 64.42529698373622,
+          "xy_error_max_cm": 106.25509249579596,
+          "vx_std_cm_s": 1.52908744025246,
+          "vx_peak_cm_s": 4.226003190290164,
+          "roll_std_deg": 0.283411753853333,
+          "roll_span_deg": 1.4000000000000006,
+          "pitch_std_deg": 0.533882529734356,
+          "height_min_max_cm": [
+            70.89999914169312,
+            77.7999997138977
+          ],
+          "height_std_cm": 1.636395221537542,
+          "battery_median_v": 14.800000190734863,
+          "local_age_max_ms": 122.53594398498535,
+          "roll_command_std_deg": 0.2624658170564136,
+          "battery_min_v": 14.800000190734863,
+          "height_median_cm": 74.19999837875366,
+          "throttle_median_us": 1569.5191650390625,
+          "throttle_max_us": 1572.72509765625,
+          "climb_trim_median": -0.032198290024422864,
+          "climb_trim_max": -0.009429378261238401,
+          "final_error_xy_cm": [
+            8.004390538515038,
+            -2.496005141508717
+          ],
+          "roll_mean_deg": -1.3033333333333335
+        },
+        "move_and_hold": {
+          "window_s": [
+            0,
+            19.179044008255005
+          ],
+          "sample_counts": [
+            192,
+            192,
+            191
+          ],
+          "x_span_cm": 13.872053596877965,
+          "x_error_rms_cm": 5.776650870928841,
+          "xy_error_rms_cm": 36.302127527806235,
+          "xy_error_max_cm": 106.25509249579596,
+          "vx_std_cm_s": 2.4710501675106467,
+          "vx_peak_cm_s": 10.636831723773264,
+          "roll_std_deg": 0.3275138985335414,
+          "roll_span_deg": 1.6,
+          "pitch_std_deg": 0.363347608186706,
+          "height_min_max_cm": [
+            69.19999718666077,
+            80.19999861717224
+          ],
+          "height_std_cm": 2.244145869722974,
+          "battery_median_v": 14.699999809265137,
+          "local_age_max_ms": 147.14670181274414,
+          "roll_command_std_deg": 0.30265959367530126,
+          "battery_min_v": 14.600000381469727,
+          "height_median_cm": 73.69999885559082,
+          "throttle_median_us": 1570.439208984375,
+          "throttle_max_us": 1575.56396484375,
+          "climb_trim_median": -0.003693145497475623,
+          "climb_trim_max": 0.057183408769641834,
+          "final_error_xy_cm": [
+            -3.3129624173339645,
+            -1.6546007200740176
+          ],
+          "roll_mean_deg": -1.5088541666666666
+        },
+        "hold_first_8s": {
+          "window_s": [
+            9.157917022705078,
+            17.157917022705078
+          ],
+          "sample_counts": [
+            79,
+            80,
+            80
+          ],
+          "x_span_cm": 5.570760660710173,
+          "x_error_rms_cm": 3.2664358822396635,
+          "xy_error_rms_cm": 3.798500658129701,
+          "xy_error_max_cm": 5.672839389841907,
+          "vx_std_cm_s": 2.6384318559926525,
+          "vx_peak_cm_s": 10.636831723773264,
+          "roll_std_deg": 0.31168644099479204,
+          "roll_span_deg": 1.5,
+          "pitch_std_deg": 0.21979749202390825,
+          "height_min_max_cm": [
+            70.20000219345093,
+            80.19999861717224
+          ],
+          "height_std_cm": 2.599758124436003,
+          "battery_median_v": 14.699999809265137,
+          "local_age_max_ms": 147.14670181274414,
+          "roll_command_std_deg": 0.29312180788364334,
+          "battery_min_v": 14.600000381469727,
+          "height_median_cm": 73.4000027179718,
+          "throttle_median_us": 1571.6016235351562,
+          "throttle_max_us": 1574.9818115234375,
+          "climb_trim_median": 0.019132972287601982,
+          "climb_trim_max": 0.048876217902983486,
+          "final_error_xy_cm": [
+            2.633578648534174,
+            0.9955911084039037
+          ],
+          "roll_mean_deg": -1.56875
+        },
+        "full_post_arrival_hold": {
+          "window_s": [
+            9.157917022705078,
+            19.179044008255005
+          ],
+          "sample_counts": [
+            100,
+            100,
+            100
+          ],
+          "x_span_cm": 8.418924716142051,
+          "x_error_rms_cm": 3.0459897507149334,
+          "xy_error_rms_cm": 3.5559916923582144,
+          "xy_error_max_cm": 5.672839389841907,
+          "vx_std_cm_s": 2.4927228695590045,
+          "vx_peak_cm_s": 10.636831723773264,
+          "roll_std_deg": 0.3000733243725606,
+          "roll_span_deg": 1.5,
+          "pitch_std_deg": 0.20999047597450707,
+          "height_min_max_cm": [
+            69.19999718666077,
+            80.19999861717224
+          ],
+          "height_std_cm": 2.8051400079595927,
+          "battery_median_v": 14.699999809265137,
+          "local_age_max_ms": 147.14670181274414,
+          "roll_command_std_deg": 0.2826722879890637,
+          "battery_min_v": 14.600000381469727,
+          "height_median_cm": 73.05000126361847,
+          "throttle_median_us": 1571.8262939453125,
+          "throttle_max_us": 1575.56396484375,
+          "climb_trim_median": 0.023547658412525894,
+          "climb_trim_max": 0.057183408769641834,
+          "final_error_xy_cm": [
+            -3.3129624173339645,
+            -1.6546007200740176
+          ],
+          "roll_mean_deg": -1.534
+        },
+        "near_target_last_7s": {
+          "window_s": [
+            12.179044008255005,
+            19.179044008255005
+          ],
+          "sample_counts": [
+            70,
+            70,
+            70
+          ],
+          "x_span_cm": 8.418924716142051,
+          "x_error_rms_cm": 3.404750537346842,
+          "xy_error_rms_cm": 3.824082367487205,
+          "xy_error_max_cm": 5.672839389841907,
+          "vx_std_cm_s": 1.3542476451208552,
+          "vx_peak_cm_s": 3.6335836374254677,
+          "roll_std_deg": 0.2102670799197039,
+          "roll_span_deg": 0.7999999999999998,
+          "pitch_std_deg": 0.20790500185401597,
+          "height_min_max_cm": [
+            69.19999718666077,
+            80.19999861717224
+          ],
+          "height_std_cm": 3.287738673440932,
+          "battery_median_v": 14.699999809265137,
+          "local_age_max_ms": 147.14670181274414,
+          "roll_command_std_deg": 0.17912661298340998,
+          "battery_min_v": 14.600000381469727,
+          "height_median_cm": 73.14999997615814,
+          "throttle_median_us": 1572.2933959960938,
+          "throttle_max_us": 1575.56396484375,
+          "climb_trim_median": 0.03061696468376216,
+          "climb_trim_max": 0.057183408769641834,
+          "final_error_xy_cm": [
+            -3.3129624173339645,
+            -1.6546007200740176
+          ],
+          "roll_mean_deg": -1.6085714285714288
+        }
+      },
+      "compute": {
+        "imu_output_max_ms": {
+          "median": 3.749083,
+          "max": 21.857021,
+          "max_at_s": 18.164491891860962
+        },
+        "worker_queue_peak_depth": {
+          "median": 7.0,
+          "max": 21.0,
+          "max_at_s": 5.502864599227905
+        },
+        "worker_imu_wait_max_ms": {
+          "median": 32.496598,
+          "max": 131.180162,
+          "max_at_s": 29.910707473754883
+        },
+        "worker_imu_work_max_ms": {
+          "median": 35.005051,
+          "max": 104.215856,
+          "max_at_s": 29.910707473754883
+        },
+        "worker_jpeg_work_max_ms": {
+          "median": 13.308248,
+          "max": 63.329724,
+          "max_at_s": -1.5991170406341553
+        },
+        "ekf_odometry_age_s": {
+          "median": 0.021909,
+          "max": 0.078183,
+          "max_at_s": -0.5879228115081787
+        }
+      },
+      "flight_warnings": [
+        {
+          "t": -0.7481589317321777,
+          "name": "fusion_localization",
+          "level": 1,
+          "message": "EKF odometry missing or stale",
+          "values": {
+            "velocity_source": "EKF",
+            "local_ready": "False",
+            "height_source": "EKF + ToF",
+            "frame_id": "map",
+            "uwb_airborne_aiding": "True",
+            "correction_gap_m": "0.001",
+            "raw_range_age_s": "0.194",
+            "ekf_odometry_age_s": "0.162",
+            "controller_state_age_s": "0.194"
+          }
+        }
+      ],
+      "velocity_faults_s": [],
+      "peer_gaps": [
+        {
+          "t": -7.738500118255615,
+          "seconds": 0.4459068775177002
+        },
+        {
+          "t": 5.66526198387146,
+          "seconds": 0.47309207916259766
+        },
+        {
+          "t": 20.23541498184204,
+          "seconds": 0.46344995498657227
+        },
+        {
+          "t": 23.4881010055542,
+          "seconds": 0.39405202865600586
+        }
+      ],
+      "flight_logs": [
+        {
+          "kind": "log",
+          "level": "INFO",
+          "message": "Landing height 0.097 m reached disarm threshold 0.103 m",
+          "t": 30.319499969482422
+        }
+      ],
+      "capture_complete": true
+    },
+    "20261206_024448_paired_move_drone2": {
+      "origin": 1796543126.341494,
+      "target_xy": [
+        2.7427848933954477,
+        1.5
+      ],
+      "argv": [
+        "--fly",
+        "--log",
+        "--height",
+        "0.75",
+        "--x",
+        "1.8",
+        "--y",
+        "1.5"
+      ],
+      "gain": {
+        "angle_limit_deg": 60.0,
+        "gain_i": 0.5,
+        "gain_p": 1.6,
+        "i_limit_deg": 3.0,
+        "max_lean_deg": 5.0
+      },
+      "revision": "2b78bf849187caeb85cd9a1bd38f21bf57699889",
+      "arrival_s": 8.297693967819214,
+      "land_s": 19.178092002868652,
+      "disarm_s": 28.02865695953369,
+      "end": {
+        "error": null,
+        "kind": "end",
+        "t": 1796543161.477841
+      },
+      "metrics": {
+        "pre_move_8s": {
+          "window_s": [
+            -8,
+            0
+          ],
+          "sample_counts": [
+            79,
+            80,
+            80
+          ],
+          "x_span_cm": 15.86350672850938,
+          "x_error_rms_cm": 5.863316513973197,
+          "xy_error_rms_cm": 101.92768936588242,
+          "xy_error_max_cm": 109.06212289921338,
+          "vx_std_cm_s": 9.385990421426254,
+          "vx_peak_cm_s": 19.030828106757642,
+          "roll_std_deg": 1.0211321841465972,
+          "roll_span_deg": 4.5,
+          "pitch_std_deg": 0.33891140066394937,
+          "height_min_max_cm": [
+            64.60000276565552,
+            80.80000281333923
+          ],
+          "height_std_cm": 4.407493409390165,
+          "battery_median_v": 15.0,
+          "local_age_max_ms": 180.5708408355713,
+          "roll_command_std_deg": 0.8985505959365763,
+          "battery_min_v": 14.899999618530273,
+          "height_median_cm": 74.19999837875366,
+          "throttle_median_us": 1569.5299072265625,
+          "throttle_max_us": 1578.1385498046875,
+          "climb_trim_median": -0.01602190398529172,
+          "climb_trim_max": 0.04381745990304979,
+          "final_error_xy_cm": [
+            3.7239844341592665,
+            -105.40808264178794
+          ],
+          "roll_mean_deg": -0.54375
+        },
+        "first_6s_move": {
+          "window_s": [
+            0,
+            6
+          ],
+          "sample_counts": [
+            60,
+            60,
+            60
+          ],
+          "x_span_cm": 12.340669101882273,
+          "x_error_rms_cm": 5.416237602423958,
+          "xy_error_rms_cm": 63.791923982891205,
+          "xy_error_max_cm": 105.42178006586435,
+          "vx_std_cm_s": 6.595907859272233,
+          "vx_peak_cm_s": 14.605660815034662,
+          "roll_std_deg": 0.6415779159402404,
+          "roll_span_deg": 2.7,
+          "pitch_std_deg": 0.7214395331557594,
+          "height_min_max_cm": [
+            67.10000038146973,
+            79.40000295639038
+          ],
+          "height_std_cm": 3.622360630019588,
+          "battery_median_v": 14.899999618530273,
+          "local_age_max_ms": 136.04116439819336,
+          "roll_command_std_deg": 0.6523939076773365,
+          "battery_min_v": 14.699999809265137,
+          "height_median_cm": 73.35000038146973,
+          "throttle_median_us": 1571.4779663085938,
+          "throttle_max_us": 1578.2783203125,
+          "climb_trim_median": 0.005701104282115664,
+          "climb_trim_max": 0.05344919457759178,
+          "final_error_xy_cm": [
+            -3.793547432156963,
+            -13.234355230032646
+          ],
+          "roll_mean_deg": -0.5266666666666666
+        },
+        "move_and_hold": {
+          "window_s": [
+            0,
+            19.178092002868652
+          ],
+          "sample_counts": [
+            192,
+            192,
+            192
+          ],
+          "x_span_cm": 32.20963733660249,
+          "x_error_rms_cm": 10.272059016613504,
+          "xy_error_rms_cm": 37.53597888049588,
+          "xy_error_max_cm": 105.42178006586435,
+          "vx_std_cm_s": 7.538106226957428,
+          "vx_peak_cm_s": 19.16878891777111,
+          "roll_std_deg": 0.9034762088636529,
+          "roll_span_deg": 4.2,
+          "pitch_std_deg": 0.580221424149149,
+          "height_min_max_cm": [
+            58.09999704360962,
+            86.40000224113464
+          ],
+          "height_std_cm": 6.080191628281106,
+          "battery_median_v": 14.699999809265137,
+          "local_age_max_ms": 170.03655433654785,
+          "roll_command_std_deg": 0.8549277818839595,
+          "battery_min_v": 14.600000381469727,
+          "height_median_cm": 73.05000126361847,
+          "throttle_median_us": 1573.7609252929688,
+          "throttle_max_us": 1585.4639892578125,
+          "climb_trim_median": 0.037047661125298045,
+          "climb_trim_max": 0.201800664400489,
+          "final_error_xy_cm": [
+            2.2100937946655463,
+            -7.690510854419141
+          ],
+          "roll_mean_deg": -0.8276041666666667
+        },
+        "hold_first_8s": {
+          "window_s": [
+            8.297693967819214,
+            16.297693967819214
+          ],
+          "sample_counts": [
+            79,
+            80,
+            80
+          ],
+          "x_span_cm": 25.63665825665411,
+          "x_error_rms_cm": 12.00056423997777,
+          "xy_error_rms_cm": 14.443924784583311,
+          "xy_error_max_cm": 25.732015069720717,
+          "vx_std_cm_s": 7.120747175716868,
+          "vx_peak_cm_s": 19.16878891777111,
+          "roll_std_deg": 0.8923809444402093,
+          "roll_span_deg": 4.199999999999999,
+          "pitch_std_deg": 0.4945942149884085,
+          "height_min_max_cm": [
+            58.09999704360962,
+            86.40000224113464
+          ],
+          "height_std_cm": 7.712113004861767,
+          "battery_median_v": 14.699999809265137,
+          "local_age_max_ms": 170.03655433654785,
+          "roll_command_std_deg": 0.8096260774348176,
+          "battery_min_v": 14.600000381469727,
+          "height_median_cm": 74.09999966621399,
+          "throttle_median_us": 1573.93359375,
+          "throttle_max_us": 1585.4639892578125,
+          "climb_trim_median": 0.04449450821827305,
+          "climb_trim_max": 0.17698536666156925,
+          "final_error_xy_cm": [
+            24.992682536656652,
+            -4.351444492169643
+          ],
+          "roll_mean_deg": -1.2625
+        },
+        "full_post_arrival_hold": {
+          "window_s": [
+            8.297693967819214,
+            19.178092002868652
+          ],
+          "sample_counts": [
+            108,
+            109,
+            109
+          ],
+          "x_span_cm": 25.730448018040253,
+          "x_error_rms_cm": 12.915900417528075,
+          "xy_error_rms_cm": 14.829105188249159,
+          "xy_error_max_cm": 25.732015069720717,
+          "vx_std_cm_s": 8.148080947542672,
+          "vx_peak_cm_s": 19.16878891777111,
+          "roll_std_deg": 0.8286034159399361,
+          "roll_span_deg": 4.199999999999999,
+          "pitch_std_deg": 0.5291279929848623,
+          "height_min_max_cm": [
+            58.09999704360962,
+            86.40000224113464
+          ],
+          "height_std_cm": 7.358078809247277,
+          "battery_median_v": 14.699999809265137,
+          "local_age_max_ms": 170.03655433654785,
+          "roll_command_std_deg": 0.7608570542922016,
+          "battery_min_v": 14.600000381469727,
+          "height_median_cm": 73.00000190734863,
+          "throttle_median_us": 1574.657958984375,
+          "throttle_max_us": 1585.4639892578125,
+          "climb_trim_median": 0.07127889852048543,
+          "climb_trim_max": 0.201800664400489,
+          "final_error_xy_cm": [
+            2.2100937946655463,
+            -7.690510854419141
+          ],
+          "roll_mean_deg": -1.2321100917431194
+        },
+        "near_target_last_7s": {
+          "window_s": [
+            12.178092002868652,
+            19.178092002868652
+          ],
+          "sample_counts": [
+            70,
+            70,
+            70
+          ],
+          "x_span_cm": 22.902493295869377,
+          "x_error_rms_cm": 14.735589806554033,
+          "xy_error_rms_cm": 16.872217493794892,
+          "xy_error_max_cm": 25.732015069720717,
+          "vx_std_cm_s": 7.958919353139662,
+          "vx_peak_cm_s": 15.628655497437386,
+          "roll_std_deg": 0.7790640643275305,
+          "roll_span_deg": 2.8,
+          "pitch_std_deg": 0.44198993432069966,
+          "height_min_max_cm": [
+            58.09999704360962,
+            80.40000200271606
+          ],
+          "height_std_cm": 6.949386835756786,
+          "battery_median_v": 14.699999809265137,
+          "local_age_max_ms": 170.03655433654785,
+          "roll_command_std_deg": 0.7569402077968782,
+          "battery_min_v": 14.600000381469727,
+          "height_median_cm": 72.54999876022339,
+          "throttle_median_us": 1576.7890625,
+          "throttle_max_us": 1585.4639892578125,
+          "climb_trim_median": 0.1323886441727259,
+          "climb_trim_max": 0.201800664400489,
+          "final_error_xy_cm": [
+            2.2100937946655463,
+            -7.690510854419141
+          ],
+          "roll_mean_deg": -1.4385714285714286
+        }
+      },
+      "compute": {
+        "imu_output_max_ms": {
+          "median": 3.41816,
+          "max": 15.019898,
+          "max_at_s": 25.58170223236084
+        },
+        "worker_queue_peak_depth": {
+          "median": 7.0,
+          "max": 37.0,
+          "max_at_s": 15.922899723052979
+        },
+        "worker_imu_wait_max_ms": {
+          "median": 29.872945,
+          "max": 296.968684,
+          "max_at_s": 26.081393480300903
+        },
+        "worker_imu_work_max_ms": {
+          "median": 36.518224,
+          "max": 105.56896,
+          "max_at_s": 15.413559913635254
+        },
+        "worker_jpeg_work_max_ms": {
+          "median": 18.80146,
+          "max": 67.964891,
+          "max_at_s": 15.922899723052979
+        },
+        "ekf_odometry_age_s": {
+          "median": 0.021896,
+          "max": 0.073633,
+          "max_at_s": 15.413559913635254
+        }
+      },
+      "flight_warnings": [],
+      "velocity_faults_s": [],
+      "peer_gaps": [
+        {
+          "t": 5.7742109298706055,
+          "seconds": 0.514611005783081
+        },
+        {
+          "t": 20.151777982711792,
+          "seconds": 0.39522385597229004
+        },
+        {
+          "t": 23.563711881637573,
+          "seconds": 0.4061861038208008
+        }
+      ],
+      "flight_logs": [
+        {
+          "kind": "log",
+          "level": "INFO",
+          "message": "Landing stalled at 0.161 m (below 0.164 m) for 1.0 s; disarming",
+          "t": 28.02118682861328
+        }
+      ],
+      "capture_complete": true
+    }
+  },
+  "limitations": [
+    "Telemetry sampled around 10 Hz; estimated position/velocity are not independent physical ground truth.",
+    "FC roll is an attitude estimate and cannot resolve high-frequency vibration.",
+    "Both flights used the same code, gains and command arguments; initial position, timing and battery differ.",
+    "Battery, placement, disturbances and initial conditions differ."
+  ]
+}

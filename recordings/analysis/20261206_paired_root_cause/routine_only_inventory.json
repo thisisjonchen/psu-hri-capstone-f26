@@ -1,0 +1,4939 @@
+[
+  {
+    "run": "20261204_232538_paired_transport_drone1",
+    "n": 37,
+    "duration": 3.6,
+    "height_error_std_cm": 2.1,
+    "roll_command_std_deg": 0.38,
+    "last_events": [
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796444775.589158,
+        "source": "set",
+        "t": 1796444775.589333,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796444775.638576
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796444775.688088,
+        "source": "set",
+        "t": 1796444775.688136,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796444775.68866,
+        "source": "set",
+        "t": 1796444775.688782,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796444775.788841,
+        "source": "set",
+        "t": 1796444775.788888,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796444775.789332,
+        "source": "set",
+        "t": 1796444775.789402,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796444775.921418,
+        "source": "set",
+        "t": 1796444775.921482,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796444775.921948,
+        "source": "set",
+        "t": 1796444775.922038,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796444775.93151
+      }
+    ]
+  },
+  {
+    "run": "20261204_232539_paired_transport_drone2",
+    "n": 36,
+    "duration": 3.7,
+    "height_error_std_cm": 2.29,
+    "roll_command_std_deg": 0.57,
+    "last_events": [
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796444775.57341
+      },
+      {
+        "kind": "fusion_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "EKF odometry missing or stale",
+            "name": "fusion_localization",
+            "values": [
+              {
+                "key": "velocity_source",
+                "value": "EKF"
+              },
+              {
+                "key": "local_ready",
+                "value": "False"
+              },
+              {
+                "key": "height_source",
+                "value": "EKF + ToF"
+              },
+              {
+                "key": "frame_id",
+                "value": "map"
+              },
+              {
+                "key": "uwb_airborne_aiding",
+                "value": "True"
+              },
+              {
+                "key": "correction_gap_m",
+                "value": "0.010"
+              },
+              {
+                "key": "raw_range_age_s",
+                "value": "0.048"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.313"
+              },
+              {
+                "key": "controller_state_age_s",
+                "value": "0.350"
+              }
+            ]
+          }
+        ],
+        "t": 1796444775.588671
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.085646"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.020148"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.005922"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.108133"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.593288"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.559760"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.020148"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.366095"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "2.269563"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "57.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "63.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "304.380710"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "381.729813"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "111.847742"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "359.513792"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.004185"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "377.260317"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "15.151201"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "378.148393"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.006111"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "804"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "4"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "83"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796444775.624532
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.086154"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.020655"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.006429"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.108641"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.593796"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.560267"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.020655"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.366603"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "1.289171"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "57.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "57.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "304.856526"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "804"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "4"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "83"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796444775.628509
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.103618"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.021954"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.023894"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.126105"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.510598"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.577732"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.021954"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.356055"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "54.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "57.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "287.574040"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "309.006596"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "15.319794"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "313.693965"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "6.537911"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "804"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "4"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "83"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796444775.643024
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796444775.588202,
+        "source": "peer",
+        "t": 1796444775.939095,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796444775.589158,
+        "source": "peer",
+        "t": 1796444775.939476,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796444776.068755
+      }
+    ]
+  },
+  {
+    "run": "20261204_233259_paired_transport_drone2",
+    "n": 214,
+    "duration": 21.3,
+    "height_error_std_cm": 15.6,
+    "roll_command_std_deg": 0.64,
+    "last_events": [
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796445234.537576
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796445234.194492,
+        "source": "peer",
+        "t": 1796445234.54723,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796445234.20367,
+        "source": "peer",
+        "t": 1796445234.548243,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796445234.292364,
+        "source": "peer",
+        "t": 1796445234.68964,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796445234.292878,
+        "source": "peer",
+        "t": 1796445234.690458,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796445234.49316,
+        "source": "peer",
+        "t": 1796445234.78566,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796445234.493642,
+        "source": "peer",
+        "t": 1796445234.786073,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796445234.828802
+      }
+    ]
+  },
+  {
+    "run": "20261204_233300_paired_transport_drone1",
+    "n": 215,
+    "duration": 21.4,
+    "height_error_std_cm": 15.26,
+    "roll_command_std_deg": 0.89,
+    "last_events": [
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796445234.451155
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796445234.49316,
+        "source": "set",
+        "t": 1796445234.493204,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796445234.493642,
+        "source": "set",
+        "t": 1796445234.493707,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796445234.592277,
+        "source": "set",
+        "t": 1796445234.592318,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796445234.593532,
+        "source": "set",
+        "t": 1796445234.59364,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796445234.692347,
+        "source": "set",
+        "t": 1796445234.692387,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796445234.692851,
+        "source": "set",
+        "t": 1796445234.692931,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796445234.792875,
+        "source": "set",
+        "t": 1796445234.792922,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796445234.795549,
+        "source": "set",
+        "t": 1796445234.795633,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796445234.799555
+      }
+    ]
+  },
+  {
+    "run": "20261205_001655_paired_transport_drone2",
+    "n": 228,
+    "duration": 22.7,
+    "height_error_std_cm": 21.5,
+    "roll_command_std_deg": 0.92,
+    "last_events": [
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Waiting: fresh state estimate",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.116918"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.179093"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.024755"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.100747"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.429222"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.502559"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.179093"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.231631"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "2.469332"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "11.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "19.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "123.095950"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "128.202903"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "20.209084"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "138.531418"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "16.133646"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "136.868704"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.005185"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "159"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "2"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "4"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796447868.560226
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.089828"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.075442"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.032649"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.086686"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.502346"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.575682"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.075442"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.273393"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "1.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "11.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "1.261026"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "53.722846"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "7.531677"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "99.277096"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.030184"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "119.656895"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "21.835281"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "59.296078"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.005222"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "159"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "2"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "4"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796447868.617951
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796447868.72924
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796447868.569309,
+        "source": "peer",
+        "t": 1796447868.761697,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796447868.56972,
+        "source": "peer",
+        "t": 1796447868.762064,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796447868.669292,
+        "source": "peer",
+        "t": 1796447868.853834,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796447868.670301,
+        "source": "peer",
+        "t": 1796447868.855877,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796447868.939752
+      }
+    ]
+  },
+  {
+    "run": "20261205_001656_paired_transport_drone1",
+    "n": 226,
+    "duration": 22.5,
+    "height_error_std_cm": 22.38,
+    "roll_command_std_deg": 1.09,
+    "last_events": [
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796447868.56972,
+        "source": "set",
+        "t": 1796447868.569769,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796447868.60212
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796447868.669292,
+        "source": "set",
+        "t": 1796447868.669331,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796447868.670301,
+        "source": "set",
+        "t": 1796447868.670382,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796447868.769282,
+        "source": "set",
+        "t": 1796447868.769319,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796447868.769681,
+        "source": "set",
+        "t": 1796447868.769734,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796447868.86948,
+        "source": "set",
+        "t": 1796447868.869522,
+        "x": 2.2,
+        "y": 1.8
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796447868.870067,
+        "source": "set",
+        "t": 1796447868.87015,
+        "x": 2.2,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796447868.875844
+      }
+    ]
+  },
+  {
+    "run": "20261205_005246_paired_transport_drone1",
+    "n": 40,
+    "duration": 3.9,
+    "height_error_std_cm": 3.49,
+    "roll_command_std_deg": 0.56,
+    "last_events": [
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796450003.061241,
+        "source": "set",
+        "t": 1796450003.061326,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796450003.160535,
+        "source": "set",
+        "t": 1796450003.160582,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796450003.161463
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796450003.164,
+        "source": "set",
+        "t": 1796450003.16409,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796450003.25993,
+        "source": "set",
+        "t": 1796450003.259974,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796450003.260379,
+        "source": "set",
+        "t": 1796450003.260444,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796450003.360668,
+        "source": "set",
+        "t": 1796450003.360707,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796450003.361087,
+        "source": "set",
+        "t": 1796450003.361155,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796450003.399766
+      }
+    ]
+  },
+  {
+    "run": "20261205_005246_paired_transport_drone2",
+    "n": 41,
+    "duration": 4.0,
+    "height_error_std_cm": 1.65,
+    "roll_command_std_deg": 0.7,
+    "last_events": [
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796450003.060437,
+        "source": "peer",
+        "t": 1796450003.239613,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796450003.061241,
+        "source": "peer",
+        "t": 1796450003.240014,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796450003.324455
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.116097"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.017875"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.010245"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.097253"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.524988"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.557936"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.017875"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.315836"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "0.046537"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "35.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "47.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "213.907110"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "320.748740"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "76.482611"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "319.127111"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.004019"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "363.272303"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "8.177305"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "312.788292"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.022648"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "183"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "6"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "2"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796450003.425483
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796450003.360668,
+        "source": "peer",
+        "t": 1796450003.610572,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796450003.361087,
+        "source": "peer",
+        "t": 1796450003.611309,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796450003.616182
+      }
+    ]
+  },
+  {
+    "run": "20261205_014547_paired_transport_drone1",
+    "n": 62,
+    "duration": 6.1,
+    "height_error_std_cm": 29.99,
+    "roll_command_std_deg": 1.26,
+    "last_events": [
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796453185.909692
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.107731"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.020893"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.022300"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.114444"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.619259"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.611847"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.046285"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.391351"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "12.156875"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "30.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "30.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "224.160874"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "258"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "7"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "56"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796453185.953129
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796453185.975036,
+        "source": "set",
+        "t": 1796453185.975084,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796453185.975519,
+        "source": "set",
+        "t": 1796453185.975583,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796453186.075291,
+        "source": "set",
+        "t": 1796453186.075379,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796453186.075772,
+        "source": "set",
+        "t": 1796453186.075833,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796453186.174992,
+        "source": "set",
+        "t": 1796453186.175034,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796453186.175492,
+        "source": "set",
+        "t": 1796453186.175573,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796453186.213373
+      }
+    ]
+  },
+  {
+    "run": "20261205_014547_paired_transport_drone2",
+    "n": 56,
+    "duration": 5.9,
+    "height_error_std_cm": 15.57,
+    "roll_command_std_deg": 1.07,
+    "last_events": [
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.054270"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.036517"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.013466"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.120274"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.560876"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.484653"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.036517"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.330119"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "33.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "33.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "241.663343"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "223.466378"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "28.805175"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "253"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "5"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "14"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796453185.833904
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.123874"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.057643"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.016350"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.132854"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.630480"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.554257"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.057643"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.399723"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "8.288300"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "39.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "39.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "293.583798"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "220.328777"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "38.749284"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "253"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "5"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "14"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796453185.89627
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796453185.907203
+      },
+      {
+        "kind": "peer_gap",
+        "seconds": 0.30695605278015137,
+        "t": 1796453185.984462
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.126974"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.029328"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.019416"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.070410"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.524829"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.568454"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.029328"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.374829"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "0.018685"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "44.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "47.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "314.668497"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "328.307106"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "79.499815"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "324.200501"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.008185"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "333.283031"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "12.642123"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "253"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "5"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "14"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796453186.002014
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.139680"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.042035"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.032122"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.083117"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.537536"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.581160"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.042035"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.371921"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "7.115651"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "39.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "44.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "294.874500"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "320.682591"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "0.076369"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "315.017603"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.003334"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "316.323139"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "11.455345"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "301.816211"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.005851"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "253"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "5"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "14"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796453186.027306
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.069292"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.053537"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.063831"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.114825"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.569244"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.612869"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.053537"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.391407"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "37.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "42.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "270.882419"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "295.572527"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "8.218895"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "253"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "5"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "14"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796453186.046303
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.093573"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.045686"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.054925"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.139106"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.593525"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.637150"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.045686"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.393057"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "10.937890"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "38.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "38.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "281.500314"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "253"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "5"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "14"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796453186.076774
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796453186.176705
+      }
+    ]
+  },
+  {
+    "run": "20261205_015946_paired_transport_drone1",
+    "n": 490,
+    "duration": 48.9,
+    "height_error_std_cm": 17.93,
+    "roll_command_std_deg": 1.32,
+    "last_events": [
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796454070.436266,
+        "source": "set",
+        "t": 1796454070.436309,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796454070.524916
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796454070.536568,
+        "source": "set",
+        "t": 1796454070.536606,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796454070.537064,
+        "source": "set",
+        "t": 1796454070.537128,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "kind": "fusion_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "EKF odometry missing or stale",
+            "name": "fusion_localization",
+            "values": [
+              {
+                "key": "velocity_source",
+                "value": "EKF"
+              },
+              {
+                "key": "local_ready",
+                "value": "False"
+              },
+              {
+                "key": "height_source",
+                "value": "EKF + ToF"
+              },
+              {
+                "key": "frame_id",
+                "value": "map"
+              },
+              {
+                "key": "uwb_airborne_aiding",
+                "value": "True"
+              },
+              {
+                "key": "correction_gap_m",
+                "value": "0.009"
+              },
+              {
+                "key": "raw_range_age_s",
+                "value": "0.072"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.443"
+              },
+              {
+                "key": "controller_state_age_s",
+                "value": "0.476"
+              }
+            ]
+          }
+        ],
+        "t": 1796454070.545657
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796454070.635853,
+        "source": "set",
+        "t": 1796454070.635897,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796454070.636364,
+        "source": "set",
+        "t": 1796454070.636473,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796454070.684675
+      }
+    ]
+  },
+  {
+    "run": "20261205_015946_paired_transport_drone2",
+    "n": 490,
+    "duration": 49.3,
+    "height_error_std_cm": 15.17,
+    "roll_command_std_deg": 0.99,
+    "last_events": [
+      {
+        "kind": "fusion_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "EKF odometry missing or stale",
+            "name": "fusion_localization",
+            "values": [
+              {
+                "key": "velocity_source",
+                "value": "EKF"
+              },
+              {
+                "key": "local_ready",
+                "value": "False"
+              },
+              {
+                "key": "height_source",
+                "value": "EKF + ToF"
+              },
+              {
+                "key": "frame_id",
+                "value": "map"
+              },
+              {
+                "key": "uwb_airborne_aiding",
+                "value": "True"
+              },
+              {
+                "key": "correction_gap_m",
+                "value": "0.010"
+              },
+              {
+                "key": "raw_range_age_s",
+                "value": "0.096"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.233"
+              },
+              {
+                "key": "controller_state_age_s",
+                "value": "0.298"
+              }
+            ]
+          }
+        ],
+        "t": 1796454070.707135
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796454070.735832
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.108486"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.045227"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.012788"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.088830"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.611861"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.566126"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.045227"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.385611"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "0.055216"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "39.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "56.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "287.887355"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "419.255326"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "57.888552"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "408.854243"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.007962"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "414.856603"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "45.987058"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "413.312032"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.024849"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "186"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "18"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "4"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796454070.821616
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.114255"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.050995"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.018557"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.094598"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.617629"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.571894"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.050995"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.391380"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "5.600813"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "37.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "39.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "277.288941"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "292.437320"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "12.525018"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "293.294578"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.007240"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "186"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "18"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "4"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796454070.830172
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.046575"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.027441"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.017173"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.127364"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.549965"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.537998"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.027441"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.342303"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "38.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "39.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "278.935631"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "280.485850"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "14.475674"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "276.951886"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "6.196136"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "186"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "18"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "4"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796454070.859007
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796454070.635853,
+        "source": "peer",
+        "t": 1796454071.133203,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796454071.140443
+      }
+    ]
+  },
+  {
+    "run": "20261205_023848_paired_transport_drone2",
+    "n": 575,
+    "duration": 57.4,
+    "height_error_std_cm": 6.84,
+    "roll_command_std_deg": 0.85,
+    "last_events": [
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796456419.469079
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796456419.34556,
+        "source": "peer",
+        "t": 1796456419.523109,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796456419.346075,
+        "source": "peer",
+        "t": 1796456419.525646,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "Flight mode changed during altitude change",
+        "state": "failed",
+        "t": 1796456419.554935
+      },
+      {
+        "kind": "log",
+        "level": "WARNING",
+        "message": "Plan 3 failed: Flight mode changed during altitude change",
+        "t": 1796456419.561979
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796456419.446265,
+        "source": "peer",
+        "t": 1796456419.655032,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796456419.446684,
+        "source": "peer",
+        "t": 1796456419.656121,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "Flight mode changed during altitude change",
+        "state": "failed",
+        "t": 1796456419.658603
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796456419.713519
+      }
+    ]
+  },
+  {
+    "run": "20261205_023849_paired_transport_drone1",
+    "n": 581,
+    "duration": 58.0,
+    "height_error_std_cm": 7.65,
+    "roll_command_std_deg": 1.18,
+    "last_events": [
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796456419.645679,
+        "source": "set",
+        "t": 1796456419.64572,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796456419.646068,
+        "source": "set",
+        "t": 1796456419.646139,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "Flight mode changed during altitude change",
+        "state": "failed",
+        "t": 1796456419.654734
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.037097"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.033096"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.025958"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.152764"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.541628"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.536710"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.033096"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.359336"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "4.939055"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "34.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "38.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "241.259128"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "272.401428"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "62.968803"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "257.244297"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.015628"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "259.423190"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "36.192251"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "256.602053"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.007277"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "1925"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "15"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "102"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796456419.693691
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 0,
+            "message": "Ready",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.043904"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.027527"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.032766"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.159572"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.548436"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.543518"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.027527"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.366144"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "35.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "35.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "248.060870"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "missing"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "1925"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "15"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "102"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796456419.706941
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796456419.745576,
+        "source": "set",
+        "t": 1796456419.745621,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796456419.746047,
+        "source": "set",
+        "t": 1796456419.746114,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796456419.856534,
+        "source": "set",
+        "t": 1796456419.856578,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796456419.860134,
+        "source": "set",
+        "t": 1796456419.860922,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796456419.873149
+      }
+    ]
+  },
+  {
+    "run": "20261205_184803_paired_transport_drone1",
+    "n": 26,
+    "duration": 2.5,
+    "height_error_std_cm": 2.28,
+    "roll_command_std_deg": 0.35,
+    "last_events": [
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514517.518431,
+        "source": "set",
+        "t": 1796514517.518491,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514517.519612,
+        "source": "set",
+        "t": 1796514517.519844,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514517.618442,
+        "source": "set",
+        "t": 1796514517.618485,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514517.618877,
+        "source": "set",
+        "t": 1796514517.618949,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796514517.625793
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514517.719971,
+        "source": "set",
+        "t": 1796514517.720017,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514517.721047,
+        "source": "set",
+        "t": 1796514517.721107,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796514517.751166
+      }
+    ]
+  },
+  {
+    "run": "20261205_184803_paired_transport_drone2",
+    "n": 22,
+    "duration": 2.4,
+    "height_error_std_cm": 10.58,
+    "roll_command_std_deg": 0.43,
+    "last_events": [
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514517.218438,
+        "source": "peer",
+        "t": 1796514517.498925,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514517.218849,
+        "source": "peer",
+        "t": 1796514517.499358,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796514517.553504
+      },
+      {
+        "kind": "log",
+        "level": "WARNING",
+        "message": "Inbound TCP/IP connection failed: connection from sender terminated before handshake header received. 0 bytes were received. Please check sender for additional details.",
+        "t": 1796514517.677491
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.104746"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.013349"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.029931"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.103363"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.715042"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.734645"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.287222"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.496126"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "32.419051"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "71.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "71.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "426.634975"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "416.918969"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "154.479631"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "421.533516"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.016370"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "418.544439"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "71.707083"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "407.820240"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.014537"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "374"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "5"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "0"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796514517.775889
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796514517.820987
+      }
+    ]
+  },
+  {
+    "run": "20261205_185520_paired_transport_drone1",
+    "n": 116,
+    "duration": 11.5,
+    "height_error_std_cm": 27.47,
+    "roll_command_std_deg": 0.59,
+    "last_events": [
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514964.206431,
+        "source": "set",
+        "t": 1796514964.206478,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514964.206906,
+        "source": "set",
+        "t": 1796514964.206971,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796514964.277457
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514964.307577,
+        "source": "set",
+        "t": 1796514964.307757,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514964.308461,
+        "source": "set",
+        "t": 1796514964.308532,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514964.410453,
+        "source": "set",
+        "t": 1796514964.410501,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514964.41117,
+        "source": "set",
+        "t": 1796514964.411228,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.037163"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.081228"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.028805"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.152550"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.543404"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.581817"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.081228"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.367839"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "4.493343"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "35.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "41.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "257.746244"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "329.947249"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "73.495788"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "344.065719"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.006722"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "343.926124"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "38.329570"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "330.607843"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.009888"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "918"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "6"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "2"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796514964.424723
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796514964.45513
+      }
+    ]
+  },
+  {
+    "run": "20261205_185520_paired_transport_drone2",
+    "n": 118,
+    "duration": 11.7,
+    "height_error_std_cm": 27.05,
+    "roll_command_std_deg": 1.24,
+    "last_events": [
+      {
+        "kind": "fusion_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Waiting for EKF readiness",
+            "name": "fusion_localization",
+            "values": [
+              {
+                "key": "velocity_source",
+                "value": "EKF"
+              },
+              {
+                "key": "local_ready",
+                "value": "False"
+              },
+              {
+                "key": "height_source",
+                "value": "EKF + ToF"
+              },
+              {
+                "key": "frame_id",
+                "value": "map"
+              },
+              {
+                "key": "uwb_airborne_aiding",
+                "value": "True"
+              },
+              {
+                "key": "correction_gap_m",
+                "value": "0.002"
+              },
+              {
+                "key": "raw_range_age_s",
+                "value": "0.059"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.069"
+              },
+              {
+                "key": "controller_state_age_s",
+                "value": "0.069"
+              }
+            ]
+          }
+        ],
+        "t": 1796514964.346385
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514963.90616,
+        "source": "peer",
+        "t": 1796514964.404736,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514963.906913,
+        "source": "peer",
+        "t": 1796514964.405255,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796514964.424821
+      },
+      {
+        "kind": "peer_gap",
+        "seconds": 0.32489490509033203,
+        "t": 1796514964.429564
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796514964.007528,
+        "source": "peer",
+        "t": 1796514964.475068,
+        "x": 1.7,
+        "y": 2.0
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796514964.012389,
+        "source": "peer",
+        "t": 1796514964.475824,
+        "x": 1.5,
+        "y": 3.5
+      },
+      {
+        "kind": "ekf_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Delayed fusion is more than 0.35 seconds behind its horizon",
+            "name": "ekf_localization",
+            "values": [
+              {
+                "key": "raw_range_age_s",
+                "value": "0.054857"
+              },
+              {
+                "key": "imu_input_age_s",
+                "value": "0.025522"
+              },
+              {
+                "key": "camera_image_input_age_s",
+                "value": "0.012025"
+              },
+              {
+                "key": "uwb_ranges_input_age_s",
+                "value": "0.084177"
+              },
+              {
+                "key": "accepted_range_age_s",
+                "value": "0.659056"
+              },
+              {
+                "key": "accepted_uwb_age_s",
+                "value": "0.713261"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.270167"
+              },
+              {
+                "key": "active_vertical_accel_noise_stddev",
+                "value": "0.300000"
+              },
+              {
+                "key": "vertical_climb_rate_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "horizontal_velocity_smoothing_s",
+                "value": "0.050000"
+              },
+              {
+                "key": "fusion_horizon_lag_s",
+                "value": "0.450129"
+              },
+              {
+                "key": "imu_output_max_ms",
+                "value": "2.377198"
+              },
+              {
+                "key": "worker_queue_depth",
+                "value": "50.000000"
+              },
+              {
+                "key": "worker_queue_peak_depth",
+                "value": "51.000000"
+              },
+              {
+                "key": "worker_queue_oldest_ms",
+                "value": "371.509591"
+              },
+              {
+                "key": "worker_imu_wait_max_ms",
+                "value": "371.626790"
+              },
+              {
+                "key": "worker_imu_work_max_ms",
+                "value": "100.866055"
+              },
+              {
+                "key": "worker_tof_wait_max_ms",
+                "value": "355.939539"
+              },
+              {
+                "key": "worker_tof_work_max_ms",
+                "value": "0.004001"
+              },
+              {
+                "key": "worker_jpeg_wait_max_ms",
+                "value": "353.782184"
+              },
+              {
+                "key": "worker_jpeg_work_max_ms",
+                "value": "62.562180"
+              },
+              {
+                "key": "worker_uwb_ranges_wait_max_ms",
+                "value": "376.797013"
+              },
+              {
+                "key": "worker_uwb_ranges_work_max_ms",
+                "value": "0.011243"
+              },
+              {
+                "key": "floor_tilt_updates",
+                "value": "907"
+              },
+              {
+                "key": "uwb_late_fixes",
+                "value": "4"
+              },
+              {
+                "key": "uwb_rejected_fixes",
+                "value": "0"
+              },
+              {
+                "key": "last_range_correction",
+                "value": "accepted"
+              }
+            ]
+          }
+        ],
+        "t": 1796514964.54313
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796514964.594237
+      }
+    ]
+  },
+  {
+    "run": "20261205_205254_paired_transport_drone1",
+    "n": 594,
+    "duration": 59.3,
+    "height_error_std_cm": 2.4,
+    "roll_command_std_deg": 0.37,
+    "last_events": [
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796522067.016158,
+        "source": "set",
+        "t": 1796522067.016203,
+        "x": 1.5,
+        "y": 1.5
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522067.016661,
+        "source": "set",
+        "t": 1796522067.016733,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796522067.113231,
+        "source": "set",
+        "t": 1796522067.113269,
+        "x": 1.5,
+        "y": 1.5
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522067.11358,
+        "source": "set",
+        "t": 1796522067.113616,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796522067.21534,
+        "source": "set",
+        "t": 1796522067.215381,
+        "x": 1.5,
+        "y": 1.5
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522067.215856,
+        "source": "set",
+        "t": 1796522067.215914,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796522067.236281
+      }
+    ]
+  },
+  {
+    "run": "20261205_205255_paired_transport_drone2",
+    "n": 146,
+    "duration": 14.8,
+    "height_error_std_cm": 21.37,
+    "roll_command_std_deg": 1.26,
+    "last_events": [
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796522022.829912
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796522022.960197
+      }
+    ]
+  },
+  {
+    "run": "20261205_210403_paired_transport_drone1",
+    "n": 77,
+    "duration": 7.6,
+    "height_error_std_cm": 8.62,
+    "roll_command_std_deg": 0.3,
+    "last_events": [
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796522683.147248,
+        "source": "set",
+        "t": 1796522683.14729,
+        "x": 1.5,
+        "y": 1.5
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522683.147686,
+        "source": "set",
+        "t": 1796522683.14776,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796522683.213994
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796522683.24786,
+        "source": "set",
+        "t": 1796522683.247912,
+        "x": 1.5,
+        "y": 1.5
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522683.248486,
+        "source": "set",
+        "t": 1796522683.248598,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796522683.347384,
+        "source": "set",
+        "t": 1796522683.347421,
+        "x": 1.5,
+        "y": 1.5
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522683.348019,
+        "source": "set",
+        "t": 1796522683.348098,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796522683.443693
+      }
+    ]
+  },
+  {
+    "run": "20261205_210403_paired_transport_drone2",
+    "n": 71,
+    "duration": 7.2,
+    "height_error_std_cm": 6.1,
+    "roll_command_std_deg": 0.84,
+    "last_events": [
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522682.247763,
+        "source": "peer",
+        "t": 1796522682.566042,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Landing stalled at 0.160 m (below 0.160 m) for 1.2 s; disarming",
+        "t": 1796522682.706349
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796522682.7591
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796522682.447699,
+        "source": "peer",
+        "t": 1796522682.774094,
+        "x": 1.5,
+        "y": 1.5
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522682.448326,
+        "source": "peer",
+        "t": 1796522682.77451,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796522682.548196,
+        "source": "peer",
+        "t": 1796522682.861987,
+        "x": 1.5,
+        "y": 1.5
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796522682.551739,
+        "source": "peer",
+        "t": 1796522682.862388,
+        "x": 3.0,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796522683.037286
+      }
+    ]
+  },
+  {
+    "run": "20261205_213038_paired_transport_drone1",
+    "n": 358,
+    "duration": 36.0,
+    "height_error_std_cm": 5.88,
+    "roll_command_std_deg": 0.33,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 4,
+        "reason": "",
+        "state": "executing",
+        "t": 1796524304.760071
+      },
+      {
+        "action": "move_to",
+        "end": 1796524323.4188895,
+        "kind": "action_start",
+        "late": 0.0006880760192871094,
+        "params": [
+          1.5,
+          2.5,
+          1.617740365824652,
+          -1.0,
+          0.2,
+          18.658981613097826
+        ],
+        "plan_id": 4,
+        "start": 1796524304.759908,
+        "t": 1796524304.760612
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 4 move_to started 0.001 s after 1796524304.760",
+        "t": 1796524304.762506
+      },
+      {
+        "kind": "plan_status",
+        "plan_id": 4,
+        "reason": "Flight mode changed during movement",
+        "state": "failed",
+        "t": 1796524304.769911
+      },
+      {
+        "kind": "log",
+        "level": "WARNING",
+        "message": "Plan 4 failed: Flight mode changed during movement",
+        "t": 1796524304.775315
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 4,
+        "reason": "",
+        "state": "executing",
+        "t": 1796524304.789189
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 4,
+        "reason": "Flight mode changed during movement",
+        "state": "failed",
+        "t": 1796524304.792357
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796524304.83462
+      }
+    ]
+  },
+  {
+    "run": "20261205_213038_paired_transport_drone2",
+    "n": 361,
+    "duration": 36.0,
+    "height_error_std_cm": 6.29,
+    "roll_command_std_deg": 0.81,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 4,
+        "reason": "",
+        "state": "executing",
+        "t": 1796524304.760194
+      },
+      {
+        "action": "move_to",
+        "end": 1796524323.4188895,
+        "kind": "action_start",
+        "late": 0.0008900165557861328,
+        "params": [
+          1.5,
+          2.5,
+          1.617740365824652,
+          -1.0,
+          0.2,
+          18.658981613097826
+        ],
+        "plan_id": 4,
+        "start": 1796524304.759908,
+        "t": 1796524304.760817
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 4 move_to started 0.002 s after 1796524304.760",
+        "t": 1796524304.763214
+      },
+      {
+        "kind": "plan_status",
+        "plan_id": 4,
+        "reason": "Flight mode changed during movement",
+        "state": "failed",
+        "t": 1796524304.766891
+      },
+      {
+        "kind": "log",
+        "level": "WARNING",
+        "message": "Plan 4 failed: Flight mode changed during movement",
+        "t": 1796524304.769874
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 4,
+        "reason": "",
+        "state": "executing",
+        "t": 1796524304.779001
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 4,
+        "reason": "Flight mode changed during movement",
+        "state": "failed",
+        "t": 1796524304.786936
+      },
+      {
+        "kind": "fusion_status",
+        "status": [
+          {
+            "hardware_id": "uwb+imu+tof+camera",
+            "level": 1,
+            "message": "Waiting for EKF readiness",
+            "name": "fusion_localization",
+            "values": [
+              {
+                "key": "velocity_source",
+                "value": "EKF"
+              },
+              {
+                "key": "local_ready",
+                "value": "False"
+              },
+              {
+                "key": "height_source",
+                "value": "EKF + ToF"
+              },
+              {
+                "key": "frame_id",
+                "value": "map"
+              },
+              {
+                "key": "uwb_airborne_aiding",
+                "value": "True"
+              },
+              {
+                "key": "correction_gap_m",
+                "value": "0.074"
+              },
+              {
+                "key": "raw_range_age_s",
+                "value": "0.113"
+              },
+              {
+                "key": "ekf_odometry_age_s",
+                "value": "0.020"
+              },
+              {
+                "key": "controller_state_age_s",
+                "value": "0.113"
+              }
+            ]
+          }
+        ],
+        "t": 1796524304.808992
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796524304.894826
+      }
+    ]
+  },
+  {
+    "run": "20261206_012509_paired_transport_drone1",
+    "n": 299,
+    "duration": 29.8,
+    "height_error_std_cm": 17.33,
+    "roll_command_std_deg": 0.5,
+    "last_events": [
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Landing stalled at 0.141 m (below 0.148 m) for 1.0 s; disarming",
+        "t": 1796538368.609467
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796538368.626678
+      },
+      {
+        "error": "Traceback (most recent call last):\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/routines/paired_transport.py\", line 210, in main\n    step(drone, pick_up_payload, pair, drone, spacing)\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/routines/paired_transport.py\", line 165, in step\n    function(*args)\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/routines/paired_transport.py\", line 116, in pick_up_payload\n    PICKUP_VERTICAL_SPEED, PICKUP_PAUSE_S, lead_s=STEP_LEAD_S, hold_s=STEP_LEAD_S + HOLD_PAD_S)\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/flight/coordination.py\", line 289, in block\n    self.run(name, params, lead_s, hold_s)\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/flight/coordination.py\", line 296, in run\n    self._run(name, params, lead_s, hold_s)\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/flight/coordination.py\", line 337, in _run\n    self._execute(plan.plan_id, action, params, start, plan.hold_s)\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/flight/coordination.py\", line 267, in _execute\n    self._fail(plan_id, 'failed', str(error))\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/flight/coordination.py\", line 159, in _fail\n    raise RuntimeError('Plan {} {}: {}'.format(plan_id, state, reason))\nRuntimeError: Plan 3 failed: Pick-up climb: at 0.52 m, not within 0.15 m of 0.75 m\n",
+        "kind": "end",
+        "t": 1796538368.813732
+      }
+    ]
+  },
+  {
+    "run": "20261206_012509_paired_transport_drone2",
+    "n": 322,
+    "duration": 32.1,
+    "height_error_std_cm": 17.0,
+    "roll_command_std_deg": 0.82,
+    "last_events": [
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Landing stalled at 0.161 m (below 0.161 m) for 1.0 s; disarming",
+        "t": 1796538370.65177
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796538370.679552
+      },
+      {
+        "error": "Traceback (most recent call last):\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/routines/paired_transport.py\", line 218, in main\n    pair.run()\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/flight/coordination.py\", line 387, in run\n    self._run()\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/flight/coordination.py\", line 395, in _run\n    self._check_idle()\n  File \"/home/duckie/catkin_ws/src/pidrone_pkg/flight/coordination.py\", line 221, in _check_idle\n    raise RuntimeError('Peer plan {} {}: {}'.format(peer.plan_id, peer.state, peer.reason))\nRuntimeError: Peer plan 3 failed: Pick-up climb: at 0.52 m, not within 0.15 m of 0.75 m\n",
+        "kind": "end",
+        "t": 1796538370.907945
+      }
+    ]
+  },
+  {
+    "run": "20261206_013701_paired_transport_drone1",
+    "n": 462,
+    "duration": 46.1,
+    "height_error_std_cm": 7.83,
+    "roll_command_std_deg": 0.93,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 6,
+        "reason": "",
+        "state": "done",
+        "t": 1796539112.204236
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 6 land done; holding up to 15.0 s",
+        "t": 1796539112.216073
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 6,
+        "reason": "",
+        "state": "done",
+        "t": 1796539112.280905
+      },
+      {
+        "kind": "step",
+        "name": "deliver_to_drop_off",
+        "phase": "done",
+        "t": 1796539112.317725
+      },
+      {
+        "kind": "plan_status",
+        "plan_id": 6,
+        "reason": "",
+        "state": "finished",
+        "t": 1796539112.318507
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796539112.440501
+      }
+    ]
+  },
+  {
+    "run": "20261206_013701_paired_transport_drone2",
+    "n": 463,
+    "duration": 46.2,
+    "height_error_std_cm": 7.69,
+    "roll_command_std_deg": 0.85,
+    "last_events": [
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796539112.096508,
+        "source": "peer",
+        "t": 1796539112.224946,
+        "x": 1.8,
+        "y": 3.2
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 6,
+        "reason": "",
+        "state": "done",
+        "t": 1796539112.285208
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796539112.196526,
+        "source": "peer",
+        "t": 1796539112.343238,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796539112.196558,
+        "source": "peer",
+        "t": 1796539112.343659,
+        "x": 1.8,
+        "y": 3.2
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 6,
+        "reason": "",
+        "state": "finished",
+        "t": 1796539112.353366
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Leader finished the routine",
+        "t": 1796539112.361515
+      },
+      {
+        "id": 0,
+        "kind": "tag",
+        "observed": 1796539112.296603,
+        "source": "peer",
+        "t": 1796539112.422271,
+        "x": 1.5,
+        "y": 2.25
+      },
+      {
+        "id": 1,
+        "kind": "tag",
+        "observed": 1796539112.296635,
+        "source": "peer",
+        "t": 1796539112.422624,
+        "x": 1.8,
+        "y": 3.2
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796539112.489869
+      }
+    ]
+  },
+  {
+    "run": "20261206_015427_paired_move_drone1",
+    "n": 256,
+    "duration": 25.5,
+    "height_error_std_cm": 3.84,
+    "roll_command_std_deg": 0.37,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796540138.212583
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 3 land done; holding up to 30.0 s",
+        "t": 1796540138.215786
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796540138.242403
+      },
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "finished",
+        "t": 1796540138.267764
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796540138.372665
+      }
+    ]
+  },
+  {
+    "run": "20261206_015428_paired_move_drone2",
+    "n": 256,
+    "duration": 25.5,
+    "height_error_std_cm": 5.4,
+    "roll_command_std_deg": 0.96,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796540138.212591
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 3 land done; holding up to 30.0 s",
+        "t": 1796540138.214222
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796540138.221731
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "finished",
+        "t": 1796540138.290613
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Leader finished the routine",
+        "t": 1796540138.322907
+      },
+      {
+        "kind": "log",
+        "level": "WARNING",
+        "message": "Inbound TCP/IP connection failed: connection from sender terminated before handshake header received. 0 bytes were received. Please check sender for additional details.",
+        "t": 1796540138.361846
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796540138.453393
+      }
+    ]
+  },
+  {
+    "run": "20261206_022102_paired_move_drone1",
+    "n": 332,
+    "duration": 33.3,
+    "height_error_std_cm": 17.26,
+    "roll_command_std_deg": 0.42,
+    "last_events": [
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Landing stalled at 0.146 m (below 0.147 m) for 1.4 s; disarming",
+        "t": 1796541724.7607
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796541724.784282
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796541724.966811
+      }
+    ]
+  },
+  {
+    "run": "20261206_022102_paired_move_drone2",
+    "n": 339,
+    "duration": 34.0,
+    "height_error_std_cm": 21.03,
+    "roll_command_std_deg": 0.93,
+    "last_events": [
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Landing stalled at 0.159 m (below 0.161 m) for 1.8 s; disarming",
+        "t": 1796541725.626546
+      },
+      {
+        "kind": "mode",
+        "mode": "DISARMED",
+        "previous": "FLYING",
+        "t": 1796541725.647968
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796541725.910875
+      }
+    ]
+  },
+  {
+    "run": "20261206_023850_paired_move_drone1",
+    "n": 258,
+    "duration": 25.7,
+    "height_error_std_cm": 3.42,
+    "roll_command_std_deg": 0.34,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796542800.419087
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 3 land done; holding up to 30.0 s",
+        "t": 1796542800.421922
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796542800.44172
+      },
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "finished",
+        "t": 1796542800.472934
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796542800.562391
+      }
+    ]
+  },
+  {
+    "run": "20261206_023850_paired_move_drone2",
+    "n": 258,
+    "duration": 25.7,
+    "height_error_std_cm": 4.16,
+    "roll_command_std_deg": 0.67,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796542800.420843
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 3 land done; holding up to 30.0 s",
+        "t": 1796542800.426627
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796542800.480792
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "finished",
+        "t": 1796542800.537371
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Leader finished the routine",
+        "t": 1796542800.586046
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796542800.712654
+      }
+    ]
+  },
+  {
+    "run": "20261206_024448_paired_move_drone1",
+    "n": 272,
+    "duration": 27.1,
+    "height_error_std_cm": 2.41,
+    "roll_command_std_deg": 0.43,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796543161.099128
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 3 land done; holding up to 30.0 s",
+        "t": 1796543161.104491
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796543161.132511
+      },
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "finished",
+        "t": 1796543161.155664
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796543161.25641
+      }
+    ]
+  },
+  {
+    "run": "20261206_024448_paired_move_drone2",
+    "n": 274,
+    "duration": 27.3,
+    "height_error_std_cm": 5.67,
+    "roll_command_std_deg": 0.88,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796543161.098838
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 3 land done; holding up to 30.0 s",
+        "t": 1796543161.101909
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796543161.224686
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "finished",
+        "t": 1796543161.253676
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Leader finished the routine",
+        "t": 1796543161.3058
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796543161.477841
+      }
+    ]
+  },
+  {
+    "run": "20261206_032804_paired_move_drone2",
+    "n": 271,
+    "duration": 27.0,
+    "height_error_std_cm": 8.3,
+    "roll_command_std_deg": 0.78,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796545757.154135
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 3 land done; holding up to 30.0 s",
+        "t": 1796545757.159161
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796545757.178507
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "finished",
+        "t": 1796545757.262767
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Leader finished the routine",
+        "t": 1796545757.265762
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796545757.382727
+      }
+    ]
+  },
+  {
+    "run": "20261206_032805_paired_move_drone1",
+    "n": 270,
+    "duration": 26.9,
+    "height_error_std_cm": 3.8,
+    "roll_command_std_deg": 0.56,
+    "last_events": [
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796545757.15309
+      },
+      {
+        "kind": "log",
+        "level": "INFO",
+        "message": "Plan 3 land done; holding up to 30.0 s",
+        "t": 1796545757.159225
+      },
+      {
+        "kind": "peer_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "done",
+        "t": 1796545757.196012
+      },
+      {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "",
+        "state": "finished",
+        "t": 1796545757.223925
+      },
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796545757.32883
+      }
+    ]
+  }
+]

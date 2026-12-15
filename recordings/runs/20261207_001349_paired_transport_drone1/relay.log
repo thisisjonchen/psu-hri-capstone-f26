@@ -1,0 +1,5 @@
+1796620429.550 At start: Relaying peer telemetry.
+1796620432.525 Peer relay paused: pose/velocity timestamp skew
+1796620432.626 Relaying peer telemetry.
+1796620438.828 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796620438.926 Relaying peer telemetry.

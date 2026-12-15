@@ -1,0 +1,506 @@
+[
+  {
+    "run": "20261206_144056_paired_transport_drone1",
+    "complete": true,
+    "flight_local": "2026-12-06T14:41:16.140445-05:00",
+    "target_m": {
+      "takeoff": 0.75,
+      "sweep": 0.4,
+      "carry": 0.75
+    },
+    "stages": {
+      "airborne": {
+        "n": 548,
+        "min_m": 0.056,
+        "max_m": 0.795,
+        "mean_m": 0.597,
+        "std_cm": 17.65,
+        "peak_after_flying_s": 49.33,
+        "ekf_height_at_peak_m": 0.788,
+        "state_height_at_peak_m": 0.789,
+        "roll_std_deg": 0.67,
+        "pitch_std_deg": 0.55
+      },
+      "takeoff_before_xy": {
+        "n": 64,
+        "min_m": 0.056,
+        "max_m": 0.749,
+        "mean_m": 0.471,
+        "std_cm": 24.77,
+        "peak_after_flying_s": 4.53,
+        "ekf_height_at_peak_m": 0.745,
+        "state_height_at_peak_m": 0.748,
+        "roll_std_deg": 0.49,
+        "pitch_std_deg": 0.33
+      },
+      "initial_move": {
+        "n": 110,
+        "min_m": 0.654,
+        "max_m": 0.764,
+        "mean_m": 0.726,
+        "std_cm": 2.53,
+        "peak_after_flying_s": 16.03,
+        "ekf_height_at_peak_m": 0.76,
+        "state_height_at_peak_m": 0.762,
+        "roll_std_deg": 0.29,
+        "pitch_std_deg": 0.18
+      },
+      "pickup_sweep": {
+        "n": 104,
+        "min_m": 0.336,
+        "max_m": 0.449,
+        "mean_m": 0.383,
+        "std_cm": 2.88,
+        "peak_after_flying_s": 22.2,
+        "ekf_height_at_peak_m": 0.452,
+        "state_height_at_peak_m": 0.45,
+        "roll_std_deg": 0.4,
+        "pitch_std_deg": 0.75
+      },
+      "pickup_sweep_middle": {
+        "n": 91,
+        "min_m": 0.336,
+        "max_m": 0.43,
+        "mean_m": 0.377,
+        "std_cm": 2.38,
+        "peak_after_flying_s": 23.23,
+        "ekf_height_at_peak_m": 0.431,
+        "state_height_at_peak_m": 0.43,
+        "roll_std_deg": 0.41,
+        "pitch_std_deg": 0.71
+      },
+      "carry_after_pickup": {
+        "n": 167,
+        "min_m": 0.625,
+        "max_m": 0.795,
+        "mean_m": 0.736,
+        "std_cm": 3.27,
+        "peak_after_flying_s": 49.33,
+        "ekf_height_at_peak_m": 0.788,
+        "state_height_at_peak_m": 0.789,
+        "roll_std_deg": 0.92,
+        "pitch_std_deg": 0.57
+      },
+      "climb_and_carry": {
+        "n": 209,
+        "min_m": 0.391,
+        "max_m": 0.795,
+        "mean_m": 0.688,
+        "std_cm": 10.78,
+        "peak_after_flying_s": 49.33,
+        "ekf_height_at_peak_m": 0.788,
+        "state_height_at_peak_m": 0.789,
+        "roll_std_deg": 0.84,
+        "pitch_std_deg": 0.58
+      }
+    },
+    "takeoff_peak_neighbors": [
+      [
+        4.32,
+        0.734
+      ],
+      [
+        4.42,
+        0.741
+      ],
+      [
+        4.53,
+        0.749
+      ],
+      [
+        4.63,
+        0.744
+      ],
+      [
+        4.74,
+        0.742
+      ]
+    ],
+    "warnings": [],
+    "end": [
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796586148.360036
+      }
+    ]
+  },
+  {
+    "run": "20261206_144055_paired_transport_drone2",
+    "complete": true,
+    "flight_local": "2026-12-06T14:41:16.126007-05:00",
+    "target_m": {
+      "takeoff": 0.75,
+      "sweep": 0.4,
+      "carry": 0.75
+    },
+    "stages": {
+      "airborne": {
+        "n": 556,
+        "min_m": 0.067,
+        "max_m": 0.861,
+        "mean_m": 0.614,
+        "std_cm": 18.07,
+        "peak_after_flying_s": 3.72,
+        "ekf_height_at_peak_m": 0.844,
+        "state_height_at_peak_m": 0.841,
+        "roll_std_deg": 1.16,
+        "pitch_std_deg": 0.56
+      },
+      "takeoff_before_xy": {
+        "n": 65,
+        "min_m": 0.067,
+        "max_m": 0.861,
+        "mean_m": 0.544,
+        "std_cm": 28.37,
+        "peak_after_flying_s": 3.72,
+        "ekf_height_at_peak_m": 0.844,
+        "state_height_at_peak_m": 0.841,
+        "roll_std_deg": 0.42,
+        "pitch_std_deg": 0.44
+      },
+      "initial_move": {
+        "n": 111,
+        "min_m": 0.604,
+        "max_m": 0.812,
+        "mean_m": 0.73,
+        "std_cm": 5.77,
+        "peak_after_flying_s": 9.9,
+        "ekf_height_at_peak_m": 0.797,
+        "state_height_at_peak_m": 0.801,
+        "roll_std_deg": 1.22,
+        "pitch_std_deg": 0.53
+      },
+      "pickup_sweep": {
+        "n": 106,
+        "min_m": 0.297,
+        "max_m": 0.483,
+        "mean_m": 0.385,
+        "std_cm": 4.82,
+        "peak_after_flying_s": 22.16,
+        "ekf_height_at_peak_m": 0.479,
+        "state_height_at_peak_m": 0.476,
+        "roll_std_deg": 1.01,
+        "pitch_std_deg": 0.6
+      },
+      "pickup_sweep_middle": {
+        "n": 93,
+        "min_m": 0.297,
+        "max_m": 0.455,
+        "mean_m": 0.383,
+        "std_cm": 4.7,
+        "peak_after_flying_s": 24.39,
+        "ekf_height_at_peak_m": 0.454,
+        "state_height_at_peak_m": 0.449,
+        "roll_std_deg": 1.04,
+        "pitch_std_deg": 0.54
+      },
+      "carry_after_pickup": {
+        "n": 170,
+        "min_m": 0.667,
+        "max_m": 0.813,
+        "mean_m": 0.751,
+        "std_cm": 3.96,
+        "peak_after_flying_s": 50.63,
+        "ekf_height_at_peak_m": 0.801,
+        "state_height_at_peak_m": 0.8,
+        "roll_std_deg": 1.19,
+        "pitch_std_deg": 0.41
+      },
+      "climb_and_carry": {
+        "n": 213,
+        "min_m": 0.411,
+        "max_m": 0.813,
+        "mean_m": 0.711,
+        "std_cm": 9.82,
+        "peak_after_flying_s": 50.63,
+        "ekf_height_at_peak_m": 0.801,
+        "state_height_at_peak_m": 0.8,
+        "roll_std_deg": 1.17,
+        "pitch_std_deg": 0.37
+      }
+    },
+    "takeoff_peak_neighbors": [
+      [
+        3.52,
+        0.852
+      ],
+      [
+        3.62,
+        0.858
+      ],
+      [
+        3.72,
+        0.861
+      ],
+      [
+        3.82,
+        0.859
+      ],
+      [
+        3.92,
+        0.846
+      ]
+    ],
+    "warnings": [],
+    "end": [
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796586148.575157
+      }
+    ]
+  },
+  {
+    "run": "20261206_141351_paired_transport_drone1",
+    "complete": true,
+    "flight_local": "2026-12-06T14:14:12.775897-05:00",
+    "target_m": {
+      "takeoff": 0.75,
+      "sweep": 0.4,
+      "carry": 0.75
+    },
+    "stages": {
+      "airborne": {
+        "n": 552,
+        "min_m": 0.055,
+        "max_m": 0.942,
+        "mean_m": 0.615,
+        "std_cm": 19.32,
+        "peak_after_flying_s": 4.17,
+        "ekf_height_at_peak_m": 0.943,
+        "state_height_at_peak_m": 0.942,
+        "roll_std_deg": 0.8,
+        "pitch_std_deg": 0.66
+      },
+      "takeoff_before_xy": {
+        "n": 80,
+        "min_m": 0.055,
+        "max_m": 0.942,
+        "mean_m": 0.633,
+        "std_cm": 29.78,
+        "peak_after_flying_s": 4.17,
+        "ekf_height_at_peak_m": 0.943,
+        "state_height_at_peak_m": 0.942,
+        "roll_std_deg": 0.42,
+        "pitch_std_deg": 0.41
+      },
+      "initial_move": {
+        "n": 69,
+        "min_m": 0.714,
+        "max_m": 0.8,
+        "mean_m": 0.748,
+        "std_cm": 2.71,
+        "peak_after_flying_s": 9.92,
+        "ekf_height_at_peak_m": 0.798,
+        "state_height_at_peak_m": 0.798,
+        "roll_std_deg": 0.52,
+        "pitch_std_deg": 0.29
+      },
+      "pickup_sweep": {
+        "n": 110,
+        "min_m": 0.333,
+        "max_m": 0.491,
+        "mean_m": 0.387,
+        "std_cm": 3.98,
+        "peak_after_flying_s": 24.52,
+        "ekf_height_at_peak_m": 0.49,
+        "state_height_at_peak_m": 0.489,
+        "roll_std_deg": 0.41,
+        "pitch_std_deg": 0.81
+      },
+      "pickup_sweep_middle": {
+        "n": 97,
+        "min_m": 0.333,
+        "max_m": 0.491,
+        "mean_m": 0.391,
+        "std_cm": 4.11,
+        "peak_after_flying_s": 24.52,
+        "ekf_height_at_peak_m": 0.49,
+        "state_height_at_peak_m": 0.489,
+        "roll_std_deg": 0.41,
+        "pitch_std_deg": 0.64
+      },
+      "carry_after_pickup": {
+        "n": 188,
+        "min_m": 0.557,
+        "max_m": 0.843,
+        "mean_m": 0.729,
+        "std_cm": 7.3,
+        "peak_after_flying_s": 43.12,
+        "ekf_height_at_peak_m": 0.832,
+        "state_height_at_peak_m": 0.832,
+        "roll_std_deg": 0.95,
+        "pitch_std_deg": 0.73
+      },
+      "climb_and_carry": {
+        "n": 232,
+        "min_m": 0.416,
+        "max_m": 0.843,
+        "mean_m": 0.704,
+        "std_cm": 10.78,
+        "peak_after_flying_s": 43.12,
+        "ekf_height_at_peak_m": 0.832,
+        "state_height_at_peak_m": 0.832,
+        "roll_std_deg": 0.88,
+        "pitch_std_deg": 0.71
+      }
+    },
+    "takeoff_peak_neighbors": [
+      [
+        3.96,
+        0.94
+      ],
+      [
+        4.06,
+        0.941
+      ],
+      [
+        4.17,
+        0.942
+      ],
+      [
+        4.27,
+        0.935
+      ],
+      [
+        4.37,
+        0.941
+      ]
+    ],
+    "warnings": [],
+    "end": [
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796584525.031344
+      }
+    ]
+  },
+  {
+    "run": "20261206_141351_paired_transport_drone2",
+    "complete": true,
+    "flight_local": "2026-12-06T14:14:12.769078-05:00",
+    "target_m": {
+      "takeoff": 0.75,
+      "sweep": 0.4,
+      "carry": 0.75
+    },
+    "stages": {
+      "airborne": {
+        "n": 560,
+        "min_m": 0.07,
+        "max_m": 0.918,
+        "mean_m": 0.606,
+        "std_cm": 18.23,
+        "peak_after_flying_s": 3.63,
+        "ekf_height_at_peak_m": 0.945,
+        "state_height_at_peak_m": 0.938,
+        "roll_std_deg": 0.93,
+        "pitch_std_deg": 0.58
+      },
+      "takeoff_before_xy": {
+        "n": 81,
+        "min_m": 0.07,
+        "max_m": 0.918,
+        "mean_m": 0.624,
+        "std_cm": 26.42,
+        "peak_after_flying_s": 3.63,
+        "ekf_height_at_peak_m": 0.945,
+        "state_height_at_peak_m": 0.938,
+        "roll_std_deg": 0.63,
+        "pitch_std_deg": 0.39
+      },
+      "initial_move": {
+        "n": 70,
+        "min_m": 0.627,
+        "max_m": 0.877,
+        "mean_m": 0.748,
+        "std_cm": 7.44,
+        "peak_after_flying_s": 11.44,
+        "ekf_height_at_peak_m": 0.889,
+        "state_height_at_peak_m": 0.89,
+        "roll_std_deg": 0.94,
+        "pitch_std_deg": 0.49
+      },
+      "pickup_sweep": {
+        "n": 112,
+        "min_m": 0.286,
+        "max_m": 0.531,
+        "mean_m": 0.41,
+        "std_cm": 6.58,
+        "peak_after_flying_s": 27.13,
+        "ekf_height_at_peak_m": 0.534,
+        "state_height_at_peak_m": 0.532,
+        "roll_std_deg": 0.93,
+        "pitch_std_deg": 0.83
+      },
+      "pickup_sweep_middle": {
+        "n": 99,
+        "min_m": 0.286,
+        "max_m": 0.531,
+        "mean_m": 0.404,
+        "std_cm": 6.55,
+        "peak_after_flying_s": 27.13,
+        "ekf_height_at_peak_m": 0.534,
+        "state_height_at_peak_m": 0.532,
+        "roll_std_deg": 0.97,
+        "pitch_std_deg": 0.61
+      },
+      "carry_after_pickup": {
+        "n": 192,
+        "min_m": 0.65,
+        "max_m": 0.807,
+        "mean_m": 0.725,
+        "std_cm": 4.49,
+        "peak_after_flying_s": 49.41,
+        "ekf_height_at_peak_m": 0.81,
+        "state_height_at_peak_m": 0.812,
+        "roll_std_deg": 0.88,
+        "pitch_std_deg": 0.51
+      },
+      "climb_and_carry": {
+        "n": 235,
+        "min_m": 0.342,
+        "max_m": 0.807,
+        "mean_m": 0.683,
+        "std_cm": 11.48,
+        "peak_after_flying_s": 49.41,
+        "ekf_height_at_peak_m": 0.81,
+        "state_height_at_peak_m": 0.812,
+        "roll_std_deg": 0.81,
+        "pitch_std_deg": 0.48
+      }
+    },
+    "takeoff_peak_neighbors": [
+      [
+        3.43,
+        0.898
+      ],
+      [
+        3.53,
+        0.914
+      ],
+      [
+        3.63,
+        0.918
+      ],
+      [
+        3.73,
+        0.913
+      ],
+      [
+        3.84,
+        0.908
+      ]
+    ],
+    "warnings": [],
+    "end": [
+      {
+        "error": null,
+        "kind": "end",
+        "t": 1796584525.14683
+      }
+    ]
+  }
+]

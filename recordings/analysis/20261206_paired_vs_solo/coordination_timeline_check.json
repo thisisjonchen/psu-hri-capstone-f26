@@ -1,0 +1,90 @@
+{
+  "20261206_032804_paired_move_drone2": {
+    "phases": {
+      "pre_move_8s": {
+        "anchors": [
+          [
+            1.0932388471507488,
+            0.48989898139286486
+          ]
+        ],
+        "height_targets": [
+          0.75
+        ],
+        "local_hold": [
+          true
+        ],
+        "peer_age_max_s": 0.13582587242126465,
+        "command_xy_max_m_s": 0.055082936314018734,
+        "sampled_room_age_max_s": 0.19431257247924805
+      },
+      "post_move_8s": {
+        "anchors": [
+          [
+            1.0893153659919301,
+            1.5
+          ]
+        ],
+        "height_targets": [
+          0.75
+        ],
+        "local_hold": [
+          false
+        ],
+        "peer_age_max_s": 0.1343851089477539,
+        "command_xy_max_m_s": 0.039893757240586504,
+        "sampled_room_age_max_s": 0.15614700317382812
+      }
+    },
+    "peer_gaps_move_and_hold": [],
+    "action_start_lateness_s": [
+      0.003258943557739258,
+      0.0027399063110351562,
+      0.002238035202026367
+    ]
+  },
+  "20261206_032805_paired_move_drone1": {
+    "phases": {
+      "pre_move_8s": {
+        "anchors": [
+          [
+            2.515560838436942,
+            0.46257606580303495
+          ]
+        ],
+        "height_targets": [
+          0.75
+        ],
+        "local_hold": [
+          true
+        ],
+        "peer_age_max_s": 0.10072207450866699,
+        "command_xy_max_m_s": 0.04481074668904359,
+        "sampled_room_age_max_s": 0.09595322608947754
+      },
+      "post_move_8s": {
+        "anchors": [
+          [
+            2.51068463400807,
+            1.5
+          ]
+        ],
+        "height_targets": [
+          0.75
+        ],
+        "local_hold": [
+          false
+        ],
+        "peer_age_max_s": 0.17487215995788574,
+        "command_xy_max_m_s": 0.022042890492602562,
+        "sampled_room_age_max_s": 0.1314706802368164
+      }
+    },
+    "peer_gaps_move_and_hold": [],
+    "action_start_lateness_s": [
+      0.004152059555053711,
+      0.0027658939361572266,
+      0.0031011104583740234
+    ]
+  }
+}

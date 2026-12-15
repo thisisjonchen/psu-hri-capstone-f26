@@ -1,0 +1,21 @@
+{
+  "path": "/home/duckie/catkin_ws/firmware_backups/pals-imuavxyz-flash.8JmjIz",
+  "files": {
+    "environment-after.txt": {
+      "sha256": "ac289f4323bce6ac60b206b227100fee8466e824c9d573fbe62eed459fd29092",
+      "text": "env\nFIRMWARE_NAME=Betaflight\nFIRMWARE_VERSION=2026.6.1\nTARGET=STM32F405\nBOARD_IDENTIFIER=F405\nBUILD_DATE=Nov 29 2026\nBUILD_TIME=18:57:49\nGIT_REVISION=imuavxyz\nMSP_API_VERSION=1.48\nCONFIG_REVISION=749fff1\nMANUFACTURER_ID=SPBE\nBOARD_NAME=SPEEDYBEEF405V3\nMCU=STM32F405xx\nCLK_MHZ=168\nSYSCLK_SOURCE=PLLP-HSE\nVREF_MV=3300\nCORE_TEMP_C=45\nSTACK_SIZE=2048\nSTACK_HIGH=0x1000fff0\nCONFIG_STATE=CONFIGURED\nCONFIG_SIZE=4291\nCONFIG_MAX_SIZE=16384\nSPI_COUNT=1\nI2C_COUNT=0\nI2C_ERRORS=0\nGYRO_1_HW=BMI270\nGYRO_COUNT=1\nACC_HW=BMI270\nGPS_ENABLED=OFF\nOSD_DEVICE=MSP\nOSD_COLS=53\nOSD_ROWS=20\nUPTIME_S=2\nCPU_LOAD_PCT=21\nCYCLE_TIME_US=332\nGYRO_RATE_HZ=3009\nRX_RATE_HZ=0\nSYSTEM_RATE_HZ=5\nVOLTAGE_V=5.92\nBATTERY_CELLS=0\nBATTERY_STATE=INIT\nARMING_DISABLE_FLAGS=RXLOSS BOOTGRACE LOAD CALIB CLI\n\n# "
+    },
+    "settings-after.txt": {
+      "sha256": "ca3e0663aeeea70a437218f890bead2bd4a184e593abd55f8d701c0122581fb3",
+      "text": "diff all\n\n# version\n# Betaflight / STM32F405 (F405) 2026.6.1 Nov 29 2026 / 18:57:49 (imuavxyz) MSP API: 1.48\n# config rev: 749fff1\n\n# start the command batch\nbatch start\n\n# reset configuration to default settings\ndefaults nosave\n\nboard_name SPEEDYBEEF405V3\nmanufacturer_id SPBE\nmcu_id 004200213133510434353337\nsignature \n\n# feature\nfeature -RX_SERIAL\nfeature TELEMETRY\nfeature RX_MSP\nfeature LED_STRIP\nfeature OSD\n\n# beeper\nbeeper -RX_LOST\n\n# map\nmap AERT1234\n\n# aux\naux 0 1 1 1500 2100 0 0\naux 1 0 0 1500 2100 0 0\n\n# rxfail\nrxfail 3 h\n\n# master\nset acc_calibration = -49,-26,59,1\nset baro_hardware = NONE\nset motor_pwm_protocol = DSHOT300\nset serial_update_rate_hz = 250\nset small_angle = 5\nset yaw_deadband = 10\nset pid_process_denom = 8\n\nprofile 0\n\n# profile 0\nset vbat_sag_compensation = 100\nset p_pitch = 80\nset i_pitch = 60\nset d_pitch = 75\nset p_roll = 80\nset i_roll = 60\nset d_roll = 75\nset p_yaw = 70\nset i_yaw = 45\nset d_max_roll = 0\nset d_max_pitch = 0\nset simplified_pids_mode = OFF\n\nprofile 1\n\nprofile 2\n\nprofile 3\n\n# restore original profile selection\nprofile 0\n\nrateprofile 0\n\n# rateprofile 0\nset roll_srate = 0\nset pitch_srate = 0\n\nrateprofile 1\n\nrateprofile 2\n\nrateprofile 3\n\nbattery_profile 0\n\nbattery_profile 1\n\nbattery_profile 2\n\n# restore original rateprofile selection\nrateprofile 0\n\n# restore original battery_profile selection\nbattery_profile 0\n\n# save configuration\nsave\n# "
+    },
+    "verification.json": {
+      "sha256": "c43f05db40605984ef9a7dc21dc3c936db34534e74d9f5a23be68636ba958c7d",
+      "text": "{\n  \"firmware_revision\": \"imuavxyz\",\n  \"firmware_sha256\": \"58d4e0c85f556d4f5ce2bad8641369c23062323993fd04cd4e69b68c5221f154\",\n  \"flash_before_sha256\": \"57318cee2c8e7042a6b352c12b9d4c6150f293b65908a75a47fa65272a1aaf73\",\n  \"flash_after_sha256\": \"0f21c198cedd34a78e9356bce48dcdf9b57114eec6db2825a4ef7e499d297581\",\n  \"configuration_sector_preserved\": true,\n  \"usb_path\": \"1-1.2\",\n  \"dfu_serial\": \"347733583133\",\n  \"serial_update_rate_hz\": 250,\n  \"other_settings_preserved\": true\n}\n"
+    },
+    "serial-rate.txt": {
+      "sha256": "a939feb969e524d30f7c7cec0d187386752c27a5ccb26a0a20a96cc939933df7",
+      "text": "get serial_update_rate_hz\nserial_update_rate_hz = 250\nAllowed range: 100 - 2000\nDefault value: 100\n\n# "
+    }
+  }
+}

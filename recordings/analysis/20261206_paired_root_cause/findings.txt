@@ -1,0 +1,59 @@
+Paired-flight root-cause investigation — December 6, 2026
+
+Conclusion
+The recordings identify an inconsistent velocity-feedback path, especially in Drone 2's vertical control, and commanded roll oscillation. They do not identify a unique initiating physical cause or establish that prop wash causes the paired-flight penalty. The leading working hypothesis is a disturbance/estimation/control interaction: Drone 2 has a more variable airborne acceleration signal, its forward-projected climb estimate is less consistent with the height trend, and local feedback converts estimated motion into throttle and tilt corrections. The relative roles of mechanical vibration, real aerodynamic disturbance, and camera correction errors remain unresolved. This is a mechanism hypothesis, not a proven faulty sensor or a validated software fix.
+
+Coverage and method
+- Decoded 43 capture files; 32 contain actual paired flight, comprising 16 paired sessions. Three additional flying captures are solo references. Eight paired-labelled files contain no flight; two of those are incomplete and excluded from flight comparisons.
+- Recent telemetry covers seven paired sessions: two paired_transport and five paired_move. All precede commit 2e6c91f, which reduced duplicate hold commands. There is no recorded flight validation of that change here.
+- Also inspected the December 4–5 routine history; 24 additional per-drone logs have usable flight snapshots but no full sensor capture. Failed/aborted routines and commanded height changes prevent treating whole-run height spread as a stability score.
+- Comparison metrics use fixed-target stages. Historical hover uses eight seconds beginning two seconds after the hold announcement; current move comparison uses the first eight seconds after each drone's arrival. Different arrival times mean the two drone windows are not exactly simultaneous.
+- Approximately match the recent 10 Hz recording ceiling when comparing historical distributions. Timing and selected signal checks retain original samples.
+- Vertical-velocity reference is a centered linear fit to ToF height over 0.6 seconds. It is a smoothed comparison proxy, not external motion ground truth. Scan relative shifts of +/-0.4 seconds as a sensitivity check.
+
+Measured evidence
+First eight seconds after arrival, December 6 (local EST times):
+Run           Height std cm, D1/D2   FC roll std deg, D1/D2   Climb disagreement RMS cm/s, D1/D2
+02:38         2.6 / 4.8              0.28 / 0.76               1.6 / 4.1
+02:44         2.7 / 7.9              0.31 / 0.89               1.6 / 4.2
+03:28 swapped 4.2 / 7.4              0.40 / 0.93               2.5 / 9.4
+
+- In the last run, flight acceleration-norm standard deviation was approximately 1.05 m/s^2 on Drone 2 versus 0.28 on Drone 1. Both are much quieter disarmed. These are interval-averaged, sparsely recorded acceleration values, not a motor-vibration spectrum or ArduPilot's VIBE metric.
+- The latest post-arrival climb disagreement remains approximately 8 cm/s on Drone 2 versus 2.2 cm/s on Drone 1 after selecting the best relative timing shift and trimming window edges. The full-window unshifted values are 9.4 versus 2.5 cm/s.
+- IMU forward-projection contribution correlates with the climb discrepancy (latest post-arrival approximately 0.74 on Drone 2). This locates a contributor in the estimate; correlation in a closed loop does not prove the original disturbance.
+- Holding recorded height and integral fixed, the latest climb discrepancy corresponds to about 5 RC microseconds RMS of instantaneous altitude P-term difference on Drone 2 versus 1.3 on Drone 1. This is a sensitivity calculation, not a simulated improvement in flight.
+- In the latest post-arrival hold, horizontal estimated-velocity feedback contributes about 0.74 degrees of roll P-term variation versus about 0.17 degrees from requested horizontal velocity. Roll closely follows the sent command (correlation about 0.96, approximately 0.18 s lag). This supports commanded rocking through local feedback. Real disturbances can initiate the same closed-loop behavior, so it does not exonerate hardware or airflow.
+- The 01:54 and 02:38 flights have relatively quiet pre-move holds and larger Drone 2 oscillations after moving. The swapped run is already vertically unstable before movement. Transitions can excite or worsen the problem but are not required for it.
+- The completed 01:37 transport has a quiet early Drone 1 hold and a much shakier Drone 2 hold, but Drone 1 rocks more during later post-move stages. Drone 2 is not worse in every stage or every metric.
+
+Why the paired protocol is unlikely to be the sole origin
+- November 30 recordings contain two ordinary hover_routine processes, without the modern leader/follower block protocol. Drone 2's eight-second hold height standard deviations are approximately 10.5, 4.0, and 7.3 cm across three sessions. Similar bobbing therefore predates the current paired transport protocol and its duplicate hover publications.
+- Current coordination holds fixed destinations; it does not continuously chase the other drone. Recent peer ages and scheduled start errors do not show a communication failure corresponding to the post-move shaking. The 03:28 target height stays 0.75 m.
+- Swapping sides did not remove Drone 2's excess vertical motion. Separation also changed, so this was not an isolated side-swap or separation experiment.
+- Recent ToF corrections remain accepted in the sampled traces. The separately investigated stationary ToF configuration-loss failure does not match these continuously updating flight intervals. The acceptance snapshots cannot exclude unsampled rejected updates.
+- Camera input remains fresh in recent flights, but worker delays and fusion lag occasionally rise on both drones. Larger post-move oscillation can occur with smaller maximum lag than the preceding steadier hold. Compute load remains a possible amplifier, not an established sole cause.
+
+Evidence against a simple 'Drone 1 makes Drone 2's accelerometer noisy' explanation
+- The steadier solo hover and square recordings already have Drone 2 acceleration-norm standard deviations around 0.65 and 0.54 m/s^2 in the selected holds, comparable to multiple paired runs. Their height standard deviations are only about 3.1 and 2.7 cm. Accelerometer variability alone does not explain paired-versus-solo behavior.
+- The November 8 solo new-prop repeat also has poor vertical tracking, but old firmware/estimator changes make it historical context, not a controlled comparison with December flights. The earlier prop substitution did not establish a cure; do not repeat it blindly.
+- Recorded paired geometry does not provide a clean dose-response with separation. At approximately 1.89 m and 1.93 m horizontal separation, Drone 2's post-arrival height deviations differ substantially; the 1.43 m swapped run is similarly poor. Battery, position and sides changed together across some comparisons.
+- Both near-level flight and room/floor recirculation must be considered. Side-by-side rotor research demonstrates asymmetric recirculation in ground proximity, but its geometry does not match these recordings quantitatively. No airflow measurement exists here.
+
+Remaining diagnostic boundary and recommendation
+Keep gains and routine timing fixed while validating the already-committed command-rate correction. A further general transport run with the same 10 Hz capture would add outcome data but cannot identify the physical source of the acceleration fluctuations. The next discriminating instrumentation is flight-controller-rate accelerometer/gyro data, clipping and motor information (Blackbox or equivalent), synchronized with EKF camera residuals/acceptance and normal paired telemetry. No Blackbox files were found in recordings. The paired telemetry captures do not contain the original camera images needed to replay image tracking. Do not replace the runtime EKF velocity with a differentiated ToF signal based on this analysis.
+If an airflow experiment is later selected, hold Drone 2's position, software, target height, battery condition and hardware constant and vary only Drone 1 separation. Existing tests do not isolate that variable. No such experiment or hardware action was performed here.
+
+Primary technical references
+https://docs.ardupilot.org/copter/docs/common-measuring-vibration.html
+https://ardupilot.org/copter/docs/vibration-failsafe.html
+https://doi.org/10.2514/1.J061105
+These establish possible mechanisms, not a diagnosis of these vehicles. ArduPilot vibration thresholds cannot be applied to the sparsely sampled acceleration statistics above.
+
+Artifacts and validation
+index.json: recording inventory and completeness.
+metrics.json: phase metrics and source windows.
+deep_checks.json: timing sensitivity, command tracking and instantaneous P-term sensitivity.
+routine_only_inventory.json: historical routine snapshots; whole-run height error includes commanded transitions/aborts and must not be compared as hover stability.
+latest_feedback.png: matched-time 03:28 traces with movement stages shaded.
+extract.py, analyze.py, deep_checks.py, plot.py: reproducible local analysis.
+All included flying captures validated complete through the capture reader. No production code or Markdown was edited. No deployment, restart, flight, calibration or motor command was performed. No hardware-free application tests were needed for this analysis-only task.

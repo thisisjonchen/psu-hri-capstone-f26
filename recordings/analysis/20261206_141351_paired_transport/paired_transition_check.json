@@ -1,0 +1,268 @@
+{
+  "runs": {
+    "20261206_135617_drone1": {
+      "lower_end": {
+        "stamp": 1796583415.9795053,
+        "seconds_from_pickup": 2.3333332538604736,
+        "height_m": 0.5880232329205153,
+        "tof_slope_m_s": -0.16815569091564966,
+        "ekf_climb_m_s": -0.16611165601533043,
+        "nearest_recorded_target_m": 0.4039997817448133,
+        "target_snapshot_offset_s": -0.021174192428588867,
+        "altitude_integral_m_s2": -0.08112491586884549
+      },
+      "sweep_start": {
+        "stamp": 1796583417.9795053,
+        "seconds_from_pickup": 4.333333253860474,
+        "height_m": 0.3190501763474186,
+        "tof_slope_m_s": 0.0020899582093043332,
+        "ekf_climb_m_s": -0.001152269733191292,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.022172212600708008,
+        "altitude_integral_m_s2": 0.026791640560712055
+      },
+      "sweep_end": {
+        "stamp": 1796583429.3584964,
+        "seconds_from_pickup": 15.712324380874634,
+        "height_m": 0.39399999380111694,
+        "tof_slope_m_s": -0.009772761231628258,
+        "ekf_climb_m_s": -0.00836737944714114,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.003543376922607422,
+        "altitude_integral_m_s2": 0.06717556750060712
+      },
+      "climb_start": {
+        "stamp": 1796583431.3584964,
+        "seconds_from_pickup": 17.712324380874634,
+        "height_m": 0.36597510967214136,
+        "tof_slope_m_s": 0.018776524478323006,
+        "ekf_climb_m_s": 0.02046555230375067,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.0020363330841064453,
+        "altitude_integral_m_s2": 0.11264691642945464
+      },
+      "climb_end": {
+        "stamp": 1796583433.6918297,
+        "seconds_from_pickup": 20.045657634735107,
+        "height_m": 0.5804098629820094,
+        "tof_slope_m_s": 0.17866946109349122,
+        "ekf_climb_m_s": 0.17219735084185098,
+        "nearest_recorded_target_m": 0.7409269806632648,
+        "target_snapshot_offset_s": -0.03664374351501465,
+        "altitude_integral_m_s2": 0.17418034731331047
+      },
+      "pickup_end": {
+        "stamp": 1796583435.6918297,
+        "seconds_from_pickup": 22.045657634735107,
+        "height_m": 0.7803630240925313,
+        "tof_slope_m_s": -0.018959469662445258,
+        "ekf_climb_m_s": -0.039427205586405674,
+        "nearest_recorded_target_m": 0.75,
+        "target_snapshot_offset_s": -0.03615069389343262,
+        "altitude_integral_m_s2": 0.07991759138034984
+      }
+    },
+    "20261206_135617_drone2": {
+      "lower_end": {
+        "stamp": 1796583415.9795053,
+        "seconds_from_pickup": 2.3333332538604736,
+        "height_m": 0.6443028206408593,
+        "tof_slope_m_s": -0.024184485884087528,
+        "ekf_climb_m_s": 0.004933980398648212,
+        "nearest_recorded_target_m": 0.4055011393513387,
+        "target_snapshot_offset_s": -0.030864238739013672,
+        "altitude_integral_m_s2": 0.07265285395084449
+      },
+      "sweep_start": {
+        "stamp": 1796583417.9795053,
+        "seconds_from_pickup": 4.333333253860474,
+        "height_m": 0.3983824623819822,
+        "tof_slope_m_s": 0.032693146051493024,
+        "ekf_climb_m_s": 0.037269712175352576,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.03309130668640137,
+        "altitude_integral_m_s2": 0.12957648553499218
+      },
+      "sweep_end": {
+        "stamp": 1796583429.3584964,
+        "seconds_from_pickup": 15.712324380874634,
+        "height_m": 0.3733783370779837,
+        "tof_slope_m_s": 0.07979090868319784,
+        "ekf_climb_m_s": 0.058247927102910164,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.012186527252197266,
+        "altitude_integral_m_s2": 0.10505297550614472
+      },
+      "climb_start": {
+        "stamp": 1796583431.3584964,
+        "seconds_from_pickup": 17.712324380874634,
+        "height_m": 0.4736335193514403,
+        "tof_slope_m_s": 0.08453307696526542,
+        "ekf_climb_m_s": 0.03937930583346584,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.012186527252197266,
+        "altitude_integral_m_s2": 0.07861304850201209
+      },
+      "climb_end": {
+        "stamp": 1796583433.6918297,
+        "seconds_from_pickup": 20.045657634735107,
+        "height_m": 0.6269147625560001,
+        "tof_slope_m_s": 0.06117185582394502,
+        "ekf_climb_m_s": 0.1377446546987734,
+        "nearest_recorded_target_m": 0.7347330445811764,
+        "target_snapshot_offset_s": -0.04514575004577637,
+        "altitude_integral_m_s2": 0.09209407361746715
+      },
+      "pickup_end": {
+        "stamp": 1796583435.6918297,
+        "seconds_from_pickup": 22.045657634735107,
+        "height_m": 0.7336584282777241,
+        "tof_slope_m_s": 0.03658739120954967,
+        "ekf_climb_m_s": 0.07073788914194905,
+        "nearest_recorded_target_m": 0.75,
+        "target_snapshot_offset_s": -0.045621633529663086,
+        "altitude_integral_m_s2": 0.12660424886352725
+      }
+    },
+    "20261206_141351_drone1": {
+      "lower_end": {
+        "stamp": 1796584470.3926232,
+        "seconds_from_pickup": 2.3333332538604736,
+        "height_m": 0.5665528959723554,
+        "tof_slope_m_s": -0.1459816036839107,
+        "ekf_climb_m_s": -0.15015307230804253,
+        "nearest_recorded_target_m": 0.41385268020128113,
+        "target_snapshot_offset_s": -0.012679100036621094,
+        "altitude_integral_m_s2": -0.10035036757686264
+      },
+      "sweep_start": {
+        "stamp": 1796584472.3926232,
+        "seconds_from_pickup": 4.333333253860474,
+        "height_m": 0.35899999737739563,
+        "tof_slope_m_s": 0.013443215815805506,
+        "ekf_climb_m_s": 0.011710863716096684,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.012370109558105469,
+        "altitude_integral_m_s2": -0.011723967746379352
+      },
+      "sweep_end": {
+        "stamp": 1796584483.6995723,
+        "seconds_from_pickup": 15.640282392501831,
+        "height_m": 0.35244835608528124,
+        "tof_slope_m_s": 0.03050563004534196,
+        "ekf_climb_m_s": 0.037977964113305174,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.019555330276489258,
+        "altitude_integral_m_s2": 0.0749607720490895
+      },
+      "climb_start": {
+        "stamp": 1796584485.6995723,
+        "seconds_from_pickup": 17.64028239250183,
+        "height_m": 0.41721257747031015,
+        "tof_slope_m_s": 0.0021726033128658777,
+        "ekf_climb_m_s": 0.005730748555974481,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": -0.019631385803222656,
+        "altitude_integral_m_s2": 0.038731929797718626
+      },
+      "climb_end": {
+        "stamp": 1796584488.0329056,
+        "seconds_from_pickup": 19.973615646362305,
+        "height_m": 0.6097376061634558,
+        "tof_slope_m_s": 0.21227070110935414,
+        "ekf_climb_m_s": 0.202982289587932,
+        "nearest_recorded_target_m": 0.7434312698987985,
+        "target_snapshot_offset_s": 0.04961848258972168,
+        "altitude_integral_m_s2": 0.07535724405841436
+      },
+      "pickup_end": {
+        "stamp": 1796584490.0329058,
+        "seconds_from_pickup": 21.973615884780884,
+        "height_m": 0.7339533628858664,
+        "tof_slope_m_s": -0.16921926347979782,
+        "ekf_climb_m_s": -0.15362351819133954,
+        "nearest_recorded_target_m": 0.75,
+        "target_snapshot_offset_s": -0.052632808685302734,
+        "altitude_integral_m_s2": -0.027115805487933475
+      }
+    },
+    "20261206_141351_drone2": {
+      "lower_end": {
+        "stamp": 1796584470.3926232,
+        "seconds_from_pickup": 2.3333332538604736,
+        "height_m": 0.53006590359399,
+        "tof_slope_m_s": -0.13858312748979715,
+        "ekf_climb_m_s": -0.10114444816342416,
+        "nearest_recorded_target_m": 0.4027642131793231,
+        "target_snapshot_offset_s": 0.03867983818054199,
+        "altitude_integral_m_s2": 0.048252638913812214
+      },
+      "sweep_start": {
+        "stamp": 1796584472.3926232,
+        "seconds_from_pickup": 4.333333253860474,
+        "height_m": 0.4654219968746338,
+        "tof_slope_m_s": 0.10472843524612029,
+        "ekf_climb_m_s": 0.11162520182568958,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": 0.03881072998046875,
+        "altitude_integral_m_s2": 0.0779877397193011
+      },
+      "sweep_end": {
+        "stamp": 1796584483.6995723,
+        "seconds_from_pickup": 15.640282392501831,
+        "height_m": 0.3757008712675613,
+        "tof_slope_m_s": 0.10047289915296702,
+        "ekf_climb_m_s": 0.1989665328375817,
+        "nearest_recorded_target_m": 0.4,
+        "target_snapshot_offset_s": 0.03324270248413086,
+        "altitude_integral_m_s2": 0.05682505669076417
+      },
+      "climb_start": {
+        "stamp": 1796584485.6995723,
+        "seconds_from_pickup": 17.64028239250183,
+        "height_m": 0.3405244304866164,
+        "tof_slope_m_s": 0.010460862233267977,
+        "ekf_climb_m_s": 0.0819548991499804,
+        "nearest_recorded_target_m": 0.4016900063136648,
+        "target_snapshot_offset_s": 0.031630754470825195,
+        "altitude_integral_m_s2": 0.009584502324340431
+      },
+      "climb_end": {
+        "stamp": 1796584488.0329056,
+        "seconds_from_pickup": 19.973615646362305,
+        "height_m": 0.46417937008106647,
+        "tof_slope_m_s": 0.17770413562538015,
+        "ekf_climb_m_s": 0.2199215653011793,
+        "nearest_recorded_target_m": 0.7468700050241608,
+        "target_snapshot_offset_s": 0.0004863739013671875,
+        "altitude_integral_m_s2": 0.08196603746527888
+      },
+      "pickup_end": {
+        "stamp": 1796584490.0329058,
+        "seconds_from_pickup": 21.973615884780884,
+        "height_m": 0.7153077627651636,
+        "tof_slope_m_s": 0.017586380998695784,
+        "ekf_climb_m_s": 0.013543586083268567,
+        "nearest_recorded_target_m": 0.75,
+        "target_snapshot_offset_s": -0.001834869384765625,
+        "altitude_integral_m_s2": 0.004035839437526627
+      }
+    }
+  },
+  "implementation_findings": [
+    "Pickup sets a linear height target at approximately 10 Hz through relative pose messages.",
+    "Pickup rate is not passed as vertical-velocity feedforward to the controller; takeoff separately supplies feedforward and decelerates its rate.",
+    "Height target slope changes abruptly at ramp endpoints. Two-second pauses follow the ramps.",
+    "Pickup phase check tests only height error <=0.15 m; it does not verify low vertical speed.",
+    "The same local altitude controller executes solo and paired flights; peer altitude does not set local throttle.",
+    "The latest Drone 2 sweep started at about 0.465 m and rising at about 0.105 m/s for a 0.40 m target. At nominal climb completion it was about 0.464 m for a 0.75 m target; it caught up during the pause."
+  ],
+  "interpretation": "The transport height sequence can plausibly excite or prolong bobbing. Measured tracking lag and nonzero speed at a phase boundary support addressing the vertical trajectory, but do not establish it as the sole root cause. Oscillation also exists during unchanged targets and older independent simultaneous hover flights.",
+  "proposed_direction": "A shared vertical trajectory with smooth rate changes and matching climb-rate feedforward, preserving gains and speed limits. Not implemented or flight-validated.",
+  "limits": [
+    "ToF slope is a centered 0.6-second proxy, not independent ground truth.",
+    "Snapshot interpolation and asynchronous telemetry limit pointwise precision.",
+    "No code, hardware, or parameter changes performed."
+  ],
+  "reference": "https://docs.px4.io/main/en/flight_stack/controller_diagrams"
+}

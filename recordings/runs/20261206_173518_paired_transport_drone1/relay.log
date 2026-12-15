@@ -1,0 +1,14 @@
+1796596518.141 At start: Relaying peer telemetry.
+1796596536.946 Peer relay paused: both drones need fresh localization
+1796596537.049 Relaying peer telemetry.
+1796596546.844 Peer relay paused: both drones need fresh localization
+1796596547.047 Relaying peer telemetry.
+1796596549.545 Peer relay paused: old/future sensor timestamp; check clock synchronization
+1796596549.745 Relaying peer telemetry.
+1796596568.745 Peer relay paused: pose/velocity timestamp skew
+1796596568.854 Relaying peer telemetry.
+1796596578.047 Peer relay paused: both drones need fresh localization
+1796596578.446 Peer relay paused: missing/stale pose
+1796596790.152 Peer relay waiting for both drones: sent 1011 (internal error) keepalive ping timeout; no close frame received
+1796596795.157 Peer relay waiting for both drones: timed out during opening handshake
+1796598490.628 Peer relay waiting for both drones: Multiple exceptions: [Errno 61] Connect call failed ('fe80::9f5:e5b9:d788:8f23', 9090, 0, 14), [Errno 61] Connect call failed ('192.168.137.177', 9090)

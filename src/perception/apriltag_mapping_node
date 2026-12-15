@@ -1,22 +1,26 @@
 #!/usr/bin/env python
-"""Project floor AprilTags into the UWB map.
+"""Project floor AprilTags into the UWB map, and report measured tags relative to the drone.
 
-This is independent of flight control. All mapping is on the same ROS master
-as the drone's existing AprilTag detector, UWB localization, and fusion node.
+/pidrone/apriltag/relative reports tag height above the floor using local odometry
+at image time. The paired leader uses frames with and without sightings to judge
+how reliably the payload tag rose with the drones.
 """
 from __future__ import print_function
 
+import json
 import threading
 from collections import deque
 
 import numpy as np
 import rospy
 from geometry_msgs.msg import Point, PoseWithCovarianceStamped
+from nav_msgs.msg import Odometry
 from pidrone_pkg.msg import TagDetection, TagMap
 from sensor_msgs.msg import CameraInfo
-from std_msgs.msg import Bool, UInt32
+from std_msgs.msg import Bool, String, UInt32
 
-from perception.apriltag_geometry import camera_rotation, estimate_tag_center, project_floor_tag
+from localization.rotations import quaternion_matrix
+from perception.apriltag_geometry import camera_rotation, project_floor_tag, tag_in_camera
 
 
 class AprilTagMappingNode(object):
@@ -47,16 +51,23 @@ class AprilTagMappingNode(object):
         self.ready = False
         self.pose = None
         self.poses = deque(maxlen=256)
+        self.local_poses = deque(maxlen=256)
+        self.last_relative_stamp = None
+        # Frames wait here until local odometry stamped after them arrives (no extrapolation).
+        self.pending_relative = deque(maxlen=20)
         self.camera_info = None
         self.generation = None
         self.last_detection_stamp = None
         self.tags = {}  # id -> recent observations and last confirmed position
         self.publisher = rospy.Publisher('/pidrone/apriltag/map', TagMap, queue_size=1, latch=True)
+        self.relative_publisher = rospy.Publisher('/pidrone/apriltag/relative', String, queue_size=10)
         self.publish_map()
         rospy.Subscriber(rospy.get_param('~detection_topic', '/pidrone/apriltag/detections'),
                          TagDetection, self.detection_callback, queue_size=1)
         rospy.Subscriber(rospy.get_param('~pose_topic', '/pidrone/localization/fused'),
                          PoseWithCovarianceStamped, self.pose_callback, queue_size=2)
+        rospy.Subscriber(rospy.get_param('~odometry_topic', '/pidrone/localization/odometry'),
+                         Odometry, self.odometry_callback, queue_size=2)
         rospy.Subscriber(rospy.get_param('~camera_info_topic', '/raspicam_node/camera_info'),
                          CameraInfo, self.camera_callback, queue_size=1)
         rospy.Subscriber('/pidrone/localization/ready', Bool, self.ready_callback, queue_size=1)
@@ -89,6 +100,9 @@ class AprilTagMappingNode(object):
                 self.tags.clear()
                 self.pose = None
                 self.poses.clear()
+                self.local_poses.clear()
+                self.pending_relative.clear()
+                self.last_relative_stamp = None
                 self.last_detection_stamp = None
                 rospy.logwarn('UWB room generation changed; clearing measured AprilTag map')
                 self.publish_map()
@@ -101,23 +115,28 @@ class AprilTagMappingNode(object):
                 self.pose = None
                 self.poses.clear()
 
+    def add_pose(self, poses, msg):
+        if not self._fresh(msg) or (poses and self._stamp(msg) <= self._stamp(poses[-1])):
+            return False
+        p, q = msg.pose.pose.position, msg.pose.pose.orientation
+        values = (p.x, p.y, p.z, q.x, q.y, q.z, q.w)
+        if not all(np.isfinite(v) for v in values) or sum(v*v for v in values[3:]) < 1e-12:
+            return False
+        poses.append(msg)
+        while poses and not self._fresh(poses[0]):
+            poses.popleft()
+        return True
+
     def pose_callback(self, msg):
         with self.lock:
-            if msg.header.frame_id != self.frame:
-                return
-            if not self._fresh(msg):
-                return
-            p, q = msg.pose.pose.position, msg.pose.pose.orientation
-            values = (p.x, p.y, p.z, q.x, q.y, q.z, q.w)
-            if not all(np.isfinite(v) for v in values) or sum(v*v for v in values[3:]) < 1e-12:
-                return
-            stamp = self._stamp(msg)
-            if self.pose is not None and stamp <= self._stamp(self.pose):
-                return
-            self.pose = msg
-            self.poses.append(msg)
-            while self.poses and not self._fresh(self.poses[0]):
-                self.poses.popleft()
+            if msg.header.frame_id == self.frame and self.add_pose(self.poses, msg):
+                self.pose = msg
+
+    def odometry_callback(self, msg):
+        """Height above the floor and attitude, independent of room readiness."""
+        with self.lock:
+            if self.add_pose(self.local_poses, msg):
+                self.flush_relative()
 
     def camera_callback(self, msg):
         with self.lock:
@@ -141,8 +160,9 @@ class AprilTagMappingNode(object):
         age = rospy.Time.now().to_sec() - seconds
         return seconds > 0 and 0 <= age <= self.max_skew
 
-    def projection_pose(self, message):
-        """Interpolate fresh EKF-derived room poses; never extrapolate a ray."""
+    def projection_pose(self, message, poses=None):
+        """Interpolate fresh EKF-derived poses (room poses by default); never extrapolate a ray."""
+        poses = self.poses if poses is None else poses
         info = self.camera_info
         if message.image_width != info.width or message.image_height != info.height:
             rospy.logwarn_throttle(5, 'CameraInfo size %dx%d != camera image %dx%d: run camera calibration',
@@ -150,7 +170,7 @@ class AprilTagMappingNode(object):
             return None
         stamp = self._stamp(message)
         before = None
-        for pose in self.poses:
+        for pose in poses:
             if not self._fresh(pose):
                 continue
             p, q = pose.pose.pose.position, pose.pose.pose.orientation
@@ -189,19 +209,77 @@ class AprilTagMappingNode(object):
                                  plane_z=plane_z, max_distance=self.max_distance,
                                  distortion_model=info.distortion_model)
 
+    def measured_centers(self, message):
+        """Solve each sized tag once for both the room map and the local lift check."""
+        count, info = len(message.tag_ids), self.camera_info
+        centers = {}
+        for index, tag_id in enumerate(message.tag_ids):
+            if tag_id not in self.tag_sizes:
+                continue
+            try:
+                if len(message.corner_x) != count * 4 or len(message.corner_y) != count * 4:
+                    raise ValueError('Missing tag corners')
+                start = index * 4
+                corners = list(zip(message.corner_x[start:start + 4], message.corner_y[start:start + 4]))
+                if not all(0 <= x < info.width and 0 <= y < info.height for x, y in corners):
+                    raise ValueError('Tag corners are outside the image')
+                centers[index] = tag_in_camera(corners, self.tag_sizes[tag_id], info.K, info.D,
+                                               self.max_distance, info.distortion_model)
+            except ValueError as error:
+                rospy.logwarn_throttle(5, 'AprilTag geometry rejected: {}'.format(error))
+        return centers
+
+    def flush_relative(self):
+        """Report queued frames, oldest first, once odometry stamped after them has arrived."""
+        while self.pending_relative:
+            message, centers = self.pending_relative[0]
+            if not self._fresh(message):
+                self.pending_relative.popleft()  # Expired without a bracketing pose.
+                continue
+            if not self.local_poses or self._stamp(self.local_poses[-1]) < self._stamp(message):
+                return
+            self.pending_relative.popleft()
+            self.publish_relative(message, centers)
+
+    def publish_relative(self, message, centers):
+        """Report this frame's sized tags relative to the drone, from local odometry only."""
+        if self.camera_info is None:
+            return
+        stamp = self._stamp(message)
+        if self.last_relative_stamp is not None and stamp <= self.last_relative_stamp:
+            return
+        pose = self.projection_pose(message, self.local_poses)
+        if pose is None:
+            return
+        self.last_relative_stamp = stamp
+        position, rotation = pose
+        body_to_world = quaternion_matrix(rotation)
+        tags = []
+        for index, camera in centers.items():
+            # Level-frame vector from the drone's reference point to the tag center.
+            offset = body_to_world.dot(self.camera_offset + self.rotation.dot(camera))
+            tags.append(dict(id=int(message.tag_ids[index]), zone=message.zones[index],
+                             camera=[float(v) for v in camera], range=float(np.linalg.norm(camera)),
+                             depth_below=float(-offset[2]), tag_height=float(position[2] + offset[2])))
+        self.relative_publisher.publish(String(data=json.dumps(dict(
+            stamp=stamp, drone_height=float(position[2]), tags=tags))))
+
     def detection_callback(self, message):
         with self.lock:
-            if (not self.ready or self.pose is None or self.camera_info is None or
-                    not message.camera_online or not self._fresh(message)):
+            if self.camera_info is None or not message.camera_online or not self._fresh(message):
                 return
             observation_time = self._stamp(message)
             # Detector republishes the last result until camera timeout; a given
             # frame must never count as multiple independent observations.
-            if self.last_detection_stamp is not None and observation_time <= self.last_detection_stamp:
-                return
             count = len(message.tag_ids)
             if (count != len(message.zones) or count != len(message.center_x) or
-                    count != len(message.center_y) or len(set(message.tag_ids)) != count or count == 0):
+                    count != len(message.center_y) or len(set(message.tag_ids)) != count):
+                return
+            centers = self.measured_centers(message)
+            self.pending_relative.append((message, centers))
+            self.flush_relative()
+            if (not self.ready or self.pose is None or not count or
+                    (self.last_detection_stamp is not None and observation_time <= self.last_detection_stamp)):
                 return
             info = self.camera_info
             pose = self.projection_pose(message)
@@ -215,18 +293,10 @@ class AprilTagMappingNode(object):
                     continue
                 try:
                     if tag_id in self.tag_sizes:
-                        if len(message.corner_x) != count * 4 or len(message.corner_y) != count * 4:
-                            raise ValueError('Missing tag corners')
-                        start = index * 4
-                        xs = message.corner_x[start:start + 4]
-                        ys = message.corner_y[start:start + 4]
-                        if not (all(0 <= x < info.width for x in xs) and
-                                all(0 <= y < info.height for y in ys)):
-                            raise ValueError('Tag corners are outside the image')
-                        measurement = estimate_tag_center(
-                            list(zip(xs, ys)), self.tag_sizes[tag_id], info.K, info.D,
-                            pose[0], pose[1], self.camera_offset, self.rotation,
-                            self.max_distance, info.distortion_model)
+                        if index not in centers:
+                            continue
+                        offset = self.camera_offset + self.rotation.dot(centers[index])
+                        measurement = pose[0] + quaternion_matrix(pose[1]).dot(offset)
                     else:
                         measurement = self.project(
                             (message.center_x[index], message.center_y[index]), self.plane_z, pose)

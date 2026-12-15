@@ -1,11 +1,9 @@
 #!/usr/bin/env python
 """Publish P(this drone's payload hook is caught) from controller telemetry.
 
-Publishes JSON on /pidrone/payload/estimate at 2 Hz: valid, p, reason,
-window_end (ROS time) and features. No routine reads it yet; it is a candidate for
-the pickup check in routines/paired_transport.py (step 3). Until a model
-trained by tools/payload/train_telemetry.py exists at params/payload_classifier.json,
-every estimate is invalid. Informational only: nothing here affects flight control.
+Publishes JSON on /pidrone/payload/estimate at 2 Hz for paired_transport.py.
+The leader checks valid, p and window_end (ROS time) on both drones. Missing
+models and unsuitable telemetry windows produce invalid reports with a reason.
 """
 import json
 import os

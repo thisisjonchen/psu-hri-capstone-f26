@@ -83,7 +83,7 @@ class PeerRelayTest(unittest.TestCase):
         self.assertIsNone(offsets([drone1, drone2[:5]], 105), 'too few statuses')
         self.assertIsNone(offsets([drone1, drone2], 120), 'statuses older than the window')
 
-    def test_handshake_messages_are_forwarded_to_the_other_drone(self):
+    def test_plans_and_pickup_reports_reach_the_peer_unchanged(self):
         plan = {'plan_id': 3, 'action': 'takeoff', 'params': [.5], 'start_time': {'secs': 110, 'nsecs': 0}}
 
         class Socket:
@@ -103,12 +103,19 @@ class PeerRelayTest(unittest.TestCase):
 
         leader = self.module['Client'](Socket([json.dumps(
             {'op': 'publish', 'topic': '/pidrone/coordination/plan', 'msg': plan})]))
-        follower = self.module['Client'](Socket([]))
+        estimate = {'data': '{"valid":true,"p":0.8,"window_end":114.5}'}
+        frame = {'data': '{"stamp":114.3,"drone_height":1.2,"tags":[]}'}
+        follower = self.module['Client'](Socket([
+            json.dumps({'op': 'publish', 'topic': '/pidrone/payload/estimate', 'msg': estimate}),
+            json.dumps({'op': 'publish', 'topic': '/pidrone/apriltag/relative', 'msg': frame})]))
         leader.peer, follower.peer = follower, leader
         asyncio.run(leader.receive())
         self.assertEqual(follower.socket.sent, [
             {'op': 'publish', 'topic': '/pidrone/coordination/peer_plan', 'msg': plan}])
-        self.assertEqual(leader.socket.sent, [])
+        asyncio.run(follower.receive())
+        self.assertEqual(leader.socket.sent, [
+            {'op': 'publish', 'topic': '/pidrone/payload/peer_estimate', 'msg': estimate},
+            {'op': 'publish', 'topic': '/pidrone/apriltag/peer_relative', 'msg': frame}])
 
     def test_a_slow_or_backed_up_drone_misses_one_send_without_ending_the_connection(self):
         class Socket:
@@ -152,12 +159,16 @@ class PeerRelayTest(unittest.TestCase):
             async def send(self, packet):
                 self.sent.append(json.loads(packet))
 
-        async def start():
+        async def start(leader):
             client = self.module['Client'](Socket())
-            await client.start()
+            await client.start(leader)
             await client.receiver
             return client.socket.sent
-        subscriptions = dict((packet['id'], packet) for packet in asyncio.run(start())
+        leader, follower = asyncio.run(start(True)), asyncio.run(start(False))
+        for report in ('/pidrone/payload/estimate', '/pidrone/apriltag/relative'):
+            self.assertIn(report, [p['topic'] for p in follower if p['op'] == 'subscribe'])
+            self.assertNotIn(report, [p['topic'] for p in leader if p['op'] == 'subscribe'])
+        subscriptions = dict((packet['id'], packet) for packet in leader
                              if packet['op'] == 'subscribe' and 'id' in packet)
         # Full-rate topics cost rosbridge about half a core; a throttle on a 10 Hz input drops copies.
         self.assertEqual((subscriptions['pose']['topic'], subscriptions['pose']['throttle_rate']),
