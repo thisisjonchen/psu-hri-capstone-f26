@@ -13,7 +13,7 @@ The ROS package is `pidrone_pkg`, located in `src/` in this checkout.
 - `src/boot/`: startup, screen configuration, and ROS bridge.
 - `tools/diagnostics/`: SSH capture, recording analysis, and offline replay using the shared EKF math.
 - `tools/dashboard/`: dashboard, laptop calibration, peer relay, flight-controller maintenance, and dashboard tests.
-- `tools/migration/`: drone update guide, firmware bundle, and ToF driver patch.
+- `tools/migration/`: firmware bundle, Wi-Fi startup files, and all patches in `patches/`.
 - `src/launch/`, `src/params/`, and `src/msg/`: ROS configuration and messages.
 - `tests/`: hardware-free tests for the onboard code.
 - Bundled libraries contain third-party code; avoid unrelated edits.

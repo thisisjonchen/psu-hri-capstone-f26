@@ -33,56 +33,29 @@ Solo routines fly one drone and refuse to take off while both drones are connect
 To fly both together, select both and run a `paired_*.py` routine (see
 `routines/README.md`; architecture in `flight/README.md`).
 
-For the complete firmware, driver and code rollout, see the
-[drone update guide](../tools/migration/DRONE_UPDATE.md).
+## Betaflight telemetry
 
-## Betaflight telemetry setup
+The flight controller node and EKF need integrated IMU data. The bundled
+[`imuavxyz` firmware](../tools/migration/firmware/betaflight/README.md)
+provides it and averages gyro readings on all three axes for attitude estimation.
+This custom Betaflight 2026.6.1 build for the SpeedyBee F405 V3 uses
+MSP API 1.48 and flushes USB replies every 2 ms. The MSP serial service
+rate is 250 Hz.
 
-The current FC node and EKF require the bundled `imu100001` firmware. Update the
-firmware and ROS package together; the older `usb2ms001` build does not supply
-integrated IMU telemetry.
+Drone2's PID profile 0 uses `vbat_sag_compensation = 100` to offset drops
+in battery voltage. This scales motor output, so verify hover throttle.
+Flashing preserves the setting without enabling it.
 
-To install the firmware and save the 250 Hz serial setting together,
-run from the laptop with the drone disarmed:
+### IMU delivery
 
-```sh
-python3 tools/pals.py migrate --drone drone1
-```
+- The Pi requests integrated rotation and specific force at 100 Hz on
+  `/pidrone/imu_integrated`. It converts the flight controller's interval
+  timestamps to ROS time.
+- `/pidrone/imu_msp` reports the current sensor counts. The Pi timestamps
+  them when they arrive.
+- `/pidrone/imu` attitude messages and RC commands run at 60 Hz.
 
-Use `--drone drone2` for drone2. The command backs up the selected drone, preserves
-its configuration, and verifies the update. See the
-[firmware instructions](../tools/migration/firmware/betaflight/README.md#apply-to-a-drone) for
-supported versions and the Pi-side code needed for 100 Hz IMU delivery.
-
-Drone2 uses a SpeedyBee F405 V3 with a custom Betaflight 2026.6.1 build
-(`imu100001`, based on `6dbc4218f`, board config `749fff1`, MSP API 1.48).
-The firmware flushes USB replies every 2 ms. Its saved MSP serial service rate
-is 250 Hz:
-
-```text
-set serial_update_rate_hz = 250
-save
-```
-
-Apply this in the Betaflight CLI while disarmed, with the Pi's flight-controller
-node stopped so it releases the USB port. `save` persists the setting and reboots
-the flight controller. After reconnecting, verify it with
-`get serial_update_rate_hz`, then restart the Pi's flight-controller node.
-
-Drone2's PID profile 0 also uses `vbat_sag_compensation = 100` for battery-voltage
-compensation. This changes motor-output scaling and requires hover-throttle
-verification. The flash command preserves this setting; it does not enable it.
-
-The serial setting controls how often Betaflight services serial traffic. The
-USB interval is a compiled firmware change, preserved in the
-[patch and build instructions](../tools/migration/firmware/betaflight/README.md). Flashing a stock
-image removes that change; restoring the CLI settings alone does not restore it.
-
-The Pi requests integrated rotation and specific force at 100 Hz for
-`/pidrone/imu_integrated`, with FC interval timestamps mapped into ROS time.
-`/pidrone/imu_msp` retains current sensor counts stamped at Pi receipt; the existing
-`/pidrone/imu` attitude messages and RC commands run at 60 Hz. These settings do not
-change gyro sampling or PID loop rates. They are applied to drone2; drone1 is unverified.
+Gyro sampling and PID loop rates stay unchanged.
 
 ## EKF recording and replay
 

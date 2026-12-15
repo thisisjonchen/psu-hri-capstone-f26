@@ -1,19 +1,19 @@
 # Duckiedrone Wi-Fi startup
 
-`startup.patch` is for DD24 Pi hosts using `dhcpcd`, `wpa_supplicant` and the
-Duckietown `wifi-access-point` Compose service. It gives `wlan0` one DHCP client,
-loads the saved Wi-Fi settings before association, and keeps the client
-connection up when the container starts. The launcher supports client mode and
-jumper-selected access-point mode.
+[`wifi.patch`](../patches/wifi.patch) is for DD24 Pi hosts that use `dhcpcd`,
+`wpa_supplicant` and the Duckietown `wifi-access-point` Compose service.
+It runs one DHCP client on `wlan0`, loads saved settings before connecting
+and keeps Wi-Fi connected when the container starts. The launcher supports
+client mode. A jumper selects access point mode.
 
 ## Apply
 
-Run on the Pi host as root, with the drone disarmed and the patch available
-locally. Use a console or Ethernet for recovery if Wi-Fi drops.
+Disarm the drone and make sure the patch is on the Pi. Run these commands
+as root on the Pi host. If Wi-Fi drops, use a console or Ethernet to reconnect.
 
 ```sh
 set -e
-patch_file=/home/duckie/catkin_ws/psu-hri-capstone-f26/tools/migration/wifi/startup.patch
+patch_file=/home/duckie/catkin_ws/psu-hri-capstone-f26/tools/migration/patches/wifi.patch
 backup=/var/backups/pals-wifi-startup
 test ! -e "$backup"
 test ! -e /etc/pals-wifi-client-launcher.sh
@@ -44,17 +44,17 @@ docker-compose -p duckietown -f /data/autoboot/duckiedrone.yaml up -d --no-deps 
 systemctl reboot
 ```
 
-After reboot, check hostname-based SSH through the full boot, one IPv4 lease
-on `wlan0` with `ip -4 addr show dev wlan0`, and normal dashboard **Connect**.
+After reboot, check that SSH by hostname works throughout startup.
+Run `ip -4 addr show dev wlan0` and look for one IPv4 lease.
+Check that **Connect** works in the dashboard.
 
 ## Automatic hotspot reconnect
 
-After applying the startup patch, install the retry timer from this directory
-on the Pi host as root. It checks one second after the timer starts, then five
-seconds after each check. It asks the supplicant to retry when disconnected or
-scanning, using the profiles already saved in
-`/config/wpa_supplicant.conf`. To join a hotspot with a different SSID, add its
-profile to that file as described in the
+After applying the patch, install the timer from this folder as root on
+the Pi host. It checks Wi-Fi one second after the timer starts and five seconds
+after each check. If the Pi is disconnected or scanning, the timer asks
+`wpa_supplicant` to retry the networks in `/config/wpa_supplicant.conf`.
+To add a network, put its profile in that file. See the
 [DD24 network guide](https://docs.duckietown.com/daffy/opmanual-dd24/drone-handling/network-configuration.html).
 
 ```sh
@@ -67,14 +67,15 @@ systemctl daemon-reload
 systemctl enable --now pals-wifi-reconnect.timer
 ```
 
-Check SSH after booting the Pi with the hotspot already on, then check that
-SSH returns after a hotspot interruption. Disable the retry with
+Boot the Pi with the hotspot on and check SSH. Turn the hotspot off and
+back on, then check that SSH works again. To disable retries, run
 `systemctl disable --now pals-wifi-reconnect.timer`.
 
 ## Roll back
 
-From the Pi host as root, restore the saved files and recreate the stock
-container before rebooting. Disable the retry timer first if installed.
+If you installed the timer, disable it first. Run these commands as root
+on the Pi host to restore the saved files, recreate the original container
+and reboot.
 
 ```sh
 set -e

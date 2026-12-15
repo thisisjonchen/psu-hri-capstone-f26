@@ -452,7 +452,7 @@ def main():
                         rospy.logwarn_throttle(1, 'Invalid battery response; skipping sample')
                     continue
                 if not isinstance(reply, dict) or reply.get('cmd') != MultiWii.INTEGRATED_IMU:
-                    rospy.logwarn_throttle(1, 'Missing integrated IMU reply; imu100001 firmware is required')
+                    rospy.logwarn_throttle(1, 'Missing integrated IMU reply; skipping sample')
                     continue
                 if 'attitude_trace_header' in reply and attitude_trace_pub.get_num_connections() > 0:
                     attitude_trace_pub.publish(ImuAttitudeTrace(
