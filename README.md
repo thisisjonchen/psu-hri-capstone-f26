@@ -1,6 +1,6 @@
 # PALS: Paired Aerial Lift System
 
-> *PALS is a joint project of Penn State University (PSU) and Honda Research
+> *PALS is a joint capstone project of Penn State University (PSU) and Honda Research
 Institute (HRI). Two Duckiedrone DD24 quadcopters fly autonomously, carrying
 a payload that hangs from a cable between them.*
 
@@ -50,7 +50,7 @@ Both drones run the same ROS package, `pidrone_pkg`, in [`src/`](src/).
 | [`src/msg/`](src/msg/) | Defines ROS messages. |
 | [`src/params/`](src/params/) | Stores sensor, flight and coordination settings and the pickup classifier. |
 
-### Laptop tools
+### Base Station tools
 
 | Folder | What it does |
 | --- | --- |
@@ -60,8 +60,6 @@ Both drones run the same ROS package, `pidrone_pkg`, in [`src/`](src/).
 | [`tools/clock/`](tools/clock/) | Synchronizes both drone clocks with the laptop. |
 | [`tools/migration/`](tools/migration/) | Contains the firmware bundle, [patches](tools/migration/README.md) and Wi-Fi startup files. |
 
-You can test the [onboard code](tests/) and the [dashboard](tools/dashboard/tests/) without drones.
-
 ## Dashboard
 
 The dashboard shows a shared map and each drone's camera feed, telemetry
@@ -70,8 +68,6 @@ and terminal. [Start the dashboard](src/README.md#standard-operation).
 ![PALS dashboard with both drones’ camera feeds, map positions, telemetry and terminals](diagrams/interface.png)
 
 ## Hardware
-
-![PALS hardware diagram](diagrams/hardware-diagram.png)
 
 - Two Duckiedrone DD24 quadcopters
 - Raspberry Pi 4 onboard computers
