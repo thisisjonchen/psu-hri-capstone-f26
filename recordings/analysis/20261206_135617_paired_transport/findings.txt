@@ -1,0 +1,42 @@
+Latest paired transport — December 6, 2026, 13:56 EST
+
+User evidence
+The user found Drone 2's battery connector flapping around AFTER this run. It was not secured before this recording. This is a concrete mechanical suspect, not a before/after test of the fix. Secure it before selecting another gain or spacing intervention; repeat the same route with other conditions held consistent to assess its contribution.
+
+Outcome
+Both captures validated complete. Both routine logs end with error=null. Both drones completed all six actions and ended DISARMED: Drone 1 flew 61.5 seconds and Drone 2 59.2 seconds. Both reported revision 2e6c91f (command-rate correction) and P=1.6/I=0.5. Arguments were --fly --log --sim-payload 1.5 2.25 --sim-drop-off 1.8 3.2. Simulated tags exercise real flight; successful payload attachment is assumed by the routine, not independently verified.
+D1 was left and D2 right, with measured spacing 1.7767 m. Initial batteries were 16.5 and 16.6 V; minimum before landing was 14.6 and 14.5 V. Every action start was within approximately 3.1 ms of its scheduled timestamp. Brief peer status gaps were 0.31–0.36 seconds and did not abort any plan.
+No ROS warning/error was recorded during either FLYING interval. Later connection/stale-state warnings occur after disarm and routine completion. Both landings used the existing near-floor stall disarm path: ToF 0.134 m on D1 and 0.168 m on D2. The logs establish disarm, not independent touchdown confirmation.
+
+Measured stability
+After the initial eight seconds of ascent and before landing:
+                                  Drone 1        Drone 2
+Acceleration-norm std (m/s^2)      0.32           1.11
+Climb-rate disagreement RMS (cm/s) 2.18           7.48
+Roll std (degrees)                 1.03           0.73
+The acceleration metric includes real motion and is not a direct high-frequency vibration measurement. The climb reference is a centered 0.6-second line fit to raw ToF, not external ground truth.
+
+During the middle of the pickup sweep, the requested height was fixed at 0.40 m:
+                                  Drone 1        Drone 2
+Observed range (cm)                35.0–40.9      27.8–52.7
+Height std (cm)                    1.61           5.89
+Roll std (degrees)                 0.45           0.53
+Acceleration-norm std (m/s^2)      0.28           0.83
+Drone 2's instability is already present in the initial common hover: height std 4.98 cm versus 0.68 cm on Drone 1. Pickup and horizontal motion are therefore not required for bobbing in this run.
+
+Compared with the previous completed transport at 01:37
+Drone 2 acceleration-norm std increased from approximately 0.60 to 1.11 m/s^2, and climb disagreement from 4.23 to 7.48 cm/s across the after-ascent/pre-landing window. Pickup-sweep roll std decreased from 1.24 to 0.53 degrees, while height std increased from 4.05 to 5.89 cm. This is a mixed result: less roll oscillation in that stage but worse vertical consistency. Prior transport used P=1.8, lower batteries, different starting positions, 1.84 m spacing, and old command pacing. Improvements or regressions cannot be attributed solely to the command-rate fix.
+During delivery, both drones bobble: D1 raw height 60.0–85.2 cm and D2 64.6–89.9 cm against a 75 cm target. The entire flight is not a simple case of D2 being worse on every axis.
+
+Compute/timing
+Median extra fusion-horizon lag was approximately 52/56 ms on D1/D2, with maxima 247/264 ms. Camera input remained fresh (maximum 39/55 ms); EKF odometry age maxima 114/76 ms. Worker JPEG waiting occasionally reached 203/313 ms. There is no sustained sensor outage in flight, but latency remains nonzero and this is not a proof that compute cannot contribute.
+
+Interpretation and next comparison
+The latest software revision did not remove Drone 2's vertical issue. A visibly loose connector is stronger direct mechanical evidence than the previous speculative vibration hypothesis, but its causal contribution is unmeasured until secured. It could create vibration or changing forces; these logs cannot distinguish those mechanisms or show the connector's motion directly.
+Keep the present software, gains, pauses, route, positions and hardware otherwise consistent. Secure the connector/lead and repeat with comparable battery charge. Compare the same pickup-sweep interval and the full after-ascent/pre-landing window. No need to add a separation change to that test.
+
+Files
+analysis.json: measured phase windows, settings, events and metrics for current and prior transport.
+flight_comparison.png: height, climb-rate estimate versus ToF slope, and sampled acceleration-norm traces.
+analyze.py and plot.py: reproducible analysis using cached decoded captures in the adjacent paired_root_cause directory.
+No production code, Markdown, hardware settings or flight processes were changed. No flight or application tests were run by the assistant; this was an offline recording review. Source working tree remained clean.

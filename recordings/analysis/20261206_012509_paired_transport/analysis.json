@@ -1,0 +1,427 @@
+{
+  "origin_wall_time_s": 1796538317.303854,
+  "phase_times_s": {
+    "pickup_start": 26.206319093704224,
+    "lowered": 28.539652427037556,
+    "sweep_start": 29.039652427037556,
+    "swept": 38.6118667051081,
+    "climb_start": 39.1118667051081,
+    "climbed": 41.445200038441435,
+    "pickup_end": 41.945200038441435
+  },
+  "spacing_m": 1.745273078697553,
+  "drones": {
+    "drone1": {
+      "revision": "906855207c1fe1e7521c18d532d42f68b6d3e2c1",
+      "argv": [
+        "--fly",
+        "--log",
+        "--sim-payload",
+        "1.5",
+        "2.25",
+        "--sim-drop-off",
+        "1.8",
+        "3.2"
+      ],
+      "capture_complete": true,
+      "paths": [
+        {
+          "time_s": 12.14474606513977,
+          "points": [
+            [
+              0.9074899021634365,
+              0.5417459843310884,
+              0.050999999046325684
+            ],
+            [
+              0.9074899021634365,
+              0.5417459843310884,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 21.425931930541992,
+          "points": [
+            [
+              0.9458156717041077,
+              0.4590180749354959,
+              0.7710000276565552
+            ],
+            [
+              0.6273634606512235,
+              0.5828570778247042,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 26.215349912643433,
+          "points": [
+            [
+              0.6674166472977419,
+              0.614360109230624,
+              0.6899999976158142
+            ],
+            [
+              0.6674166472977419,
+              0.614360109230624,
+              0.4
+            ],
+            [
+              0.6273634606512235,
+              2.5,
+              0.4
+            ],
+            [
+              0.6273634606512235,
+              2.5,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 29.04219889640808,
+          "points": [
+            [
+              0.7228846529484477,
+              0.5716290538301175,
+              0.5260000228881836
+            ],
+            [
+              0.7228846529484477,
+              0.5716290538301175,
+              0.4
+            ],
+            [
+              0.6273634606512235,
+              2.5,
+              0.4
+            ],
+            [
+              0.6273634606512235,
+              2.5,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 38.62718105316162,
+          "points": [
+            [
+              0.6937110572832033,
+              2.5311465676828906,
+              0.41999998688697815
+            ],
+            [
+              0.6937110572832033,
+              2.5311465676828906,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 41.97719192504883,
+          "points": [
+            [
+              0.779575453896535,
+              2.567119271112366,
+              0.5350000262260437
+            ],
+            [
+              0.779575453896535,
+              2.567119271112366,
+              0.04800000041723251
+            ]
+          ]
+        }
+      ],
+      "boundaries": {
+        "pickup_start": {
+          "snapshot_time_s": 26.203395128250122,
+          "range_height_m": 0.6899999976158142,
+          "target_height_m": 0.75,
+          "xy_error_m": 1.8810140128219173
+        },
+        "lowered": {
+          "snapshot_time_s": 28.504465103149414,
+          "range_height_m": 0.6119999885559082,
+          "target_height_m": 0.4074429156931099,
+          "xy_error_m": 1.9648764780075811
+        },
+        "sweep_start": {
+          "snapshot_time_s": 29.00124502182007,
+          "range_height_m": 0.5450000166893005,
+          "target_height_m": 0.4,
+          "xy_error_m": 1.9336896700232211
+        },
+        "swept": {
+          "snapshot_time_s": 38.60109090805054,
+          "range_height_m": 0.41999998688697815,
+          "target_height_m": 0.4,
+          "xy_error_m": 0.06729633700062682
+        },
+        "climb_start": {
+          "snapshot_time_s": 39.1016321182251,
+          "range_height_m": 0.3869999945163727,
+          "target_height_m": 0.4,
+          "xy_error_m": 0.14269411335183296
+        },
+        "climbed": {
+          "snapshot_time_s": 41.400789976119995,
+          "range_height_m": 0.47600001096725464,
+          "target_height_m": 0.7335607403878055,
+          "xy_error_m": 0.1838594588560922
+        },
+        "pickup_end": {
+          "snapshot_time_s": 41.900846004486084,
+          "range_height_m": 0.5220000147819519,
+          "target_height_m": 0.75,
+          "xy_error_m": 0.17059872747195384
+        }
+      },
+      "climb_capture": {
+        "/pidrone/range": {
+          "samples": 27,
+          "max_recorded_receive_gap_s": 0.11746001243591309,
+          "max_recorded_header_age_s": 0.033580792
+        },
+        "/pidrone/state": {
+          "samples": 28,
+          "max_recorded_receive_gap_s": 0.1321697235107422,
+          "max_recorded_header_age_s": 0.170523386
+        },
+        "/pidrone/imu_integrated": {
+          "samples": 28,
+          "max_recorded_receive_gap_s": 0.1393718719482422,
+          "max_recorded_header_age_s": 0.049167633
+        }
+      },
+      "climb_throttle_range": [
+        1574.4820556640625,
+        1581.595703125
+      ],
+      "climb_voltage_min": 15.0,
+      "climb_max_abs_vertical_integral": 0.14772045819934432,
+      "failure": {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "Pick-up climb: at 0.52 m, not within 0.15 m of 0.75 m",
+        "state": "failed",
+        "t": 1796538359.271106
+      }
+    },
+    "drone2": {
+      "revision": "906855207c1fe1e7521c18d532d42f68b6d3e2c1",
+      "argv": [
+        "--fly",
+        "--log",
+        "--sim-payload",
+        "1.5",
+        "2.25",
+        "--sim-drop-off",
+        "1.8",
+        "3.2"
+      ],
+      "capture_complete": true,
+      "paths": [
+        {
+          "time_s": 12.15346097946167,
+          "points": [
+            [
+              2.653428822809702,
+              0.5367311826293336,
+              0.05900000035762787
+            ],
+            [
+              2.653428822809702,
+              0.5367311826293336,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 21.570133924484253,
+          "points": [
+            [
+              2.5252826680711546,
+              0.5912394218582732,
+              0.75
+            ],
+            [
+              2.3726365393487763,
+              0.5828570778247042,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 26.225383043289185,
+          "points": [
+            [
+              2.542795733728628,
+              0.5936702576438766,
+              0.8809999823570251
+            ],
+            [
+              2.542795733728628,
+              0.5936702576438766,
+              0.4
+            ],
+            [
+              2.3726365393487763,
+              2.5,
+              0.4
+            ],
+            [
+              2.3726365393487763,
+              2.5,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 29.042360067367554,
+          "points": [
+            [
+              2.523859690495038,
+              0.5917801110179385,
+              0.42899999022483826
+            ],
+            [
+              2.523859690495038,
+              0.5917801110179385,
+              0.4
+            ],
+            [
+              2.3726365393487763,
+              2.5,
+              0.4
+            ],
+            [
+              2.3726365393487763,
+              2.5,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 38.62308597564697,
+          "points": [
+            [
+              2.3978730683062657,
+              2.49572212921398,
+              0.3240000009536743
+            ],
+            [
+              2.3978730683062657,
+              2.49572212921398,
+              0.75
+            ]
+          ]
+        },
+        {
+          "time_s": 42.02946090698242,
+          "points": [
+            [
+              2.498287520500272,
+              2.507111536153916,
+              0.6399999856948853
+            ],
+            [
+              2.498287520500272,
+              2.507111536153916,
+              0.061000000685453415
+            ]
+          ]
+        }
+      ],
+      "boundaries": {
+        "pickup_start": {
+          "snapshot_time_s": 26.160710096359253,
+          "range_height_m": 0.8799999952316284,
+          "target_height_m": 0.75,
+          "xy_error_m": 1.912763061652502
+        },
+        "lowered": {
+          "snapshot_time_s": 28.562243938446045,
+          "range_height_m": 0.4650000035762787,
+          "target_height_m": 0.4,
+          "xy_error_m": 1.8980472102770025
+        },
+        "sweep_start": {
+          "snapshot_time_s": 29.062696933746338,
+          "range_height_m": 0.42899999022483826,
+          "target_height_m": 0.4,
+          "xy_error_m": 1.9142025979893864
+        },
+        "swept": {
+          "snapshot_time_s": 38.56901812553406,
+          "range_height_m": 0.3240000009536743,
+          "target_height_m": 0.4,
+          "xy_error_m": 0.026730068643265003
+        },
+        "climb_start": {
+          "snapshot_time_s": 39.063820123672485,
+          "range_height_m": 0.3310000002384186,
+          "target_height_m": 0.4,
+          "xy_error_m": 0.08511229023572126
+        },
+        "climbed": {
+          "snapshot_time_s": 41.46037197113037,
+          "range_height_m": 0.5799999833106995,
+          "target_height_m": 0.7498681426003369,
+          "xy_error_m": 0.13452099074728796
+        },
+        "pickup_end": {
+          "snapshot_time_s": 41.96043109893799,
+          "range_height_m": 0.6240000128746033,
+          "target_height_m": 0.75,
+          "xy_error_m": 0.12928332702841058
+        }
+      },
+      "climb_capture": {
+        "/pidrone/range": {
+          "samples": 28,
+          "max_recorded_receive_gap_s": 0.11638712882995605,
+          "max_recorded_header_age_s": 0.037569698
+        },
+        "/pidrone/state": {
+          "samples": 28,
+          "max_recorded_receive_gap_s": 0.13635993003845215,
+          "max_recorded_header_age_s": 0.160276375
+        },
+        "/pidrone/imu_integrated": {
+          "samples": 29,
+          "max_recorded_receive_gap_s": 0.11625409126281738,
+          "max_recorded_header_age_s": 0.045541764
+        }
+      },
+      "climb_throttle_range": [
+        1567.13818359375,
+        1578.0877685546875
+      ],
+      "climb_voltage_min": 15.0,
+      "climb_max_abs_vertical_integral": 0.10396259932192814,
+      "failure": {
+        "kind": "plan_status",
+        "plan_id": 3,
+        "reason": "Peer plan 3 failed: Pick-up climb: at 0.52 m, not within 0.15 m of 0.75 m",
+        "state": "failed",
+        "t": 1796538359.324699
+      }
+    }
+  },
+  "limitations": [
+    "Positions are EKF estimates, not independently measured ground truth.",
+    "Capture is limited to 10 Hz; topic counts are recorded samples, not native sensor rates.",
+    "Camera images were not recorded."
+  ],
+  "estimated_formation_during_pickup": {
+    "min_horizontal_separation_m": 1.668009673144657,
+    "max_horizontal_separation_m": 1.931114747154264,
+    "max_abs_forward_offset_m": 0.20909970206250428,
+    "max_abs_height_difference_m": 0.18724018422495836
+  },
+  "peer_failure_propagation_s": 0.05359292030334473
+}

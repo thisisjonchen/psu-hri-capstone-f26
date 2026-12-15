@@ -1,0 +1,40 @@
+Connector comparison — December 6, 2026, 14:13 recording
+
+Outcome
+Both complete captures validated successfully, and both routine logs ended with error=null. Both drones completed all six paired-transport actions and disarmed. Flight duration was 68.5 seconds for Drone 1 and 66.5 seconds for Drone 2, approximately seven seconds longer than the 13:56 baseline. Drone 2's first delivery move took 10.34 seconds versus 4.23 seconds previously; it still arrived within its planned deadline. Both landings used the existing near-floor stall disarm path, at raw ranges 0.136 m / 0.165 m. No warning/error was recorded during either FLYING interval.
+
+Comparison conditions
+User's 'done' followed securing the flapping Drone 2 battery connector and repeating the same run. Same recorded revision 2e6c91f, arguments, velocity/altitude settings, routine constants, anchors, coordination settings and camera/EKF/fusion parameters on both drones. Route: simulated payload 1.5,2.25; drop-off 1.8,3.2. D1 left, D2 right. Spacing 1.7767 m before and 1.7699 m after (0.7 cm difference). Drone 2 initial estimated position was nearly identical (2.808,0.278 versus 2.805,0.271 m); D1 differed about 4.7 cm in Y. Initial batteries 16.5/16.6 V before versus 16.6/16.7 V after. Minimum pre-landing voltage was 14.6/14.5 V before versus 14.8/14.8 V after. This is a close observational comparison, not repeated controlled trials or direct measurement of connector motion.
+
+Drone 2 results, before -> after
+After the initial eight seconds of ascent and before landing:
+- Acceleration-norm standard deviation: 1.11 -> 0.96 m/s^2, down 13%.
+- Climb-rate disagreement RMS: 7.48 -> 5.89 cm/s, down 21%.
+- Roll standard deviation: 0.73 -> 0.96 degrees, higher.
+Drone 1 acceleration variation remained about 0.32 m/s^2 and climb disagreement about 2.2 cm/s. Drone 2 therefore retains approximately three times D1's recorded acceleration variation.
+
+Matched pickup sweep (constant 0.40 m requested height, approximately 10 seconds):
+- Height range: 27.8–52.7 -> 28.6–53.1 cm, essentially unchanged span.
+- Height standard deviation: 5.89 -> 6.55 cm, worse.
+- Roll standard deviation: 0.53 -> 0.97 degrees, worse.
+- Acceleration-norm standard deviation: 0.83 -> 0.97 m/s^2, up 17%.
+- Climb disagreement: 5.83 -> 6.32 cm/s, up 8%.
+Drone 1's sweep height standard deviation also increased, from 1.61 to 4.11 cm, while its acceleration variation fell from 0.28 to 0.21 m/s^2. Actual motion and acceleration variation are not interchangeable measures.
+
+Some stages improved
+Drone 2's initial common hold was steadier in height (standard deviation 4.98 -> 1.00 cm), and delivery height variation decreased (5.88 -> 4.58 cm). The delivery window is longer in the latest flight, and the improved whole-flight averages are not representative of every stage. In particular, the most directly comparable constant-height pickup sweep did not improve.
+
+Timing
+Median extra fusion-horizon lag remained similar on D2 (56 -> 55 ms), though its maximum rose from 264 to 398 ms. Camera input stayed fresh (maximum 70 ms), EKF odometry age maximum was 75 ms, and worker JPEG waiting occasionally reached 337 ms. These delays do not establish a timing root cause, but this is not evidence of uniformly improved compute timing.
+
+Interpretation
+Securing the connector did not produce a clear overall stability improvement in this pair of runs. Some whole-flight metrics improved modestly, while pickup bobbing remained and pickup roll variation increased. The connector may have contributed, but this recording does not establish it as the dominant explanation or establish that securing it had no effect. Keep it secured. The remaining problem is still unresolved; do not declare a vibration cure or choose a new gain based on this single comparison.
+
+Measurement limits
+Acceleration-norm variation includes real motion and interval-averaged IMU effects; approximately 10 Hz captures do not resolve motor-frequency vibration or clipping. Climb disagreement compares published velocity with a centered 0.6-second ToF-height slope, not independent ground truth. Height standard deviations are compared in constant-target sweep windows; whole-run height spread would mix intentional height changes with bobbing.
+
+Artifacts
+analysis.json contains both runs, phase windows, metrics and action timing.
+connector_comparison.png compares Drone 2's complete pickup sequence; shading marks the measured sweep interval.
+analyze.py and plot.py reproduce the comparisons from adjacent cached decoded recordings.
+No production code, Markdown, onboard parameters or hardware processes changed. This was an offline log review; no application or flight tests were executed by the assistant. Source working tree stayed clean.

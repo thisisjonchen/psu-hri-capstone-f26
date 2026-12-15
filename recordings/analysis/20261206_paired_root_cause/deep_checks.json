@@ -1,0 +1,1202 @@
+[
+  {
+    "name": "runs/20261206_012509_paired_transport_drone1",
+    "phases": {
+      "pre_move": {
+        "window": [
+          1796538330.712738,
+          1796538338.712738
+        ],
+        "climb_disagreement_rms_cm_s": 3.268654239704343,
+        "best_lag_s_and_rms_cm_s": [
+          -0.05999999999999972,
+          3.0973436911060785
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.7941900140585394,
+        "roll_command_model_rmse_deg": 0.20900376463341783,
+        "desired_velocity_std_cm_s": 0.9205040964302502,
+        "estimated_velocity_std_cm_s": 4.128385924881215,
+        "trim_acceleration_std_m_s2": 0.01455826264774556,
+        "estimated_velocity_roll_p_std_deg": 0.434164940580557,
+        "desired_velocity_roll_p_std_deg": 0.09680553456065226,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.965389924086417
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_012509_paired_transport_drone2",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796538334.470749,
+          1796538338.866878
+        ],
+        "climb_disagreement_rms_cm_s": 4.251913698211379,
+        "best_lag_s_and_rms_cm_s": [
+          0.0800000000000004,
+          3.208127347499058
+        ],
+        "robust_opposite_climb_fraction": 0.02631578947368421,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            0.2999999523162842,
+            0.05206829163655082,
+            -0.05405221571812367
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.333908862339507,
+        "roll_command_model_rmse_deg": 0.27204887903866887,
+        "desired_velocity_std_cm_s": 1.5340277991681186,
+        "estimated_velocity_std_cm_s": 6.54902804467212,
+        "trim_acceleration_std_m_s2": 0.029990040225852593,
+        "estimated_velocity_roll_p_std_deg": 0.6887336657987667,
+        "desired_velocity_roll_p_std_deg": 0.16132723548463118,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9851305105952172
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796538330.712738,
+          1796538338.712738
+        ],
+        "climb_disagreement_rms_cm_s": 5.086318520613626,
+        "best_lag_s_and_rms_cm_s": [
+          0.02000000000000035,
+          5.081121729202569
+        ],
+        "robust_opposite_climb_fraction": 0.013333333333333334,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            3.9999964237213135,
+            0.06741488239233583,
+            -0.04166430937349677
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.791920230397762,
+        "roll_command_model_rmse_deg": 0.27158700281249265,
+        "desired_velocity_std_cm_s": 1.5520236520122965,
+        "estimated_velocity_std_cm_s": 5.558124117490237,
+        "trim_acceleration_std_m_s2": 0.030920735018632906,
+        "estimated_velocity_roll_p_std_deg": 0.5845244778754404,
+        "desired_velocity_roll_p_std_deg": 0.16321978344961188,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9780181887494775
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796538340.332153,
+          1796538343.514001
+        ],
+        "climb_disagreement_rms_cm_s": 3.3095479056086283,
+        "best_lag_s_and_rms_cm_s": [
+          -0.11999999999999977,
+          3.00297756321816
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.8166368688260082,
+        "roll_command_model_rmse_deg": 0.4042725526924612,
+        "desired_velocity_std_cm_s": 2.2731099536459918,
+        "estimated_velocity_std_cm_s": 7.8121440959184065,
+        "trim_acceleration_std_m_s2": 0.04204280832305177,
+        "estimated_velocity_roll_p_std_deg": 0.8215702550407163,
+        "desired_velocity_roll_p_std_deg": 0.23905338936697892,
+        "best_roll_tracking_lag_s_corr": [
+          0.1,
+          0.9773264925252337
+        ]
+      },
+      "3_hold_after_pick_up": {
+        "window": [
+          1796538359.255255,
+          1796538367.255255
+        ],
+        "climb_disagreement_rms_cm_s": 4.130203687801517,
+        "best_lag_s_and_rms_cm_s": [
+          -0.0399999999999997,
+          3.8145731632727435
+        ],
+        "robust_opposite_climb_fraction": 0.05333333333333334,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            0.4999997615814209,
+            0.05892197350279233,
+            -0.05537203151354437
+          ],
+          [
+            4.599995851516724,
+            -0.037420051115261144,
+            0.05552023679119577
+          ],
+          [
+            7.299993276596069,
+            0.04577951160946461,
+            -0.03300814069146861
+          ],
+          [
+            7.399993181228638,
+            0.03220807429458773,
+            -0.06762520923504263
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.267101280602722,
+        "roll_command_model_rmse_deg": 0.3595838404466212,
+        "desired_velocity_std_cm_s": 1.2142005030511873,
+        "estimated_velocity_std_cm_s": 5.954275076833634,
+        "trim_acceleration_std_m_s2": 0.02621711002019364,
+        "estimated_velocity_roll_p_std_deg": 0.6261860039182618,
+        "desired_velocity_roll_p_std_deg": 0.1276923472883095,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9063089790881205
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_013701_paired_transport_drone1",
+    "phases": {
+      "pre_move": {
+        "window": [
+          1796539042.291589,
+          1796539050.291589
+        ],
+        "climb_disagreement_rms_cm_s": 2.435401380074803,
+        "best_lag_s_and_rms_cm_s": [
+          -0.0399999999999997,
+          2.368250127533732
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.3368109674242674,
+        "roll_command_model_rmse_deg": 0.09121126224673824,
+        "desired_velocity_std_cm_s": 1.5329860029770488,
+        "estimated_velocity_std_cm_s": 2.2013291685221867,
+        "trim_acceleration_std_m_s2": 0.0577149949537725,
+        "estimated_velocity_roll_p_std_deg": 0.23150450685571045,
+        "desired_velocity_roll_p_std_deg": 0.1612176741718995,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9838136842420838
+        ]
+      },
+      "4_hold_after_move_to": {
+        "window": [
+          1796539085.070276,
+          1796539088.701899
+        ],
+        "climb_disagreement_rms_cm_s": 2.4583132696485395,
+        "best_lag_s_and_rms_cm_s": [
+          -0.0399999999999997,
+          2.3358350797236183
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.3493874837706794,
+        "roll_command_model_rmse_deg": 0.3716251878545706,
+        "desired_velocity_std_cm_s": 1.66320803741546,
+        "estimated_velocity_std_cm_s": 6.4447387110173695,
+        "trim_acceleration_std_m_s2": 0.028252674825236728,
+        "estimated_velocity_roll_p_std_deg": 0.6777659963092185,
+        "desired_velocity_roll_p_std_deg": 0.17491257645888925,
+        "best_roll_tracking_lag_s_corr": [
+          0.14,
+          0.9751242196950229
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_013701_paired_transport_drone2",
+    "phases": {
+      "pre_move": {
+        "window": [
+          1796539042.298249,
+          1796539050.291589
+        ],
+        "climb_disagreement_rms_cm_s": 5.239810052785588,
+        "best_lag_s_and_rms_cm_s": [
+          0.10000000000000042,
+          4.910823174793987
+        ],
+        "robust_opposite_climb_fraction": 0.04054054054054054,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            5.999994516372681,
+            -0.0320335868828776,
+            0.039431719422069196
+          ],
+          [
+            7.399993181228638,
+            -0.0332048974907441,
+            0.07923315408043291
+          ],
+          [
+            7.499993085861206,
+            -0.044844123566353734,
+            0.0461078060550211
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.876172939332307,
+        "roll_command_model_rmse_deg": 0.33535966839381226,
+        "desired_velocity_std_cm_s": 0.7212621121162197,
+        "estimated_velocity_std_cm_s": 4.189462571497736,
+        "trim_acceleration_std_m_s2": 0.010707427647844738,
+        "estimated_velocity_roll_p_std_deg": 0.44058811397849557,
+        "desired_velocity_roll_p_std_deg": 0.07585209516451771,
+        "best_roll_tracking_lag_s_corr": [
+          0.14,
+          0.9266237117545858
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796539052.287315,
+          1796539057.404055
+        ],
+        "climb_disagreement_rms_cm_s": 5.410455801641911,
+        "best_lag_s_and_rms_cm_s": [
+          -0.0399999999999997,
+          5.119974980811266
+        ],
+        "robust_opposite_climb_fraction": 0.021739130434782608,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            4.79999566078186,
+            0.030187239080658564,
+            -0.07633646079726472
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.9698417326909006,
+        "roll_command_model_rmse_deg": 0.3911107523108277,
+        "desired_velocity_std_cm_s": 1.391290353069079,
+        "estimated_velocity_std_cm_s": 8.82676662036064,
+        "trim_acceleration_std_m_s2": 0.03306018158705902,
+        "estimated_velocity_roll_p_std_deg": 0.9282738278295978,
+        "desired_velocity_roll_p_std_deg": 0.14631614012391994,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9656744236938148
+        ]
+      },
+      "5_hold_after_move_to": {
+        "window": [
+          1796539092.316792,
+          1796539096.594812
+        ],
+        "climb_disagreement_rms_cm_s": 3.1369270747388245,
+        "best_lag_s_and_rms_cm_s": [
+          0.3200000000000006,
+          2.526035061812754
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.7218839374198693,
+        "roll_command_model_rmse_deg": 0.2016051644153025,
+        "desired_velocity_std_cm_s": 0.6860758222447361,
+        "estimated_velocity_std_cm_s": 2.5223361064167995,
+        "trim_acceleration_std_m_s2": 0.009704869945694965,
+        "estimated_velocity_roll_p_std_deg": 0.26526345300388854,
+        "desired_velocity_roll_p_std_deg": 0.07215170142001999,
+        "best_roll_tracking_lag_s_corr": [
+          0.14,
+          0.959591554926929
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_015427_paired_move_drone1",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796540095.199182,
+          1796540103.199182
+        ],
+        "climb_disagreement_rms_cm_s": 1.6695342664263175,
+        "best_lag_s_and_rms_cm_s": [
+          3.3306690738754696e-16,
+          1.6695342664263175
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.9164204866225292,
+        "roll_command_model_rmse_deg": 0.10291179450885192,
+        "desired_velocity_std_cm_s": 1.108199649381485,
+        "estimated_velocity_std_cm_s": 1.8461453993575683,
+        "trim_acceleration_std_m_s2": 0.011617304921046973,
+        "estimated_velocity_roll_p_std_deg": 0.19415132746781888,
+        "desired_velocity_roll_p_std_deg": 0.11654468445532985,
+        "best_roll_tracking_lag_s_corr": [
+          0.22,
+          0.9138650267488155
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796540097.259716,
+          1796540105.259716
+        ],
+        "climb_disagreement_rms_cm_s": 2.2543190937676973,
+        "best_lag_s_and_rms_cm_s": [
+          0.02000000000000035,
+          2.112178403639951
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.237413476594988,
+        "roll_command_model_rmse_deg": 0.15251248548364815,
+        "desired_velocity_std_cm_s": 1.1220525213020482,
+        "estimated_velocity_std_cm_s": 3.138955579858702,
+        "trim_acceleration_std_m_s2": 0.015968797179027404,
+        "estimated_velocity_roll_p_std_deg": 0.3301107230796435,
+        "desired_velocity_roll_p_std_deg": 0.11800153258525231,
+        "best_roll_tracking_lag_s_corr": [
+          0.2,
+          0.9465022624049692
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796540111.791568,
+          1796540119.791568
+        ],
+        "climb_disagreement_rms_cm_s": 1.0929995391708445,
+        "best_lag_s_and_rms_cm_s": [
+          3.3306690738754696e-16,
+          1.0929995391708445
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.5999560414589141,
+        "roll_command_model_rmse_deg": 0.12855871344631578,
+        "desired_velocity_std_cm_s": 0.7835664585539449,
+        "estimated_velocity_std_cm_s": 3.6626266510542025,
+        "trim_acceleration_std_m_s2": 0.014563513323687226,
+        "estimated_velocity_roll_p_std_deg": 0.3851830016035784,
+        "desired_velocity_roll_p_std_deg": 0.08240438057611568,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9574179452591358
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_015428_paired_move_drone2",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796540095.014237,
+          1796540103.014237
+        ],
+        "climb_disagreement_rms_cm_s": 3.616847044974947,
+        "best_lag_s_and_rms_cm_s": [
+          0.060000000000000386,
+          3.540700728203134
+        ],
+        "robust_opposite_climb_fraction": 0.04,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            0.2999999523162842,
+            -0.039546708951356584,
+            0.04420468082676492
+          ],
+          [
+            6.999993562698364,
+            0.03427714471615035,
+            -0.03855186146080218
+          ],
+          [
+            7.099993467330933,
+            0.034796075367427765,
+            -0.03270757539102484
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.9853157827602341,
+        "roll_command_model_rmse_deg": 0.29986645716987964,
+        "desired_velocity_std_cm_s": 1.0285502395186852,
+        "estimated_velocity_std_cm_s": 4.773316084183327,
+        "trim_acceleration_std_m_s2": 0.021332222587048987,
+        "estimated_velocity_roll_p_std_deg": 0.5019895261175952,
+        "desired_velocity_roll_p_std_deg": 0.10816829185793628,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9236043044958241
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796540097.259716,
+          1796540105.259716
+        ],
+        "climb_disagreement_rms_cm_s": 3.905663088287698,
+        "best_lag_s_and_rms_cm_s": [
+          -0.07999999999999974,
+          3.4522520987481307
+        ],
+        "robust_opposite_climb_fraction": 0.02666666666666667,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            4.79999566078186,
+            0.034796075367428896,
+            -0.03985524731536036
+          ],
+          [
+            7.699992895126343,
+            -0.030570543022357698,
+            0.10139402420276411
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.1438491799354913,
+        "roll_command_model_rmse_deg": 0.3062872756727301,
+        "desired_velocity_std_cm_s": 0.9194535994759787,
+        "estimated_velocity_std_cm_s": 4.448845572129006,
+        "trim_acceleration_std_m_s2": 0.0165517820200156,
+        "estimated_velocity_roll_p_std_deg": 0.46786633047903303,
+        "desired_velocity_roll_p_std_deg": 0.09669505822534102,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9099140975710952
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796540112.663908,
+          1796540120.663908
+        ],
+        "climb_disagreement_rms_cm_s": 4.368421860835193,
+        "best_lag_s_and_rms_cm_s": [
+          0.10000000000000042,
+          4.179587828278196
+        ],
+        "robust_opposite_climb_fraction": 0.013333333333333334,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            6.099994421005249,
+            0.04315526690786586,
+            -0.09304205496152956
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.397861108923674,
+        "roll_command_model_rmse_deg": 0.5180735162472655,
+        "desired_velocity_std_cm_s": 1.3695656912952625,
+        "estimated_velocity_std_cm_s": 11.373815377747789,
+        "trim_acceleration_std_m_s2": 0.024715132452521296,
+        "estimated_velocity_roll_p_std_deg": 1.196136206136343,
+        "desired_velocity_roll_p_std_deg": 0.1440314490461513,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9861612268923343
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_022102_paired_move_drone1",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796541689.55869,
+          1796541697.55869
+        ],
+        "climb_disagreement_rms_cm_s": 1.6539477484671323,
+        "best_lag_s_and_rms_cm_s": [
+          -0.019999999999999685,
+          1.6464816707409489
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.9078649243557648,
+        "roll_command_model_rmse_deg": 0.09375836329442969,
+        "desired_velocity_std_cm_s": 0.9553561212937178,
+        "estimated_velocity_std_cm_s": 2.6268375458737023,
+        "trim_acceleration_std_m_s2": 0.028253662887320678,
+        "estimated_velocity_roll_p_std_deg": 0.27625342876631537,
+        "desired_velocity_roll_p_std_deg": 0.10047077506366917,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9428858962350545
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796541691.630967,
+          1796541699.630967
+        ],
+        "climb_disagreement_rms_cm_s": 1.7125357067906948,
+        "best_lag_s_and_rms_cm_s": [
+          0.02000000000000035,
+          1.7100611457689263
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.9400243153648677,
+        "roll_command_model_rmse_deg": 0.08674550174803457,
+        "desired_velocity_std_cm_s": 0.7390164364667852,
+        "estimated_velocity_std_cm_s": 1.805177988814291,
+        "trim_acceleration_std_m_s2": 0.020242262152268965,
+        "estimated_velocity_roll_p_std_deg": 0.1898429576380838,
+        "desired_velocity_roll_p_std_deg": 0.0777192425962184,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9614174306484725
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796541706.069941,
+          1796541714.069941
+        ],
+        "climb_disagreement_rms_cm_s": 1.7522575856259808,
+        "best_lag_s_and_rms_cm_s": [
+          -0.0399999999999997,
+          1.7161639589140385
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.9618279669962374,
+        "roll_command_model_rmse_deg": 0.10552732702895079,
+        "desired_velocity_std_cm_s": 0.34030260498606835,
+        "estimated_velocity_std_cm_s": 2.703038169321157,
+        "trim_acceleration_std_m_s2": 0.008612599619735246,
+        "estimated_velocity_roll_p_std_deg": 0.28426712703804785,
+        "desired_velocity_roll_p_std_deg": 0.03578819009694114,
+        "best_roll_tracking_lag_s_corr": [
+          0.24,
+          0.9352399041818329
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_022102_paired_move_drone2",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796541689.514526,
+          1796541697.514526
+        ],
+        "climb_disagreement_rms_cm_s": 3.099433676820942,
+        "best_lag_s_and_rms_cm_s": [
+          3.3306690738754696e-16,
+          3.099433676820942
+        ],
+        "robust_opposite_climb_fraction": 0.013333333333333334,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            1.1999990940093994,
+            -0.046057272093831904,
+            0.05741218118752478
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.7013035164869188,
+        "roll_command_model_rmse_deg": 0.3257326093574035,
+        "desired_velocity_std_cm_s": 1.1151079311732977,
+        "estimated_velocity_std_cm_s": 6.026027632112697,
+        "trim_acceleration_std_m_s2": 0.029109674060288686,
+        "estimated_velocity_roll_p_std_deg": 0.6337319176157885,
+        "desired_velocity_roll_p_std_deg": 0.11727119932293939,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9675165125722985
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796541691.630967,
+          1796541699.630967
+        ],
+        "climb_disagreement_rms_cm_s": 3.4372326070546753,
+        "best_lag_s_and_rms_cm_s": [
+          -0.019999999999999685,
+          3.403467184782428
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.8867240054523846,
+        "roll_command_model_rmse_deg": 0.3533598424091257,
+        "desired_velocity_std_cm_s": 1.2632444311498534,
+        "estimated_velocity_std_cm_s": 6.882155711969951,
+        "trim_acceleration_std_m_s2": 0.03233009326959842,
+        "estimated_velocity_roll_p_std_deg": 0.7237672979518129,
+        "desired_velocity_roll_p_std_deg": 0.13285009041509993,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9739793570397572
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_023850_paired_move_drone1",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796542756.827284,
+          1796542764.827284
+        ],
+        "climb_disagreement_rms_cm_s": 1.6284726698889307,
+        "best_lag_s_and_rms_cm_s": [
+          -0.09999999999999976,
+          1.47991116981698
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.893881453410089,
+        "roll_command_model_rmse_deg": 0.11784711681792846,
+        "desired_velocity_std_cm_s": 1.4934816640959407,
+        "estimated_velocity_std_cm_s": 3.5959421016632063,
+        "trim_acceleration_std_m_s2": 0.01107728074880477,
+        "estimated_velocity_roll_p_std_deg": 0.3361511721922653,
+        "desired_velocity_roll_p_std_deg": 0.13961170615102575,
+        "best_roll_tracking_lag_s_corr": [
+          0.2,
+          0.9632948072075403
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796542758.840484,
+          1796542766.840484
+        ],
+        "climb_disagreement_rms_cm_s": 1.6352093485698918,
+        "best_lag_s_and_rms_cm_s": [
+          -0.05999999999999972,
+          1.576789106924077
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.8975792693095138,
+        "roll_command_model_rmse_deg": 0.10233270602897447,
+        "desired_velocity_std_cm_s": 0.8569313765350091,
+        "estimated_velocity_std_cm_s": 2.8607175206866104,
+        "trim_acceleration_std_m_s2": 0.01311744691828769,
+        "estimated_velocity_roll_p_std_deg": 0.2674218662878297,
+        "desired_velocity_roll_p_std_deg": 0.08010654192050008,
+        "best_roll_tracking_lag_s_corr": [
+          0.2,
+          0.9557989416832113
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796542774.652818,
+          1796542782.652818
+        ],
+        "climb_disagreement_rms_cm_s": 1.3282059164941356,
+        "best_lag_s_and_rms_cm_s": [
+          3.3306690738754696e-16,
+          1.3282059164941356
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.7290626714322651,
+        "roll_command_model_rmse_deg": 0.06708837092788984,
+        "desired_velocity_std_cm_s": 0.5618148159363493,
+        "estimated_velocity_std_cm_s": 2.8570385530833553,
+        "trim_acceleration_std_m_s2": 0.0074680324372163225,
+        "estimated_velocity_roll_p_std_deg": 0.2670779538339224,
+        "desired_velocity_roll_p_std_deg": 0.05251884029073659,
+        "best_roll_tracking_lag_s_corr": [
+          0.2,
+          0.9814602453958956
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_023850_paired_move_drone2",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796542756.75174,
+          1796542764.75174
+        ],
+        "climb_disagreement_rms_cm_s": 2.8722327612482106,
+        "best_lag_s_and_rms_cm_s": [
+          -0.05999999999999972,
+          2.666827241857263
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.5765911474165142,
+        "roll_command_model_rmse_deg": 0.22095519130688468,
+        "desired_velocity_std_cm_s": 1.6089310659791505,
+        "estimated_velocity_std_cm_s": 3.88338306396475,
+        "trim_acceleration_std_m_s2": 0.015071031470142564,
+        "estimated_velocity_roll_p_std_deg": 0.3630213535472561,
+        "desired_velocity_roll_p_std_deg": 0.15040399664813559,
+        "best_roll_tracking_lag_s_corr": [
+          0.2,
+          0.9362193852863506
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796542758.840484,
+          1796542766.840484
+        ],
+        "climb_disagreement_rms_cm_s": 2.9618483694494127,
+        "best_lag_s_and_rms_cm_s": [
+          -0.0399999999999997,
+          2.846289483682242
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.625781859418198,
+        "roll_command_model_rmse_deg": 0.22136264706965228,
+        "desired_velocity_std_cm_s": 1.7167009940820335,
+        "estimated_velocity_std_cm_s": 3.4518040989576697,
+        "trim_acceleration_std_m_s2": 0.022143189984939634,
+        "estimated_velocity_roll_p_std_deg": 0.3226770513090321,
+        "desired_velocity_roll_p_std_deg": 0.16047840458760282,
+        "best_roll_tracking_lag_s_corr": [
+          0.2,
+          0.9305769218420197
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796542773.249533,
+          1796542781.249533
+        ],
+        "climb_disagreement_rms_cm_s": 3.9005174040714916,
+        "best_lag_s_and_rms_cm_s": [
+          -0.05999999999999972,
+          3.741246329573282
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.1410246734079816,
+        "roll_command_model_rmse_deg": 0.32087605875801894,
+        "desired_velocity_std_cm_s": 0.96090169269566,
+        "estimated_velocity_std_cm_s": 6.706298102368324,
+        "trim_acceleration_std_m_s2": 0.027977391490316195,
+        "estimated_velocity_roll_p_std_deg": 0.6269094174623105,
+        "desired_velocity_roll_p_std_deg": 0.08982575948922517,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9580938948343456
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_024448_paired_move_drone1",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796543116.313841,
+          1796543124.313841
+        ],
+        "climb_disagreement_rms_cm_s": 2.3566462571008695,
+        "best_lag_s_and_rms_cm_s": [
+          0.02000000000000035,
+          2.341385443075219
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.2935816611613435,
+        "roll_command_model_rmse_deg": 0.14731399665400247,
+        "desired_velocity_std_cm_s": 1.808376856466487,
+        "estimated_velocity_std_cm_s": 4.4100511218206195,
+        "trim_acceleration_std_m_s2": 0.016681091692964937,
+        "estimated_velocity_roll_p_std_deg": 0.412254650413351,
+        "desired_velocity_roll_p_std_deg": 0.16904832805439537,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9629276001947774
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796543118.341494,
+          1796543126.341494
+        ],
+        "climb_disagreement_rms_cm_s": 2.2934887053691404,
+        "best_lag_s_and_rms_cm_s": [
+          0.060000000000000386,
+          2.183404263927625
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.2589139843991468,
+        "roll_command_model_rmse_deg": 0.14875867875457305,
+        "desired_velocity_std_cm_s": 1.2030017866377738,
+        "estimated_velocity_std_cm_s": 4.3258117246728744,
+        "trim_acceleration_std_m_s2": 0.028278321737181176,
+        "estimated_velocity_roll_p_std_deg": 0.40437989289629134,
+        "desired_velocity_roll_p_std_deg": 0.11245744489062746,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9729664071872282
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796543135.499411,
+          1796543143.499411
+        ],
+        "climb_disagreement_rms_cm_s": 1.4473489064951557,
+        "best_lag_s_and_rms_cm_s": [
+          0.04000000000000037,
+          1.4289992879028701
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 0.7944611954817965,
+        "roll_command_model_rmse_deg": 0.08689210326177163,
+        "desired_velocity_std_cm_s": 0.4984894117012588,
+        "estimated_velocity_std_cm_s": 2.777179368882905,
+        "trim_acceleration_std_m_s2": 0.01163899354154125,
+        "estimated_velocity_roll_p_std_deg": 0.2596126616739393,
+        "desired_velocity_roll_p_std_deg": 0.04659913739748672,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9592237030438985
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_024448_paired_move_drone2",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796543114.0431,
+          1796543122.0431
+        ],
+        "climb_disagreement_rms_cm_s": 4.537364506080004,
+        "best_lag_s_and_rms_cm_s": [
+          3.3306690738754696e-16,
+          4.537364506080004
+        ],
+        "robust_opposite_climb_fraction": 0.05333333333333334,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            0.2999999523162842,
+            0.048728412521406396,
+            -0.04219685217822193
+          ],
+          [
+            0.6999995708465576,
+            -0.03285986137245985,
+            0.13956241374878148
+          ],
+          [
+            0.799999475479126,
+            -0.04938541151608203,
+            0.08033091231809598
+          ],
+          [
+            7.599992990493774,
+            0.04196822248865501,
+            -0.04067260304031849
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.4905950553181673,
+        "roll_command_model_rmse_deg": 0.3548394712557587,
+        "desired_velocity_std_cm_s": 1.0426256273789463,
+        "estimated_velocity_std_cm_s": 8.383601435370162,
+        "trim_acceleration_std_m_s2": 0.02248411584001504,
+        "estimated_velocity_roll_p_std_deg": 0.7837049012521572,
+        "desired_velocity_roll_p_std_deg": 0.0974653698231192,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9760524272371195
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796543118.341494,
+          1796543126.341494
+        ],
+        "climb_disagreement_rms_cm_s": 3.3908620919790473,
+        "best_lag_s_and_rms_cm_s": [
+          -0.17999999999999983,
+          2.998915928868672
+        ],
+        "robust_opposite_climb_fraction": 0.013333333333333334,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            3.299997091293335,
+            0.04196822248865428,
+            -0.04041822499035599
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.8612708651095358,
+        "roll_command_model_rmse_deg": 0.40059232664052824,
+        "desired_velocity_std_cm_s": 1.2109667300362184,
+        "estimated_velocity_std_cm_s": 9.051206662735538,
+        "trim_acceleration_std_m_s2": 0.02410926492380571,
+        "estimated_velocity_roll_p_std_deg": 0.8461131028849804,
+        "desired_velocity_roll_p_std_deg": 0.11320201334699774,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.972739577996577
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796543134.639188,
+          1796543142.639188
+        ],
+        "climb_disagreement_rms_cm_s": 3.7719800229580533,
+        "best_lag_s_and_rms_cm_s": [
+          -0.019999999999999685,
+          3.7669670176727954
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 2.0704694942074346,
+        "roll_command_model_rmse_deg": 0.2581033367937424,
+        "desired_velocity_std_cm_s": 1.8241722451309044,
+        "estimated_velocity_std_cm_s": 6.9100251243490565,
+        "trim_acceleration_std_m_s2": 0.05415464156907824,
+        "estimated_velocity_roll_p_std_deg": 0.6459539613703972,
+        "desired_velocity_roll_p_std_deg": 0.17052489198803616,
+        "best_roll_tracking_lag_s_corr": [
+          0.14,
+          0.9674976894650645
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_032804_paired_move_drone2",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796545712.903311,
+          1796545720.903311
+        ],
+        "climb_disagreement_rms_cm_s": 7.873476933099194,
+        "best_lag_s_and_rms_cm_s": [
+          -0.0399999999999997,
+          7.62174195820456
+        ],
+        "robust_opposite_climb_fraction": 0.05333333333333334,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            3.7999966144561768,
+            -0.041257908525540246,
+            0.06576867680948044
+          ],
+          [
+            3.899996519088745,
+            -0.049609227694669945,
+            0.081448332638647
+          ],
+          [
+            4.79999566078186,
+            0.03418604874776739,
+            -0.0657293123042362
+          ],
+          [
+            4.899995565414429,
+            0.05758131575930737,
+            -0.03513181167625682
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 4.321813398826975,
+        "roll_command_model_rmse_deg": 0.29978865465599946,
+        "desired_velocity_std_cm_s": 2.674454520676099,
+        "estimated_velocity_std_cm_s": 6.657268990435053,
+        "trim_acceleration_std_m_s2": 0.04571635693085118,
+        "estimated_velocity_roll_p_std_deg": 0.6223261419306239,
+        "desired_velocity_roll_p_std_deg": 0.2500098713169926,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9575524468551526
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796545714.934976,
+          1796545722.934976
+        ],
+        "climb_disagreement_rms_cm_s": 8.264081235341862,
+        "best_lag_s_and_rms_cm_s": [
+          -0.05999999999999972,
+          7.97763956563402
+        ],
+        "robust_opposite_climb_fraction": 0.05333333333333334,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            0.8999993801116943,
+            0.03788425880277955,
+            -0.031116605822236278
+          ],
+          [
+            1.7999985218048096,
+            -0.04125790852553976,
+            0.08864914456437771
+          ],
+          [
+            1.899998426437378,
+            -0.04960922769466984,
+            0.06698984021847729
+          ],
+          [
+            2.799997568130493,
+            0.034186048747766526,
+            -0.06444144348154046
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 4.53621917170416,
+        "roll_command_model_rmse_deg": 0.2794264652949255,
+        "desired_velocity_std_cm_s": 2.004118442572995,
+        "estimated_velocity_std_cm_s": 7.017028245605441,
+        "trim_acceleration_std_m_s2": 0.05602837909235696,
+        "estimated_velocity_roll_p_std_deg": 0.6559566876717823,
+        "desired_velocity_roll_p_std_deg": 0.18734638785520324,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.956959074400521
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796545730.964512,
+          1796545738.964512
+        ],
+        "climb_disagreement_rms_cm_s": 9.273951358449237,
+        "best_lag_s_and_rms_cm_s": [
+          0.1800000000000005,
+          8.102900752893776
+        ],
+        "robust_opposite_climb_fraction": 0.08,
+        "opposite_samples_offset_tof_ekf": [
+          [
+            0.2999999523162842,
+            0.052722641426409846,
+            -0.07612093221741756
+          ],
+          [
+            0.39999985694885254,
+            0.060700350386000045,
+            -0.19949432082230198
+          ],
+          [
+            0.4999997615814209,
+            0.07725636523142901,
+            -0.1353422710795176
+          ],
+          [
+            4.999995470046997,
+            0.03712592535202479,
+            -0.08097707663838266
+          ],
+          [
+            5.099995374679565,
+            0.05891731510101092,
+            -0.10774433768628576
+          ],
+          [
+            6.7999937534332275,
+            -0.03491218282066307,
+            0.04731767965626643
+          ]
+        ],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 5.090544823027626,
+        "roll_command_model_rmse_deg": 0.34813196397058727,
+        "desired_velocity_std_cm_s": 1.7702164463193806,
+        "estimated_velocity_std_cm_s": 7.906172338739077,
+        "trim_acceleration_std_m_s2": 0.029178489983976045,
+        "estimated_velocity_roll_p_std_deg": 0.7390744967756772,
+        "desired_velocity_roll_p_std_deg": 0.1654810663355945,
+        "best_roll_tracking_lag_s_corr": [
+          0.18,
+          0.9587332236098969
+        ]
+      }
+    }
+  },
+  {
+    "name": "runs/20261206_032805_paired_move_drone1",
+    "phases": {
+      "1_hold_after_takeoff": {
+        "window": [
+          1796545712.375682,
+          1796545720.375682
+        ],
+        "climb_disagreement_rms_cm_s": 1.8996198364092844,
+        "best_lag_s_and_rms_cm_s": [
+          -0.019999999999999685,
+          1.8456707230459557
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.042716265181153,
+        "roll_command_model_rmse_deg": 0.21849805339975173,
+        "desired_velocity_std_cm_s": 2.0166705911465703,
+        "estimated_velocity_std_cm_s": 5.957802033012361,
+        "trim_acceleration_std_m_s2": 0.032916054121637305,
+        "estimated_velocity_roll_p_std_deg": 0.5569394835807454,
+        "desired_velocity_roll_p_std_deg": 0.18851977144627577,
+        "best_roll_tracking_lag_s_corr": [
+          0.2,
+          0.9783916801769563
+        ]
+      },
+      "pre_move": {
+        "window": [
+          1796545714.934976,
+          1796545722.934976
+        ],
+        "climb_disagreement_rms_cm_s": 2.0386816808648884,
+        "best_lag_s_and_rms_cm_s": [
+          3.3306690738754696e-16,
+          2.0386816808648884
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.11904840506554,
+        "roll_command_model_rmse_deg": 0.22025247361568867,
+        "desired_velocity_std_cm_s": 1.0855677929487264,
+        "estimated_velocity_std_cm_s": 5.151289525085601,
+        "trim_acceleration_std_m_s2": 0.010791301241025958,
+        "estimated_velocity_roll_p_std_deg": 0.4815461326138573,
+        "desired_velocity_roll_p_std_deg": 0.10147963336926455,
+        "best_roll_tracking_lag_s_corr": [
+          0.2,
+          0.9648258086177962
+        ]
+      },
+      "2_hold_after_move_to": {
+        "window": [
+          1796545729.723524,
+          1796545737.723524
+        ],
+        "climb_disagreement_rms_cm_s": 2.2788451004509875,
+        "best_lag_s_and_rms_cm_s": [
+          -0.05999999999999972,
+          2.238989641049726
+        ],
+        "robust_opposite_climb_fraction": 0.0,
+        "opposite_samples_offset_tof_ekf": [],
+        "velocity_mismatch_instantaneous_throttle_p_rms_us": 1.250875994514862,
+        "roll_command_model_rmse_deg": 0.17679116678877196,
+        "desired_velocity_std_cm_s": 0.7827530694430759,
+        "estimated_velocity_std_cm_s": 3.510649797305491,
+        "trim_acceleration_std_m_s2": 0.013285505867503204,
+        "estimated_velocity_roll_p_std_deg": 0.32817798817588073,
+        "desired_velocity_roll_p_std_deg": 0.07317230210928118,
+        "best_roll_tracking_lag_s_corr": [
+          0.16,
+          0.9518169192366457
+        ]
+      }
+    }
+  }
+]

@@ -1,0 +1,244 @@
+{
+  "results": {
+    "20261206_015427_paired_move_drone1": {
+      "hover": {
+        "command_vx_std": 0.012125397594556388,
+        "measured_vx_std": 0.030190164124012094,
+        "roll_rc_std_us": 2.994630342670763,
+        "roll_fc_std_deg": 0.3670471888669643,
+        "roll_fc_min_max_deg": [
+          -1.182682173316057,
+          0.44057555994715325
+        ],
+        "command_lean_std_deg": 0.35935564112049156,
+        "p_acceleration_std": 0.05878975318381511,
+        "i_acceleration_std": 0.015238817610242369,
+        "p_change_rms": 0.02418665827714875,
+        "i_change_rms": 0.0016316306733385087,
+        "best_command_to_attitude_lag_correlation": [
+          0.2000000000000005,
+          0.951377531637027
+        ]
+      },
+      "move": {
+        "command_vx_std": 0.011835332944154191,
+        "measured_vx_std": 0.031012662310836537,
+        "roll_rc_std_us": 2.893983474331643,
+        "roll_fc_std_deg": 0.3457655457837494,
+        "roll_fc_min_max_deg": [
+          -1.5,
+          0.2
+        ],
+        "command_lean_std_deg": 0.34727801691979715,
+        "p_acceleration_std": 0.05809062371164643,
+        "i_acceleration_std": 0.01435192867738784,
+        "p_change_rms": 0.017446491247329096,
+        "i_change_rms": 0.0016387128133925981,
+        "best_command_to_attitude_lag_correlation": [
+          0.16000000000000048,
+          0.9564093603940135
+        ]
+      },
+      "late": {
+        "command_vx_std": 0.008791934631729025,
+        "measured_vx_std": 0.03268710166430454,
+        "roll_rc_std_us": 3.090677602948132,
+        "roll_fc_std_deg": 0.3942775581932838,
+        "roll_fc_min_max_deg": [
+          -1.5,
+          0.2
+        ],
+        "command_lean_std_deg": 0.37088131235377586,
+        "p_acceleration_std": 0.05964955248398096,
+        "i_acceleration_std": 0.014754376702880077,
+        "p_change_rms": 0.01870341948438515,
+        "i_change_rms": 0.0016740583793955043,
+        "best_command_to_attitude_lag_correlation": [
+          0.16000000000000048,
+          0.9545056141500651
+        ]
+      }
+    },
+    "20261206_015428_paired_move_drone2": {
+      "hover": {
+        "command_vx_std": 0.009064449459795622,
+        "measured_vx_std": 0.05222564951346585,
+        "roll_rc_std_us": 4.581550158566174,
+        "roll_fc_std_deg": 0.5625853785029759,
+        "roll_fc_min_max_deg": [
+          -1.992099412824598,
+          0.779252097681184
+        ],
+        "command_lean_std_deg": 0.5497860190279409,
+        "p_acceleration_std": 0.09215000062867669,
+        "i_acceleration_std": 0.01716745315435987,
+        "p_change_rms": 0.044015607332223095,
+        "i_change_rms": 0.0026580376564007057,
+        "best_command_to_attitude_lag_correlation": [
+          0.16000000000000048,
+          0.9306566750919034
+        ]
+      },
+      "move": {
+        "command_vx_std": 0.017242734768919434,
+        "measured_vx_std": 0.09440532604571014,
+        "roll_rc_std_us": 8.960253547978393,
+        "roll_fc_std_deg": 1.1892698421611945,
+        "roll_fc_min_max_deg": [
+          -3.771277417120261,
+          2.5999999999999996
+        ],
+        "command_lean_std_deg": 1.0752304257574072,
+        "p_acceleration_std": 0.1732104078240335,
+        "i_acceleration_std": 0.05018218462282711,
+        "p_change_rms": 0.05981299827813912,
+        "i_change_rms": 0.004969202781204098,
+        "best_command_to_attitude_lag_correlation": [
+          0.1800000000000005,
+          0.9776942567794947
+        ]
+      },
+      "late": {
+        "command_vx_std": 0.01583142396001973,
+        "measured_vx_std": 0.10504899799674973,
+        "roll_rc_std_us": 9.788481644661834,
+        "roll_fc_std_deg": 1.3444280416709555,
+        "roll_fc_min_max_deg": [
+          -3.771277417120261,
+          2.5999999999999996
+        ],
+        "command_lean_std_deg": 1.17461779735942,
+        "p_acceleration_std": 0.19169069993232432,
+        "i_acceleration_std": 0.030527679974993116,
+        "p_change_rms": 0.0656127873847903,
+        "i_change_rms": 0.005394317874781567,
+        "best_command_to_attitude_lag_correlation": [
+          0.1800000000000005,
+          0.9831216211467264
+        ]
+      }
+    },
+    "20261206_022102_paired_move_drone1": {
+      "hover": {
+        "command_vx_std": 0.008911559698877268,
+        "measured_vx_std": 0.020035020521977833,
+        "roll_rc_std_us": 1.8880638224894268,
+        "roll_fc_std_deg": 0.23755886173364002,
+        "roll_fc_min_max_deg": [
+          -1.8,
+          -0.9012173266603828
+        ],
+        "command_lean_std_deg": 0.22656765869873122,
+        "p_acceleration_std": 0.04101225223810166,
+        "i_acceleration_std": 0.026829362474220457,
+        "p_change_rms": 0.013360076845759622,
+        "i_change_rms": 0.0016782122266836696,
+        "best_command_to_attitude_lag_correlation": [
+          0.16000000000000048,
+          0.9607996548674589
+        ]
+      },
+      "move": {
+        "command_vx_std": 0.010778383682198382,
+        "measured_vx_std": 0.030412498115851522,
+        "roll_rc_std_us": 2.222362155292391,
+        "roll_fc_std_deg": 0.30597443050887524,
+        "roll_fc_min_max_deg": [
+          -1.589665658956863,
+          -0.2
+        ],
+        "command_lean_std_deg": 0.26668345863508686,
+        "p_acceleration_std": 0.04731804272269188,
+        "i_acceleration_std": 0.01756628012072506,
+        "p_change_rms": 0.0167088635535563,
+        "i_change_rms": 0.0014441674722929236,
+        "best_command_to_attitude_lag_correlation": [
+          0.1800000000000005,
+          0.9188895895382969
+        ]
+      },
+      "late": {
+        "command_vx_std": 0.005296124053402292,
+        "measured_vx_std": 0.027408929997458562,
+        "roll_rc_std_us": 2.694514669667386,
+        "roll_fc_std_deg": 0.36885133649895047,
+        "roll_fc_min_max_deg": [
+          -1.589665658956863,
+          -0.2
+        ],
+        "command_lean_std_deg": 0.3233417603600863,
+        "p_acceleration_std": 0.052353835073964586,
+        "i_acceleration_std": 0.009289890774200067,
+        "p_change_rms": 0.017276122586250837,
+        "i_change_rms": 0.0014905292853623331,
+        "best_command_to_attitude_lag_correlation": [
+          0.24000000000000055,
+          0.9264020152364858
+        ]
+      }
+    },
+    "20261206_022102_paired_move_drone2": {
+      "hover": {
+        "command_vx_std": 0.013193528406955424,
+        "measured_vx_std": 0.06668879011575829,
+        "roll_rc_std_us": 6.923617385520335,
+        "roll_fc_std_deg": 0.9604474442607301,
+        "roll_fc_min_max_deg": [
+          -3.039465955557667,
+          1.5758640523458662
+        ],
+        "command_lean_std_deg": 0.8308340862624402,
+        "p_acceleration_std": 0.1244485400585976,
+        "i_acceleration_std": 0.034035195490569346,
+        "p_change_rms": 0.046818782967600205,
+        "i_change_rms": 0.003832054923154388,
+        "best_command_to_attitude_lag_correlation": [
+          0.1800000000000005,
+          0.9720396297138866
+        ]
+      },
+      "move": {
+        "command_vx_std": 0.03755770795482852,
+        "measured_vx_std": 0.08464874505929866,
+        "roll_rc_std_us": 8.910887098974253,
+        "roll_fc_std_deg": 1.1311827209718535,
+        "roll_fc_min_max_deg": [
+          -3.475183886442057,
+          1.8
+        ],
+        "command_lean_std_deg": 1.0693064518769104,
+        "p_acceleration_std": 0.15963875414755274,
+        "i_acceleration_std": 0.06794660247113238,
+        "p_change_rms": 0.04776044132583874,
+        "i_change_rms": 0.004598869220774365,
+        "best_command_to_attitude_lag_correlation": [
+          0.1800000000000005,
+          0.9709232796799352
+        ]
+      },
+      "late": {
+        "command_vx_std": 0.01883271237690856,
+        "measured_vx_std": 0.0584250019682826,
+        "roll_rc_std_us": 5.047271426522825,
+        "roll_fc_std_deg": 0.6846419726727022,
+        "roll_fc_min_max_deg": [
+          -1.4494306237028112,
+          1.1534553959036244
+        ],
+        "command_lean_std_deg": 0.605672571182739,
+        "p_acceleration_std": 0.10891322552844769,
+        "i_acceleration_std": 0.04999595421092518,
+        "p_change_rms": 0.04005832053266383,
+        "i_change_rms": 0.003636142849703432,
+        "best_command_to_attitude_lag_correlation": [
+          0.16000000000000048,
+          0.9540659242595989
+        ]
+      }
+    }
+  },
+  "limitations": [
+    "State/log alignment approximate; no image or high-rate motor data.",
+    "Closed-loop correlations are descriptive, not proof of causality."
+  ]
+}

@@ -7,3 +7,8 @@ src/perception/*_node text eol=lf
 src/perception/apriltag_detector text eol=lf
 # Unified diff context prefixes are not source indentation or trailing whitespace.
 *.patch whitespace=-blank-at-eol,-space-before-tab
+recordings/**/*.diff whitespace=-blank-at-eol,-space-before-tab
+
+# Preserve the original line endings in flight logs.
+recordings/**/routine_log.jsonl -text linguist-generated
+recordings/**/relay.log -text linguist-generated

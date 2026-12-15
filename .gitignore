@@ -1,3 +1,13 @@
+# Keep flight logs and analysis in Git. Raw captures stay local.
+/recordings/**
+!/recordings/**/
+!/recordings/README.md
+# Some runs link to recovered log folders.
+!/recordings/runs/*_drone[12]
+!/recordings/**/routine_log.jsonl
+!/recordings/**/relay.log
+!/recordings/analysis/**
+
 .vscode
 *.pyc
 *.bag
@@ -7,4 +17,3 @@
 .DS_Store
 firmware_backups/
 /datasets/
-/recordings/

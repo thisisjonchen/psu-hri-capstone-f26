@@ -1,0 +1,645 @@
+{
+  "runs": {
+    "20261206_023850_paired_move_drone1": {
+      "pre_move": {
+        "vertical_velocity_disagreement_rms_cm_s": 1.9524727487688427,
+        "best_time_shift_s_and_rms_m_s": [
+          -0.05999999999999972,
+          0.017301397542700048
+        ],
+        "height_disagreement_rms_cm": 0.3447644877534631,
+        "tof_velocity_std_cm_s": 2.863828281062204,
+        "estimated_velocity_std_cm_s": 3.1054018012554594,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.2,
+          0.9557989473045804,
+          0.09574095832749593
+        ],
+        "throttle_std_us": 2.1568247166538153,
+        "roll_estimate_gap_mean_deg": -0.41716646241978667,
+        "pitch_estimate_gap_mean_deg": 0.4397088680380914,
+        "trace_imu_delta_v_std_cm_s": 0.39919547737008176,
+        "trace_bias_up_median": -0.027073226331189998
+      },
+      "move_and_hold": {
+        "vertical_velocity_disagreement_rms_cm_s": 1.571315109790556,
+        "best_time_shift_s_and_rms_m_s": [
+          0.04000000000000037,
+          0.01483270304903451
+        ],
+        "height_disagreement_rms_cm": 0.39426928653679666,
+        "tof_velocity_std_cm_s": 4.527145808709611,
+        "estimated_velocity_std_cm_s": 4.684939502149906,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.2,
+          0.9667739134883744,
+          0.08034975130547713
+        ],
+        "throttle_std_us": 3.3016120868285324,
+        "roll_estimate_gap_mean_deg": -0.724944087061309,
+        "pitch_estimate_gap_mean_deg": 0.6411336716239207,
+        "trace_imu_delta_v_std_cm_s": 0.3364741792073282,
+        "trace_bias_up_median": -0.016351411299450416
+      },
+      "hold_8s": {
+        "vertical_velocity_disagreement_rms_cm_s": 1.596406749964165,
+        "best_time_shift_s_and_rms_m_s": [
+          0.060000000000000386,
+          0.014376392708909317
+        ],
+        "height_disagreement_rms_cm": 0.37524240396405983,
+        "tof_velocity_std_cm_s": 3.54733318363098,
+        "estimated_velocity_std_cm_s": 3.5776388219245248,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.2,
+          0.981460242181095,
+          0.053775528304130245
+        ],
+        "throttle_std_us": 2.528722428794553,
+        "roll_estimate_gap_mean_deg": -0.7555646200117697,
+        "pitch_estimate_gap_mean_deg": 0.5851835122212078,
+        "trace_imu_delta_v_std_cm_s": 0.30524641609590697,
+        "trace_bias_up_median": -0.014636652254226749
+      },
+      "rest_accel": {
+        "msp": {
+          "n": 79,
+          "accel_norm_mean": 9.78617327172538,
+          "accel_norm_std": 0.00958064957414292,
+          "accel_axis_std": [
+            0.010890429712329681,
+            0.03259134749854102,
+            0.009524582864644558
+          ]
+        },
+        "integrated": {
+          "n": 80,
+          "accel_norm_mean": 9.784981337632626,
+          "accel_norm_std": 0.007522045551796481,
+          "accel_axis_std": [
+            0.0064726689267664604,
+            0.009939519055901389,
+            0.007506852800253285
+          ]
+        }
+      },
+      "flight_accel": {
+        "msp": {
+          "n": 258,
+          "accel_norm_mean": 9.846090804356523,
+          "accel_norm_std": 0.3384808054860315,
+          "accel_axis_std": [
+            0.15229739882488083,
+            0.2339809082626846,
+            0.33824034586117513
+          ]
+        },
+        "integrated": {
+          "n": 258,
+          "accel_norm_mean": 9.793547589333413,
+          "accel_norm_std": 0.2026352315306992,
+          "accel_axis_std": [
+            0.055420947159960474,
+            0.06211521701055059,
+            0.2027293090612652
+          ]
+        }
+      }
+    },
+    "20261206_023850_paired_move_drone2": {
+      "pre_move": {
+        "vertical_velocity_disagreement_rms_cm_s": 3.116869372320534,
+        "best_time_shift_s_and_rms_m_s": [
+          0.04000000000000037,
+          0.029099382908611693
+        ],
+        "height_disagreement_rms_cm": 0.5378851900401841,
+        "tof_velocity_std_cm_s": 3.288183267506987,
+        "estimated_velocity_std_cm_s": 4.211863318633817,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.2,
+          0.9305769240600206,
+          0.15276864728759815
+        ],
+        "throttle_std_us": 3.0707459391644667,
+        "roll_estimate_gap_mean_deg": 0.5297517318797075,
+        "pitch_estimate_gap_mean_deg": 0.3223755630015818,
+        "trace_imu_delta_v_std_cm_s": 1.126661025806345,
+        "trace_bias_up_median": -0.001431942141400844
+      },
+      "move_and_hold": {
+        "vertical_velocity_disagreement_rms_cm_s": 3.696816692774673,
+        "best_time_shift_s_and_rms_m_s": [
+          -0.05999999999999972,
+          0.03360565164306064
+        ],
+        "height_disagreement_rms_cm": 0.6793073184216989,
+        "tof_velocity_std_cm_s": 6.817531677647345,
+        "estimated_velocity_std_cm_s": 7.395608042945395,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.18,
+          0.9660222899519015,
+          0.2103502454778486
+        ],
+        "throttle_std_us": 5.572454213116222,
+        "roll_estimate_gap_mean_deg": 0.1874810274709606,
+        "pitch_estimate_gap_mean_deg": 0.6311508253022348,
+        "trace_imu_delta_v_std_cm_s": 1.1711783008166388,
+        "trace_bias_up_median": 0.018153662334860737
+      },
+      "hold_8s": {
+        "vertical_velocity_disagreement_rms_cm_s": 4.066600704019361,
+        "best_time_shift_s_and_rms_m_s": [
+          -0.05999999999999972,
+          0.03648212923252467
+        ],
+        "height_disagreement_rms_cm": 0.797251596624464,
+        "tof_velocity_std_cm_s": 6.330036144945003,
+        "estimated_velocity_std_cm_s": 8.14884633745728,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.18,
+          0.9580938916336895,
+          0.21028251762691672
+        ],
+        "throttle_std_us": 5.599863625552976,
+        "roll_estimate_gap_mean_deg": -0.5487405327854742,
+        "pitch_estimate_gap_mean_deg": 1.2954045026930516,
+        "trace_imu_delta_v_std_cm_s": 1.1370281820052608,
+        "trace_bias_up_median": 0.014836282463627386
+      },
+      "rest_accel": {
+        "msp": {
+          "n": 80,
+          "accel_norm_mean": 9.797072894839122,
+          "accel_norm_std": 0.01986444355837807,
+          "accel_axis_std": [
+            0.01114524809319901,
+            0.024644425756374107,
+            0.01983640624999053
+          ]
+        },
+        "integrated": {
+          "n": 80,
+          "accel_norm_mean": 9.797017222215448,
+          "accel_norm_std": 0.01025554267962155,
+          "accel_axis_std": [
+            0.006587914086006968,
+            0.00850216086874507,
+            0.010250986403539674
+          ]
+        }
+      },
+      "flight_accel": {
+        "msp": {
+          "n": 259,
+          "accel_norm_mean": 9.882076439822377,
+          "accel_norm_std": 0.7226378931013273,
+          "accel_axis_std": [
+            0.23224462465902712,
+            0.36932217479815954,
+            0.7241741904156128
+          ]
+        },
+        "integrated": {
+          "n": 258,
+          "accel_norm_mean": 9.83397043309636,
+          "accel_norm_std": 0.5567822837080684,
+          "accel_axis_std": [
+            0.1822350310601642,
+            0.27944534389749126,
+            0.5576665432586516
+          ]
+        }
+      }
+    },
+    "20261206_024448_paired_move_drone1": {
+      "pre_move": {
+        "vertical_velocity_disagreement_rms_cm_s": 2.415236422380244,
+        "best_time_shift_s_and_rms_m_s": [
+          0.060000000000000386,
+          0.022376686162696953
+        ],
+        "height_disagreement_rms_cm": 0.519296986504336,
+        "tof_velocity_std_cm_s": 4.143070854027299,
+        "estimated_velocity_std_cm_s": 4.716932956520912,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.18,
+          0.9729664140323662,
+          0.11347556338092736
+        ],
+        "throttle_std_us": 3.39128352879804,
+        "roll_estimate_gap_mean_deg": -0.2535769678454419,
+        "pitch_estimate_gap_mean_deg": -0.0016310706065727266,
+        "trace_imu_delta_v_std_cm_s": 0.5291710019653802,
+        "trace_bias_up_median": -0.008603129037216366
+      },
+      "move_and_hold": {
+        "vertical_velocity_disagreement_rms_cm_s": 1.4217497503609564,
+        "best_time_shift_s_and_rms_m_s": [
+          0.04000000000000037,
+          0.01284587300611503
+        ],
+        "height_disagreement_rms_cm": 0.3226905099583238,
+        "tof_velocity_std_cm_s": 2.9961340213941092,
+        "estimated_velocity_std_cm_s": 3.094660028015254,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.18,
+          0.9676315284816437,
+          0.07860613613015383
+        ],
+        "throttle_std_us": 2.2840007991803075,
+        "roll_estimate_gap_mean_deg": -0.7096484215394184,
+        "pitch_estimate_gap_mean_deg": 0.31708926757547307,
+        "trace_imu_delta_v_std_cm_s": 0.35206876725798464,
+        "trace_bias_up_median": -0.0044161688273909976
+      },
+      "hold_8s": {
+        "vertical_velocity_disagreement_rms_cm_s": 1.6485741117738606,
+        "best_time_shift_s_and_rms_m_s": [
+          0.060000000000000386,
+          0.014642516943873028
+        ],
+        "height_disagreement_rms_cm": 0.37693570739593074,
+        "tof_velocity_std_cm_s": 3.638064898391338,
+        "estimated_velocity_std_cm_s": 3.748655062825648,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.16,
+          0.95922369984563,
+          0.08668537435204972
+        ],
+        "throttle_std_us": 2.5746664095758143,
+        "roll_estimate_gap_mean_deg": -0.9057587948060994,
+        "pitch_estimate_gap_mean_deg": 0.4080792115697337,
+        "trace_imu_delta_v_std_cm_s": 0.41336290987123947,
+        "trace_bias_up_median": -0.0031552317979041946
+      },
+      "rest_accel": {
+        "msp": {
+          "n": 80,
+          "accel_norm_mean": 9.777326418403955,
+          "accel_norm_std": 0.0139427926777892,
+          "accel_axis_std": [
+            0.009741495764065097,
+            0.026573778338626022,
+            0.013911972582914605
+          ]
+        },
+        "integrated": {
+          "n": 80,
+          "accel_norm_mean": 9.778203600810551,
+          "accel_norm_std": 0.008915971188174599,
+          "accel_axis_std": [
+            0.006868607273903297,
+            0.008432528158177056,
+            0.008907370236567716
+          ]
+        }
+      },
+      "flight_accel": {
+        "msp": {
+          "n": 272,
+          "accel_norm_mean": 9.819704519396488,
+          "accel_norm_std": 0.3589837155994838,
+          "accel_axis_std": [
+            0.1677184773171288,
+            0.25550751798045634,
+            0.35871517472667575
+          ]
+        },
+        "integrated": {
+          "n": 272,
+          "accel_norm_mean": 9.800948135051506,
+          "accel_norm_std": 0.24122036622016715,
+          "accel_axis_std": [
+            0.07871439591450817,
+            0.0982206138401127,
+            0.24097218788222333
+          ]
+        }
+      }
+    },
+    "20261206_024448_paired_move_drone2": {
+      "pre_move": {
+        "vertical_velocity_disagreement_rms_cm_s": 4.01863659044268,
+        "best_time_shift_s_and_rms_m_s": [
+          -0.1599999999999998,
+          0.03084492576859727
+        ],
+        "height_disagreement_rms_cm": 0.5252523152266806,
+        "tof_velocity_std_cm_s": 5.2406540901952585,
+        "estimated_velocity_std_cm_s": 5.319251542634135,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.18,
+          0.9727395806811049,
+          0.2433016628180695
+        ],
+        "throttle_std_us": 3.5805105594840425,
+        "roll_estimate_gap_mean_deg": -0.41480578998494455,
+        "pitch_estimate_gap_mean_deg": 0.4003623665803445,
+        "trace_imu_delta_v_std_cm_s": 1.3435849785148626,
+        "trace_bias_up_median": -0.006737757889773823
+      },
+      "move_and_hold": {
+        "vertical_velocity_disagreement_rms_cm_s": 4.012682098069904,
+        "best_time_shift_s_and_rms_m_s": [
+          0.04000000000000037,
+          0.036294612145953815
+        ],
+        "height_disagreement_rms_cm": 0.7266205645537994,
+        "tof_velocity_std_cm_s": 8.265034189734326,
+        "estimated_velocity_std_cm_s": 8.954961058162372,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.14,
+          0.974717113304342,
+          0.20071836053168954
+        ],
+        "throttle_std_us": 6.390885553562946,
+        "roll_estimate_gap_mean_deg": -0.4001253068445088,
+        "pitch_estimate_gap_mean_deg": 0.03274968171838375,
+        "trace_imu_delta_v_std_cm_s": 1.076673157042307,
+        "trace_bias_up_median": -0.00620549150272365
+      },
+      "hold_8s": {
+        "vertical_velocity_disagreement_rms_cm_s": 4.1672805614375115,
+        "best_time_shift_s_and_rms_m_s": [
+          0.04000000000000037,
+          0.037662692946412
+        ],
+        "height_disagreement_rms_cm": 0.7531289299820473,
+        "tof_velocity_std_cm_s": 9.793747757348003,
+        "estimated_velocity_std_cm_s": 9.990084648750777,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.14,
+          0.9674976862581615,
+          0.22207686312407415
+        ],
+        "throttle_std_us": 7.974888941650089,
+        "roll_estimate_gap_mean_deg": -0.9315250759516468,
+        "pitch_estimate_gap_mean_deg": 0.46988390714471306,
+        "trace_imu_delta_v_std_cm_s": 1.23539735970348,
+        "trace_bias_up_median": -0.005557685404143532
+      },
+      "rest_accel": {
+        "msp": {
+          "n": 80,
+          "accel_norm_mean": 9.788369586734262,
+          "accel_norm_std": 0.01838457505795689,
+          "accel_axis_std": [
+            0.008505438565379086,
+            0.014242875099847223,
+            0.018390877460247427
+          ]
+        },
+        "integrated": {
+          "n": 80,
+          "accel_norm_mean": 9.792711871326233,
+          "accel_norm_std": 0.012991420909866942,
+          "accel_axis_std": [
+            0.007210165966307988,
+            0.008606540678566593,
+            0.012992254187463356
+          ]
+        }
+      },
+      "flight_accel": {
+        "msp": {
+          "n": 272,
+          "accel_norm_mean": 9.830542184720468,
+          "accel_norm_std": 0.7384019163452642,
+          "accel_axis_std": [
+            0.23522608527306652,
+            0.405657332416191,
+            0.740385605944641
+          ]
+        },
+        "integrated": {
+          "n": 272,
+          "accel_norm_mean": 9.83804748413798,
+          "accel_norm_std": 0.5797313039775455,
+          "accel_axis_std": [
+            0.16797903117747506,
+            0.3071596082843971,
+            0.5800475982378496
+          ]
+        }
+      }
+    },
+    "20261206_032804_paired_move_drone2": {
+      "pre_move": {
+        "vertical_velocity_disagreement_rms_cm_s": 8.61300773688465,
+        "best_time_shift_s_and_rms_m_s": [
+          -0.05999999999999972,
+          0.08058766127396874
+        ],
+        "height_disagreement_rms_cm": 1.4341662573405376,
+        "tof_velocity_std_cm_s": 6.257527496664564,
+        "estimated_velocity_std_cm_s": 11.555256884899375,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.16,
+          0.9569590689821468,
+          0.2163396478987203
+        ],
+        "throttle_std_us": 8.06894194365799,
+        "roll_estimate_gap_mean_deg": -0.4547932744262052,
+        "pitch_estimate_gap_mean_deg": 0.42981741318842975,
+        "trace_imu_delta_v_std_cm_s": 2.2923468829597873,
+        "trace_bias_up_median": -0.03484268161700857
+      },
+      "move_and_hold": {
+        "vertical_velocity_disagreement_rms_cm_s": 8.029468140366347,
+        "best_time_shift_s_and_rms_m_s": [
+          0.060000000000000386,
+          0.07477925816180846
+        ],
+        "height_disagreement_rms_cm": 1.3284199748137016,
+        "tof_velocity_std_cm_s": 9.145512131259927,
+        "estimated_velocity_std_cm_s": 10.244372444251498,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.16,
+          0.9596072511912147,
+          0.2345141067540635
+        ],
+        "throttle_std_us": 6.7160560011341826,
+        "roll_estimate_gap_mean_deg": -0.3795125627955142,
+        "pitch_estimate_gap_mean_deg": -0.07194478414986365,
+        "trace_imu_delta_v_std_cm_s": 2.1065442842540785,
+        "trace_bias_up_median": 0.06302026629910698
+      },
+      "hold_8s": {
+        "vertical_velocity_disagreement_rms_cm_s": 9.387226238016638,
+        "best_time_shift_s_and_rms_m_s": [
+          0.060000000000000386,
+          0.08574447657153926
+        ],
+        "height_disagreement_rms_cm": 1.450870092915486,
+        "tof_velocity_std_cm_s": 11.634684800326665,
+        "estimated_velocity_std_cm_s": 12.442555998244305,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.18,
+          0.9587332318711869,
+          0.2436782825174935
+        ],
+        "throttle_std_us": 8.189897488056719,
+        "roll_estimate_gap_mean_deg": -0.5739700691255465,
+        "pitch_estimate_gap_mean_deg": -0.010245619914887958,
+        "trace_imu_delta_v_std_cm_s": 1.9244233913998936,
+        "trace_bias_up_median": 0.07408343179579313
+      },
+      "rest_accel": {
+        "msp": {
+          "n": 80,
+          "accel_norm_mean": 9.790633510111574,
+          "accel_norm_std": 0.022136405119278384,
+          "accel_axis_std": [
+            0.01055703916688418,
+            0.026440356394489176,
+            0.02205815599918118
+          ]
+        },
+        "integrated": {
+          "n": 80,
+          "accel_norm_mean": 9.789891832325889,
+          "accel_norm_std": 0.010716997006876875,
+          "accel_axis_std": [
+            0.00726204310357777,
+            0.01155506088658169,
+            0.01070105981954666
+          ]
+        }
+      },
+      "flight_accel": {
+        "msp": {
+          "n": 261,
+          "accel_norm_mean": 9.8863699402526,
+          "accel_norm_std": 1.3835814916442937,
+          "accel_axis_std": [
+            0.2568192050956782,
+            0.4598175151736689,
+            1.3863268110882687
+          ]
+        },
+        "integrated": {
+          "n": 262,
+          "accel_norm_mean": 9.946990880440472,
+          "accel_norm_std": 1.0478993902161,
+          "accel_axis_std": [
+            0.19080606532275746,
+            0.3766272545642177,
+            1.0507899053865224
+          ]
+        }
+      }
+    },
+    "20261206_032805_paired_move_drone1": {
+      "pre_move": {
+        "vertical_velocity_disagreement_rms_cm_s": 2.097757636212436,
+        "best_time_shift_s_and_rms_m_s": [
+          -0.019999999999999685,
+          0.019762580374602438
+        ],
+        "height_disagreement_rms_cm": 0.3972377084235472,
+        "tof_velocity_std_cm_s": 4.875520693248536,
+        "estimated_velocity_std_cm_s": 4.832340921988687,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.2,
+          0.9648258126245204,
+          0.15137293531017892
+        ],
+        "throttle_std_us": 3.8152517441381124,
+        "roll_estimate_gap_mean_deg": 0.6349909098703943,
+        "pitch_estimate_gap_mean_deg": -0.8142114353560992,
+        "trace_imu_delta_v_std_cm_s": 0.49121000488000516,
+        "trace_bias_up_median": -0.026563593104384414
+      },
+      "move_and_hold": {
+        "vertical_velocity_disagreement_rms_cm_s": 2.3090646011394838,
+        "best_time_shift_s_and_rms_m_s": [
+          -0.0399999999999997,
+          0.021083152651065553
+        ],
+        "height_disagreement_rms_cm": 0.4412103131623759,
+        "tof_velocity_std_cm_s": 4.777269559428879,
+        "estimated_velocity_std_cm_s": 4.721226773684526,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.18,
+          0.9617649265483383,
+          0.17660181815908457
+        ],
+        "throttle_std_us": 3.80039480606975,
+        "roll_estimate_gap_mean_deg": 0.7580602102150199,
+        "pitch_estimate_gap_mean_deg": -1.0960250005266177,
+        "trace_imu_delta_v_std_cm_s": 0.6327256784013665,
+        "trace_bias_up_median": -0.02067756919873039
+      },
+      "hold_8s": {
+        "vertical_velocity_disagreement_rms_cm_s": 2.4870869725169853,
+        "best_time_shift_s_and_rms_m_s": [
+          -0.0399999999999997,
+          0.023063840868779682
+        ],
+        "height_disagreement_rms_cm": 0.48986999219013394,
+        "tof_velocity_std_cm_s": 4.912332282504439,
+        "estimated_velocity_std_cm_s": 4.777833350001729,
+        "roll_command_tracking_lag_s_corr_residual_deg": [
+          0.16,
+          0.9518169025428572,
+          0.11930124618621335
+        ],
+        "throttle_std_us": 4.014680034676191,
+        "roll_estimate_gap_mean_deg": 0.6058582791658026,
+        "pitch_estimate_gap_mean_deg": -1.0045752337580252,
+        "trace_imu_delta_v_std_cm_s": 0.587858127300348,
+        "trace_bias_up_median": -0.02185956827705335
+      },
+      "rest_accel": {
+        "msp": {
+          "n": 79,
+          "accel_norm_mean": 9.786781623500685,
+          "accel_norm_std": 0.011624460919529015,
+          "accel_axis_std": [
+            0.01000697064273686,
+            0.03177348405797328,
+            0.011581378259799437
+          ]
+        },
+        "integrated": {
+          "n": 80,
+          "accel_norm_mean": 9.784941991715973,
+          "accel_norm_std": 0.009555269647774312,
+          "accel_axis_std": [
+            0.006424502089574898,
+            0.011819560713256412,
+            0.009548927563752743
+          ]
+        }
+      },
+      "flight_accel": {
+        "msp": {
+          "n": 261,
+          "accel_norm_mean": 9.765631402466191,
+          "accel_norm_std": 0.468819288389357,
+          "accel_axis_std": [
+            0.1644372087693913,
+            0.2704505864858819,
+            0.46959133824027993
+          ]
+        },
+        "integrated": {
+          "n": 261,
+          "accel_norm_mean": 9.80833314371249,
+          "accel_norm_std": 0.2779444209593539,
+          "accel_axis_std": [
+            0.09054248785113088,
+            0.12303410642675632,
+            0.27798490875508763
+          ]
+        }
+      }
+    }
+  },
+  "limitations": [
+    "Range-derived climb uses centered 0.6 s line fitting, so it is a comparison proxy rather than ground truth.",
+    "Telemetry is sampled around 10 Hz and cannot establish motor-frequency vibration, clipping or a hardware cause.",
+    "Closed-loop command/response correlations do not prove the direction of causality."
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "scope": "Saved firmware backups from November 29 evening local time, fetched again from both connected drones. These are not live MSP settings reads.",
+  "firmware": "Both verification records identify imuavxyz and firmware SHA256 58d4e0c85f556d4f5ce2bad8641369c23062323993fd04cd4e69b68c5221f154.",
+  "settings_differences": [
+    "MCU identity",
+    "beeper RX_LOST_LANDING",
+    "acc_calibration: drone1 19,-15,36,1; drone2 -49,-26,59,1"
+  ],
+  "matching_settings": [
+    "All other diff-all commands, including all profiles and filter overrides",
+    "DSHOT300",
+    "serial_update_rate_hz 250",
+    "pid_process_denom 8",
+    "vbat_sag_compensation 100",
+    "roll/pitch P80 I60 D75; yaw P70 I45"
+  ],
+  "current_state": "Both ROS modes were DISARMED, no routine process found. Each pinned FC resolves to ttyACM0 and is owned by its running flight_controller_node.py (verified by device major/minor across the container namespace).",
+  "limitations": [
+    "No serial connection was opened.",
+    "No firmware changes, calibration, motor commands or node restarts were performed.",
+    "Physical mounting cannot be inspected from these logs."
+  ]
+}

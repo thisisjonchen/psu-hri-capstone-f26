@@ -1,0 +1,148 @@
+{
+  "scope": "Live read-only MSP inspection of active FC configuration on both connected, disarmed drones. No configuration or firmware changes. FC/localization nodes were temporarily stopped and restored with user authorization.",
+  "decoded": {
+    "drone1": {
+      "firmware_version": "2026.6.1",
+      "build_date": "Nov 29 2026",
+      "build_time": "18:57:49",
+      "reported_revision_7chars": "imuavxy",
+      "msp_api": "1.48",
+      "active_pid_profile": 0,
+      "motor_protocol": "DSHOT300",
+      "pid_process_denom": 8,
+      "motor_idle_percent": 5.5,
+      "angle_limit_deg": 60,
+      "vbat_sag_compensation": 100,
+      "motor_output_limit_percent": 100,
+      "pid": {
+        "roll": [
+          80,
+          60,
+          75
+        ],
+        "pitch": [
+          80,
+          60,
+          75
+        ],
+        "yaw": [
+          70,
+          45,
+          0
+        ],
+        "level": [
+          50,
+          75,
+          75
+        ],
+        "mag": [
+          40,
+          0,
+          0
+        ]
+      },
+      "filters": {
+        "gyro_lowpass1_hz": 250,
+        "gyro_lowpass2_hz": 500,
+        "dterm_lowpass1_hz": 75,
+        "dterm_lowpass2_hz": 150,
+        "gyro_dynamic_lowpass_min_max_hz": [
+          250,
+          500
+        ],
+        "dterm_dynamic_lowpass_min_max_hz": [
+          75,
+          150
+        ]
+      },
+      "mode_after": "DISARMED",
+      "restored": {
+        "FC": true,
+        "SE": true
+      }
+    },
+    "drone2": {
+      "firmware_version": "2026.6.1",
+      "build_date": "Nov 29 2026",
+      "build_time": "18:57:49",
+      "reported_revision_7chars": "imuavxy",
+      "msp_api": "1.48",
+      "active_pid_profile": 0,
+      "motor_protocol": "DSHOT300",
+      "pid_process_denom": 8,
+      "motor_idle_percent": 5.5,
+      "angle_limit_deg": 60,
+      "vbat_sag_compensation": 100,
+      "motor_output_limit_percent": 100,
+      "pid": {
+        "roll": [
+          80,
+          60,
+          75
+        ],
+        "pitch": [
+          80,
+          60,
+          75
+        ],
+        "yaw": [
+          70,
+          45,
+          0
+        ],
+        "level": [
+          50,
+          75,
+          75
+        ],
+        "mag": [
+          40,
+          0,
+          0
+        ]
+      },
+      "filters": {
+        "gyro_lowpass1_hz": 250,
+        "gyro_lowpass2_hz": 500,
+        "dterm_lowpass1_hz": 75,
+        "dterm_lowpass2_hz": 150,
+        "gyro_dynamic_lowpass_min_max_hz": [
+          250,
+          500
+        ],
+        "dterm_dynamic_lowpass_min_max_hz": [
+          75,
+          150
+        ]
+      },
+      "mode_after": "DISARMED",
+      "restored": {
+        "FC": true,
+        "SE": true
+      }
+    }
+  },
+  "matching_payloads": {
+    "MSP API": true,
+    "FC variant": true,
+    "firmware version": true,
+    "board information": true,
+    "build identity and flags": true,
+    "battery configuration": true,
+    "feature configuration": true,
+    "advanced configuration": true,
+    "gyro/D-term/RPM filter configuration": true,
+    "advanced PID configuration": true,
+    "sensor configuration": true,
+    "RC tuning": true,
+    "PID gains": true,
+    "motor configuration": true
+  },
+  "differences": {},
+  "limitations": [
+    "This verifies selected MSP configuration groups, not a full EEPROM/CLI audit or firmware flash readback.",
+    "Accelerometer calibration and serial_update_rate_hz were checked in saved backups only.",
+    "This does not inspect motors, mechanical mounting or ESC firmware/settings."
+  ],
+  "decoder_source": "https://github.com/betaflight/betaflight/blob/6dbc4218fd6bc33bf16ea32c670304d4f89321d5/src/main/msp/msp.c"
+}

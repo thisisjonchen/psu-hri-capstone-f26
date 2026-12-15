@@ -1,0 +1,2067 @@
+[
+  {
+    "name": "flow_capture_drone1_paired075_15s_20261109_01",
+    "cache": "flow_capture_drone1_paired075_15s_20261109_01.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 5489,
+      "/pidrone/range": 895,
+      "/pidrone/mode": 810,
+      "/pidrone/imu_integrated": 5470,
+      "/pidrone/heartbeat/pid_controller": 5323,
+      "/pidrone/state": 3426,
+      "/pidrone/ekf/odometry": 5461,
+      "/pidrone/battery": 177,
+      "/pidrone/localization/odometry": 3387,
+      "/pidrone/ekf/vertical_trace": 1026,
+      "/pidrone/localization/uwb": 625,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 2642,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794270809.977985,
+        "DISARMED"
+      ],
+      [
+        1794270836.861973,
+        "ARMED"
+      ],
+      [
+        1794270837.980654,
+        "FLYING"
+      ],
+      [
+        1794270882.246322,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone1_paired075_15s_startupuwb150ms_20261109_02",
+    "cache": "flow_capture_drone1_paired075_15s_startupuwb150ms_20261109_02.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/heartbeat/pid_controller": 5340,
+      "/pidrone/mode": 815,
+      "/pidrone/battery": 178,
+      "/pidrone/state": 3406,
+      "/pidrone/ekf/odometry": 5424,
+      "/pidrone/localization/uwb": 801,
+      "/pidrone/ekf/vertical_trace": 1020,
+      "/pidrone/localization/odometry": 3348,
+      "/pidrone/imu_integrated": 5417,
+      "/pidrone/imu_msp": 5402,
+      "/pidrone/range": 889,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 2958,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794272232.400351,
+        "DISARMED"
+      ],
+      [
+        1794272263.827462,
+        "ARMED"
+      ],
+      [
+        1794272264.945389,
+        "FLYING"
+      ],
+      [
+        1794272314.591753,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone1_paired075_local015_20261108",
+    "cache": "flow_capture_drone1_paired075_local015_20261108.npz",
+    "complete": false,
+    "error": "Capture ended early: shutdown",
+    "counts": {
+      "/pidrone/imu_msp": 9788,
+      "/pidrone/imu_integrated": 9808,
+      "/pidrone/range": 1443,
+      "/pidrone/mode": 1293,
+      "/pidrone/heartbeat/pid_controller": 7006,
+      "/pidrone/battery": 286,
+      "/pidrone/state": 4344,
+      "/pidrone/ekf/odometry": 7211,
+      "/pidrone/ekf/vertical_trace": 1292,
+      "/pidrone/localization/uwb": 1113,
+      "/pidrone/localization/odometry": 4287
+    },
+    "modes": [
+      [
+        1794178704.232797,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone1_paired075_local015_20261108_rerun2",
+    "cache": "flow_capture_drone1_paired075_local015_20261108_rerun2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 11165,
+      "/pidrone/range": 1788,
+      "/pidrone/imu_msp": 11108,
+      "/pidrone/mode": 1608,
+      "/pidrone/heartbeat/pid_controller": 10607,
+      "/pidrone/state": 6879,
+      "/pidrone/ekf/odometry": 11116,
+      "/pidrone/battery": 354,
+      "/pidrone/localization/odometry": 6819,
+      "/pidrone/ekf/vertical_trace": 1998,
+      "/pidrone/localization/uwb": 1443,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 2339,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794179206.280552,
+        "DISARMED"
+      ],
+      [
+        1794179235.819226,
+        "ARMED"
+      ],
+      [
+        1794179236.920265,
+        "FLYING"
+      ],
+      [
+        1794179276.427066,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone1_paired075_local015_20261108_restart1",
+    "cache": "flow_capture_drone1_paired075_local015_20261108_restart1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 11173,
+      "/pidrone/mode": 1610,
+      "/pidrone/heartbeat/pid_controller": 10566,
+      "/pidrone/ekf/odometry": 11143,
+      "/pidrone/battery": 354,
+      "/pidrone/state": 6845,
+      "/pidrone/ekf/vertical_trace": 2029,
+      "/pidrone/localization/odometry": 6790,
+      "/pidrone/range": 1785,
+      "/pidrone/localization/uwb": 1288,
+      "/pidrone/imu_msp": 11107,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 2329,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794178870.005302,
+        "DISARMED"
+      ],
+      [
+        1794178900.220272,
+        "ARMED"
+      ],
+      [
+        1794178901.340132,
+        "FLYING"
+      ],
+      [
+        1794178940.451221,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone1_paired_hover075_20261108",
+    "cache": "flow_capture_drone1_paired_hover075_20261108.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 12540,
+      "/pidrone/imu_integrated": 12565,
+      "/pidrone/heartbeat/pid_controller": 10687,
+      "/pidrone/mode": 1622,
+      "/pidrone/range": 1788,
+      "/pidrone/state": 8364,
+      "/pidrone/ekf/odometry": 12540,
+      "/pidrone/battery": 355,
+      "/pidrone/localization/uwb": 1738,
+      "/pidrone/localization/odometry": 8306,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 1919,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794145150.32043,
+        "DISARMED"
+      ],
+      [
+        1794145179.538169,
+        "ARMED"
+      ],
+      [
+        1794145180.653747,
+        "FLYING"
+      ],
+      [
+        1794145212.695308,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone1_paired_hover075_repeat_20261108",
+    "cache": "flow_capture_drone1_paired_hover075_repeat_20261108.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 8291,
+      "/pidrone/range": 1192,
+      "/pidrone/heartbeat/pid_controller": 7105,
+      "/pidrone/state": 5706,
+      "/pidrone/ekf/odometry": 8249,
+      "/pidrone/mode": 1080,
+      "/pidrone/localization/odometry": 5654,
+      "/pidrone/imu_msp": 8229,
+      "/pidrone/localization/uwb": 1151,
+      "/pidrone/battery": 236,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 1981,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794145773.137262,
+        "DISARMED"
+      ],
+      [
+        1794145805.767671,
+        "ARMED"
+      ],
+      [
+        1794145806.871031,
+        "FLYING"
+      ],
+      [
+        1794145840.183448,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone2_paired075_15s_20261109_01",
+    "cache": "flow_capture_drone2_paired075_15s_20261109_01.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 5544,
+      "/pidrone/imu_integrated": 5555,
+      "/pidrone/range": 887,
+      "/pidrone/battery": 177,
+      "/pidrone/mode": 802,
+      "/pidrone/heartbeat/pid_controller": 5308,
+      "/pidrone/state": 3577,
+      "/pidrone/ekf/odometry": 5526,
+      "/pidrone/ekf/vertical_trace": 1042,
+      "/pidrone/localization/odometry": 3533,
+      "/pidrone/localization/uwb": 573,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 1889,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794270809.6800342,
+        "DISARMED"
+      ],
+      [
+        1794270836.831392,
+        "ARMED"
+      ],
+      [
+        1794270837.947819,
+        "FLYING"
+      ],
+      [
+        1794270869.776449,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone2_paired075_15s_startupuwb150ms_20261109_02",
+    "cache": "flow_capture_drone2_paired075_15s_startupuwb150ms_20261109_02.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 5508,
+      "/pidrone/imu_integrated": 5522,
+      "/pidrone/range": 887,
+      "/pidrone/mode": 808,
+      "/pidrone/heartbeat/pid_controller": 5334,
+      "/pidrone/ekf/odometry": 5490,
+      "/pidrone/state": 3382,
+      "/pidrone/localization/odometry": 3348,
+      "/pidrone/ekf/vertical_trace": 1036,
+      "/pidrone/battery": 177,
+      "/pidrone/localization/uwb": 750,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 2298,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794272228.775111,
+        "DISARMED"
+      ],
+      [
+        1794272263.903302,
+        "ARMED"
+      ],
+      [
+        1794272264.987598,
+        "FLYING"
+      ],
+      [
+        1794272303.452803,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone2_paired075_local015_20261108",
+    "cache": "flow_capture_drone2_paired075_local015_20261108.npz",
+    "complete": false,
+    "error": "Capture ended early: shutdown",
+    "counts": {
+      "/pidrone/range": 1433,
+      "/pidrone/battery": 286,
+      "/pidrone/mode": 1286,
+      "/pidrone/heartbeat/pid_controller": 8520,
+      "/pidrone/localization/odometry": 5296,
+      "/pidrone/ekf/odometry": 8948,
+      "/pidrone/ekf/vertical_trace": 1657,
+      "/pidrone/localization/uwb": 1370,
+      "/pidrone/state": 5290,
+      "/pidrone/imu_msp": 8918,
+      "/pidrone/imu_integrated": 8946
+    },
+    "modes": [
+      [
+        1794178706.494609,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone2_paired075_local015_20261108_rerun2",
+    "cache": "flow_capture_drone2_paired075_local015_20261108_rerun2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 10894,
+      "/pidrone/imu_integrated": 10933,
+      "/pidrone/range": 1774,
+      "/pidrone/heartbeat/pid_controller": 10612,
+      "/pidrone/mode": 1596,
+      "/pidrone/ekf/odometry": 10899,
+      "/pidrone/battery": 353,
+      "/pidrone/state": 6568,
+      "/pidrone/localization/odometry": 6532,
+      "/pidrone/ekf/vertical_trace": 2074,
+      "/pidrone/localization/uwb": 1706,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 1929,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794179207.018401,
+        "DISARMED"
+      ],
+      [
+        1794179235.609658,
+        "ARMED"
+      ],
+      [
+        1794179236.735237,
+        "FLYING"
+      ],
+      [
+        1794179269.266871,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone2_paired075_local015_20261108_restart1",
+    "cache": "flow_capture_drone2_paired075_local015_20261108_restart1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/range": 1776,
+      "/pidrone/heartbeat/pid_controller": 10607,
+      "/pidrone/mode": 1600,
+      "/pidrone/imu_integrated": 11001,
+      "/pidrone/imu_msp": 10956,
+      "/pidrone/state": 6682,
+      "/pidrone/ekf/odometry": 10985,
+      "/pidrone/battery": 354,
+      "/pidrone/localization/uwb": 1678,
+      "/pidrone/ekf/vertical_trace": 2070,
+      "/pidrone/localization/odometry": 6641,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 1913,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794178869.5794141,
+        "DISARMED"
+      ],
+      [
+        1794178900.093685,
+        "ARMED"
+      ],
+      [
+        1794178901.175224,
+        "FLYING"
+      ],
+      [
+        1794178933.528279,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone2_paired_hover075_20261108",
+    "cache": "flow_capture_drone2_paired_hover075_20261108.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 11722,
+      "/pidrone/imu_msp": 11664,
+      "/pidrone/range": 1742,
+      "/pidrone/heartbeat/pid_controller": 10644,
+      "/pidrone/mode": 1611,
+      "/pidrone/ekf/odometry": 11677,
+      "/pidrone/state": 7626,
+      "/pidrone/localization/odometry": 7590,
+      "/pidrone/localization/uwb": 1728,
+      "/pidrone/battery": 354,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 2029,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794145152.859549,
+        "DISARMED"
+      ],
+      [
+        1794145179.465169,
+        "ARMED"
+      ],
+      [
+        1794145180.570857,
+        "FLYING"
+      ],
+      [
+        1794145214.530918,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone2_paired_hover075_repeat_20261108",
+    "cache": "flow_capture_drone2_paired_hover075_repeat_20261108.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 7963,
+      "/pidrone/imu_integrated": 7980,
+      "/pidrone/range": 1162,
+      "/pidrone/heartbeat/pid_controller": 7112,
+      "/pidrone/mode": 1073,
+      "/pidrone/ekf/odometry": 7944,
+      "/pidrone/battery": 236,
+      "/pidrone/state": 5231,
+      "/pidrone/localization/odometry": 5193,
+      "/pidrone/localization/uwb": 1166,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 1968,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794145771.695341,
+        "DISARMED"
+      ],
+      [
+        1794145805.767639,
+        "ARMED"
+      ],
+      [
+        1794145806.901835,
+        "FLYING"
+      ],
+      [
+        1794145839.8286972,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-20261130T194053Z/drone1",
+    "cache": "paired-hover-20261130T194053Z__drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/mode": 1349,
+      "/pidrone/heartbeat/pid_controller": 8932,
+      "/pidrone/coordination/preflight": 1373,
+      "/pidrone/imu_integrated": 9889,
+      "/pidrone/range": 1469,
+      "/pidrone/state": 8434,
+      "/pidrone/coordination/status": 1372,
+      "/pidrone/ekf/status": 297,
+      "/pidrone/battery": 296,
+      "/pidrone/localization/horizontal_velocity_fault": 1371,
+      "/pidrone/ekf/odometry": 9863,
+      "/pidrone/localization/odometry": 8380,
+      "/pidrone/localization/uwb": 1152,
+      "/pidrone/ekf/uwb_ranges": 1479,
+      "/pidrone/localization/fusion_status": 293,
+      "/rosout_agg": 18,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/desired/twist": 390,
+      "/pidrone/fly_commands": 2363,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796067687.734646,
+        "DISARMED"
+      ],
+      [
+        1796067713.223114,
+        "ARMED"
+      ],
+      [
+        1796067714.322205,
+        "FLYING"
+      ],
+      [
+        1796067753.955853,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-20261130T194053Z/drone2",
+    "cache": "paired-hover-20261130T194053Z__drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/range": 1480,
+      "/pidrone/coordination/preflight": 1370,
+      "/pidrone/mode": 1345,
+      "/pidrone/heartbeat/pid_controller": 8947,
+      "/pidrone/coordination/status": 1369,
+      "/pidrone/imu_integrated": 9833,
+      "/pidrone/state": 8324,
+      "/pidrone/ekf/odometry": 9825,
+      "/pidrone/battery": 296,
+      "/pidrone/localization/odometry": 8279,
+      "/pidrone/ekf/status": 297,
+      "/pidrone/localization/horizontal_velocity_fault": 1369,
+      "/pidrone/localization/uwb": 1358,
+      "/pidrone/localization/fusion_status": 293,
+      "/pidrone/ekf/uwb_ranges": 1475,
+      "/rosout_agg": 17,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/desired/twist": 316,
+      "/pidrone/fly_commands": 1920,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796067690.386947,
+        "DISARMED"
+      ],
+      [
+        1796067713.246019,
+        "ARMED"
+      ],
+      [
+        1796067714.360837,
+        "FLYING"
+      ],
+      [
+        1796067746.484395,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-first-pose-fix-20261130T232553Z/drone1",
+    "cache": "paired-hover-first-pose-fix-20261130T232553Z__drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/range": 1227,
+      "/pidrone/imu_integrated": 7649,
+      "/pidrone/heartbeat/pid_controller": 7428,
+      "/pidrone/mode": 1128,
+      "/pidrone/coordination/preflight": 1141,
+      "/pidrone/battery": 247,
+      "/pidrone/state": 6261,
+      "/pidrone/ekf/odometry": 7611,
+      "/pidrone/ekf/status": 246,
+      "/pidrone/localization/fusion_status": 244,
+      "/pidrone/localization/horizontal_velocity_fault": 1142,
+      "/pidrone/localization/uwb": 992,
+      "/pidrone/ekf/uwb_ranges": 1220,
+      "/pidrone/localization/odometry": 6209,
+      "/rosout_agg": 17,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/desired/twist": 436,
+      "/pidrone/fly_commands": 2630,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796081162.8226008,
+        "DISARMED"
+      ],
+      [
+        1796081193.308212,
+        "ARMED"
+      ],
+      [
+        1796081194.423324,
+        "FLYING"
+      ],
+      [
+        1796081238.736599,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-first-pose-fix-20261130T232553Z/drone2",
+    "cache": "paired-hover-first-pose-fix-20261130T232553Z__drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/mode": 1130,
+      "/pidrone/range": 1233,
+      "/pidrone/heartbeat/pid_controller": 7441,
+      "/pidrone/coordination/preflight": 1141,
+      "/pidrone/state": 7940,
+      "/pidrone/ekf/odometry": 8944,
+      "/pidrone/localization/odometry": 2713,
+      "/pidrone/ekf/status": 247,
+      "/pidrone/localization/horizontal_velocity_fault": 1149,
+      "/pidrone/battery": 247,
+      "/pidrone/ekf/uwb_ranges": 1223,
+      "/pidrone/imu_integrated": 8935,
+      "/pidrone/localization/uwb": 1200,
+      "/pidrone/localization/fusion_status": 244,
+      "/rosout_agg": 17,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/desired/twist": 279,
+      "/pidrone/fly_commands": 1684,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796081163.641078,
+        "DISARMED"
+      ],
+      [
+        1796081193.281204,
+        "ARMED"
+      ],
+      [
+        1796081194.393948,
+        "FLYING"
+      ],
+      [
+        1796081222.64071,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-guard-removed-20261130T210504Z/drone1",
+    "cache": "paired-hover-guard-removed-20261130T210504Z__drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/mode": 1172,
+      "/pidrone/range": 1275,
+      "/pidrone/battery": 258,
+      "/pidrone/state": 8068,
+      "/pidrone/ekf/status": 258,
+      "/pidrone/localization/odometry": 8027,
+      "/pidrone/localization/horizontal_velocity_fault": 1198,
+      "/pidrone/ekf/odometry": 9122,
+      "/pidrone/heartbeat/pid_controller": 7746,
+      "/pidrone/coordination/preflight": 1182,
+      "/pidrone/localization/uwb": 971,
+      "/pidrone/imu_integrated": 9121,
+      "/pidrone/ekf/uwb_ranges": 1287,
+      "/pidrone/localization/fusion_status": 255,
+      "/rosout_agg": 18,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/desired/twist": 376,
+      "/pidrone/fly_commands": 2291,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796072707.766457,
+        "DISARMED"
+      ],
+      [
+        1796072749.83209,
+        "ARMED"
+      ],
+      [
+        1796072750.929952,
+        "FLYING"
+      ],
+      [
+        1796072789.239839,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-guard-removed-20261130T210504Z/drone2",
+    "cache": "paired-hover-guard-removed-20261130T210504Z__drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/range": 1283,
+      "/pidrone/mode": 1181,
+      "/pidrone/heartbeat/pid_controller": 7748,
+      "/pidrone/coordination/preflight": 1182,
+      "/pidrone/imu_integrated": 9146,
+      "/pidrone/state": 7931,
+      "/pidrone/ekf/status": 257,
+      "/pidrone/battery": 257,
+      "/pidrone/localization/horizontal_velocity_fault": 1197,
+      "/pidrone/ekf/odometry": 9111,
+      "/pidrone/localization/fusion_status": 254,
+      "/pidrone/ekf/uwb_ranges": 1278,
+      "/pidrone/localization/odometry": 7873,
+      "/pidrone/localization/uwb": 1193,
+      "/rosout_agg": 17,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/desired/twist": 356,
+      "/pidrone/fly_commands": 2148,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796072707.894811,
+        "DISARMED"
+      ],
+      [
+        1796072749.770032,
+        "ARMED"
+      ],
+      [
+        1796072750.8743377,
+        "FLYING"
+      ],
+      [
+        1796072787.01155,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-recheck-20261130T231619Z/drone1",
+    "cache": "paired-hover-recheck-20261130T231619Z__drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/heartbeat/pid_controller": 8321,
+      "/pidrone/coordination/preflight": 1283,
+      "/pidrone/battery": 277,
+      "/pidrone/localization/odometry": 8922,
+      "/pidrone/state": 8928,
+      "/pidrone/localization/horizontal_velocity_fault": 1303,
+      "/pidrone/ekf/uwb_ranges": 1379,
+      "/pidrone/ekf/status": 281,
+      "/pidrone/ekf/odometry": 10061,
+      "/pidrone/imu_integrated": 10061,
+      "/pidrone/localization/uwb": 1371,
+      "/pidrone/range": 1370,
+      "/pidrone/mode": 1250,
+      "/pidrone/localization/fusion_status": 274,
+      "/rosout_agg": 77,
+      "/pidrone/desired/twist": 1
+    },
+    "modes": [
+      [
+        1796080583.332003,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-recheck-20261130T231619Z/drone2",
+    "cache": "paired-hover-recheck-20261130T231619Z__drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/range": 1380,
+      "/pidrone/mode": 1256,
+      "/pidrone/battery": 278,
+      "/pidrone/imu_integrated": 10728,
+      "/pidrone/ekf/status": 302,
+      "/pidrone/localization/uwb": 1377,
+      "/pidrone/localization/horizontal_velocity_fault": 1308,
+      "/pidrone/ekf/uwb_ranges": 1381,
+      "/pidrone/localization/fusion_status": 274,
+      "/rosout_agg": 111,
+      "/pidrone/ekf/odometry": 7540,
+      "/pidrone/coordination/preflight": 992,
+      "/pidrone/state": 6764,
+      "/pidrone/heartbeat/pid_controller": 6347,
+      "/pidrone/localization/odometry": 1930,
+      "/pidrone/desired/twist": 1
+    },
+    "modes": [
+      [
+        1796080585.797674,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-recheck-20261130T232058Z/drone1",
+    "cache": "paired-hover-recheck-20261130T232058Z__drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/range": 1228,
+      "/pidrone/battery": 247,
+      "/pidrone/heartbeat/pid_controller": 7410,
+      "/pidrone/coordination/preflight": 1138,
+      "/pidrone/mode": 1118,
+      "/pidrone/imu_integrated": 8027,
+      "/pidrone/ekf/odometry": 8015,
+      "/pidrone/state": 6646,
+      "/pidrone/ekf/status": 245,
+      "/pidrone/localization/odometry": 6644,
+      "/pidrone/localization/horizontal_velocity_fault": 1137,
+      "/pidrone/localization/uwb": 1186,
+      "/pidrone/ekf/uwb_ranges": 1226,
+      "/pidrone/localization/fusion_status": 244,
+      "/rosout_agg": 3,
+      "/pidrone/desired/twist": 1
+    },
+    "modes": [
+      [
+        1796080863.875181,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-recheck-20261130T232058Z/drone2",
+    "cache": "paired-hover-recheck-20261130T232058Z__drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 7995,
+      "/pidrone/range": 1228,
+      "/pidrone/heartbeat/pid_controller": 7380,
+      "/pidrone/ekf/odometry": 7937,
+      "/pidrone/localization/odometry": 6521,
+      "/pidrone/ekf/status": 244,
+      "/pidrone/state": 6520,
+      "/pidrone/localization/horizontal_velocity_fault": 1128,
+      "/pidrone/localization/fusion_status": 242,
+      "/pidrone/ekf/uwb_ranges": 1219,
+      "/pidrone/mode": 1104,
+      "/pidrone/coordination/preflight": 1130,
+      "/pidrone/localization/uwb": 1214,
+      "/pidrone/battery": 243,
+      "/rosout_agg": 5,
+      "/pidrone/desired/twist": 1
+    },
+    "modes": [
+      [
+        1796080865.693838,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-retest-20261130T205548Z/drone1",
+    "cache": "paired-hover-retest-20261130T205548Z__drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/heartbeat/pid_controller": 8925,
+      "/pidrone/mode": 1344,
+      "/pidrone/coordination/preflight": 1368,
+      "/pidrone/coordination/status": 1367,
+      "/pidrone/state": 9447,
+      "/pidrone/ekf/odometry": 10720,
+      "/pidrone/ekf/status": 295,
+      "/pidrone/localization/odometry": 9438,
+      "/pidrone/localization/horizontal_velocity_fault": 1381,
+      "/pidrone/range": 1466,
+      "/pidrone/localization/uwb": 1478,
+      "/pidrone/ekf/uwb_ranges": 1488,
+      "/pidrone/imu_integrated": 10696,
+      "/pidrone/battery": 296,
+      "/pidrone/localization/fusion_status": 293,
+      "/rosout_agg": 42
+    },
+    "modes": [
+      [
+        1796072152.337731,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "paired-hover-retest-20261130T205548Z/drone2",
+    "cache": "paired-hover-retest-20261130T205548Z__drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/heartbeat/pid_controller": 8899,
+      "/pidrone/mode": 1348,
+      "/pidrone/coordination/preflight": 1366,
+      "/pidrone/coordination/status": 1365,
+      "/pidrone/state": 9267,
+      "/pidrone/ekf/odometry": 10766,
+      "/pidrone/localization/odometry": 9263,
+      "/pidrone/ekf/status": 295,
+      "/pidrone/localization/horizontal_velocity_fault": 1379,
+      "/pidrone/ekf/uwb_ranges": 1468,
+      "/pidrone/imu_integrated": 10745,
+      "/pidrone/localization/uwb": 1414,
+      "/pidrone/range": 1471,
+      "/pidrone/localization/fusion_status": 292,
+      "/pidrone/battery": 295,
+      "/rosout_agg": 46
+    },
+    "modes": [
+      [
+        1796072153.817386,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_012509_paired_transport_drone1",
+    "cache": "runs__20261206_012509_paired_transport_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 590,
+      "/pidrone/imu_msp": 590,
+      "/pidrone/range": 572,
+      "/pidrone/controller/trim": 587,
+      "/pidrone/state": 586,
+      "/pidrone/ekf/odometry": 587,
+      "/pidrone/heartbeat/pid_controller": 587,
+      "/pidrone/ekf/vertical_trace": 586,
+      "/pidrone/localization/odometry": 581,
+      "/pidrone/localization/horizontal_velocity_fault": 534,
+      "/pidrone/localization/uwb": 544,
+      "/pidrone/ekf/status": 115,
+      "/pidrone/ekf/uwb_ranges": 552,
+      "/pidrone/battery": 114,
+      "/pidrone/imu_integrated": 580,
+      "/pidrone/mode": 513,
+      "/pidrone/localization/fusion_status": 114,
+      "/rosout_agg": 31,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 44,
+      "/pidrone/fly_commands": 382,
+      "/pidrone/desired/pose": 60,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796538314.482681,
+        "DISARMED"
+      ],
+      [
+        1796538329.528309,
+        "ARMED"
+      ],
+      [
+        1796538330.524,
+        "FLYING"
+      ],
+      [
+        1796538368.626506,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_012509_paired_transport_drone2",
+    "cache": "runs__20261206_012509_paired_transport_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 612,
+      "/pidrone/range": 602,
+      "/pidrone/mode": 550,
+      "/pidrone/heartbeat/pid_controller": 608,
+      "/pidrone/controller/trim": 608,
+      "/pidrone/state": 605,
+      "/pidrone/ekf/odometry": 605,
+      "/pidrone/ekf/vertical_trace": 603,
+      "/pidrone/localization/odometry": 602,
+      "/pidrone/battery": 119,
+      "/pidrone/localization/horizontal_velocity_fault": 547,
+      "/pidrone/localization/uwb": 568,
+      "/pidrone/ekf/uwb_ranges": 579,
+      "/pidrone/imu_msp": 601,
+      "/pidrone/ekf/status": 119,
+      "/pidrone/imu": 600,
+      "/pidrone/localization/fusion_status": 118,
+      "/rosout_agg": 25,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 403,
+      "/pidrone/routine/path": 46,
+      "/pidrone/desired/pose": 59,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796538313.459636,
+        "DISARMED"
+      ],
+      [
+        1796538329.511913,
+        "ARMED"
+      ],
+      [
+        1796538330.452075,
+        "FLYING"
+      ],
+      [
+        1796538370.677968,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_013701_paired_transport_drone1",
+    "cache": "runs__20261206_013701_paired_transport_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 906,
+      "/pidrone/imu_integrated": 906,
+      "/pidrone/range": 879,
+      "/pidrone/controller/trim": 903,
+      "/pidrone/mode": 817,
+      "/pidrone/heartbeat/pid_controller": 903,
+      "/pidrone/imu_msp": 902,
+      "/pidrone/ekf/odometry": 899,
+      "/pidrone/battery": 178,
+      "/pidrone/localization/odometry": 897,
+      "/pidrone/ekf/vertical_trace": 898,
+      "/pidrone/localization/uwb": 875,
+      "/pidrone/state": 896,
+      "/pidrone/localization/horizontal_velocity_fault": 821,
+      "/pidrone/ekf/uwb_ranges": 875,
+      "/pidrone/ekf/status": 177,
+      "/pidrone/localization/fusion_status": 175,
+      "/rosout_agg": 38,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 74,
+      "/pidrone/fly_commands": 661,
+      "/pidrone/desired/pose": 103,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796539026.001707,
+        "DISARMED"
+      ],
+      [
+        1796539041.292809,
+        "ARMED"
+      ],
+      [
+        1796539042.290391,
+        "FLYING"
+      ],
+      [
+        1796539108.284748,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_013701_paired_transport_drone2",
+    "cache": "runs__20261206_013701_paired_transport_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 909,
+      "/pidrone/imu_integrated": 907,
+      "/pidrone/controller/trim": 907,
+      "/pidrone/heartbeat/pid_controller": 906,
+      "/pidrone/battery": 179,
+      "/pidrone/mode": 813,
+      "/pidrone/range": 893,
+      "/pidrone/state": 904,
+      "/pidrone/localization/odometry": 900,
+      "/pidrone/ekf/odometry": 903,
+      "/pidrone/ekf/vertical_trace": 902,
+      "/pidrone/localization/horizontal_velocity_fault": 827,
+      "/pidrone/imu": 899,
+      "/pidrone/localization/uwb": 872,
+      "/pidrone/ekf/uwb_ranges": 877,
+      "/pidrone/ekf/status": 177,
+      "/pidrone/localization/fusion_status": 176,
+      "/rosout_agg": 37,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 72,
+      "/pidrone/fly_commands": 645,
+      "/pidrone/desired/pose": 103,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796539025.5833092,
+        "DISARMED"
+      ],
+      [
+        1796539041.305388,
+        "ARMED"
+      ],
+      [
+        1796539042.298249,
+        "FLYING"
+      ],
+      [
+        1796539106.64215,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_015427_paired_move_drone1",
+    "cache": "runs__20261206_015427_paired_move_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 701,
+      "/pidrone/imu_msp": 701,
+      "/pidrone/imu_integrated": 700,
+      "/pidrone/range": 680,
+      "/pidrone/heartbeat/pid_controller": 699,
+      "/pidrone/mode": 629,
+      "/pidrone/controller/trim": 698,
+      "/pidrone/battery": 138,
+      "/pidrone/state": 693,
+      "/pidrone/localization/odometry": 688,
+      "/pidrone/ekf/vertical_trace": 690,
+      "/pidrone/localization/horizontal_velocity_fault": 635,
+      "/pidrone/localization/uwb": 664,
+      "/pidrone/ekf/uwb_ranges": 678,
+      "/pidrone/ekf/odometry": 686,
+      "/pidrone/localization/fusion_status": 136,
+      "/pidrone/ekf/status": 136,
+      "/rosout_agg": 25,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 432,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796540072.371745,
+        "DISARMED"
+      ],
+      [
+        1796540088.13641,
+        "ARMED"
+      ],
+      [
+        1796540089.132094,
+        "FLYING"
+      ],
+      [
+        1796540132.226592,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_015428_paired_move_drone2",
+    "cache": "runs__20261206_015428_paired_move_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 688,
+      "/pidrone/imu_msp": 688,
+      "/pidrone/imu_integrated": 686,
+      "/pidrone/mode": 618,
+      "/pidrone/heartbeat/pid_controller": 684,
+      "/pidrone/controller/trim": 684,
+      "/pidrone/ekf/odometry": 683,
+      "/pidrone/ekf/vertical_trace": 683,
+      "/pidrone/localization/horizontal_velocity_fault": 624,
+      "/pidrone/ekf/status": 135,
+      "/pidrone/localization/uwb": 652,
+      "/pidrone/ekf/uwb_ranges": 652,
+      "/pidrone/localization/fusion_status": 134,
+      "/pidrone/state": 679,
+      "/pidrone/localization/odometry": 676,
+      "/pidrone/range": 669,
+      "/pidrone/battery": 134,
+      "/rosout_agg": 24,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 435,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796540073.307589,
+        "DISARMED"
+      ],
+      [
+        1796540088.141235,
+        "ARMED"
+      ],
+      [
+        1796540089.128785,
+        "FLYING"
+      ],
+      [
+        1796540132.54835,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_022102_paired_move_drone1",
+    "cache": "runs__20261206_022102_paired_move_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 612,
+      "/pidrone/imu_integrated": 611,
+      "/pidrone/imu_msp": 610,
+      "/pidrone/range": 592,
+      "/pidrone/controller/trim": 610,
+      "/pidrone/heartbeat/pid_controller": 609,
+      "/pidrone/mode": 550,
+      "/pidrone/state": 605,
+      "/pidrone/ekf/odometry": 604,
+      "/pidrone/localization/odometry": 602,
+      "/pidrone/battery": 120,
+      "/pidrone/ekf/vertical_trace": 603,
+      "/pidrone/localization/horizontal_velocity_fault": 555,
+      "/pidrone/localization/uwb": 588,
+      "/pidrone/ekf/uwb_ranges": 590,
+      "/pidrone/localization/fusion_status": 118,
+      "/pidrone/ekf/status": 119,
+      "/rosout_agg": 22,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 416,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796541667.873553,
+        "DISARMED"
+      ],
+      [
+        1796541682.284598,
+        "ARMED"
+      ],
+      [
+        1796541683.24413,
+        "FLYING"
+      ],
+      [
+        1796541724.782567,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_022102_paired_move_drone2",
+    "cache": "runs__20261206_022102_paired_move_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 627,
+      "/pidrone/range": 617,
+      "/pidrone/battery": 124,
+      "/pidrone/controller/trim": 624,
+      "/pidrone/state": 621,
+      "/pidrone/mode": 562,
+      "/pidrone/ekf/vertical_trace": 618,
+      "/pidrone/localization/odometry": 616,
+      "/pidrone/localization/uwb": 589,
+      "/pidrone/ekf/uwb_ranges": 596,
+      "/pidrone/localization/horizontal_velocity_fault": 566,
+      "/pidrone/heartbeat/pid_controller": 617,
+      "/pidrone/ekf/odometry": 614,
+      "/pidrone/imu_integrated": 617,
+      "/pidrone/imu": 617,
+      "/pidrone/ekf/status": 121,
+      "/pidrone/localization/fusion_status": 121,
+      "/rosout_agg": 18,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 425,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796541667.029366,
+        "DISARMED"
+      ],
+      [
+        1796541682.283833,
+        "ARMED"
+      ],
+      [
+        1796541683.262467,
+        "FLYING"
+      ],
+      [
+        1796541725.64258,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_023850_paired_move_drone1",
+    "cache": "runs__20261206_023850_paired_move_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 702,
+      "/pidrone/imu_msp": 700,
+      "/pidrone/range": 681,
+      "/pidrone/controller/trim": 698,
+      "/pidrone/battery": 138,
+      "/pidrone/mode": 631,
+      "/pidrone/heartbeat/pid_controller": 698,
+      "/pidrone/imu_integrated": 697,
+      "/pidrone/state": 693,
+      "/pidrone/ekf/odometry": 692,
+      "/pidrone/localization/odometry": 689,
+      "/pidrone/ekf/vertical_trace": 690,
+      "/pidrone/ekf/uwb_ranges": 674,
+      "/pidrone/localization/horizontal_velocity_fault": 634,
+      "/pidrone/localization/uwb": 638,
+      "/pidrone/ekf/status": 136,
+      "/pidrone/localization/fusion_status": 135,
+      "/rosout_agg": 21,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 432,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796542734.506269,
+        "DISARMED"
+      ],
+      [
+        1796542749.910717,
+        "ARMED"
+      ],
+      [
+        1796542750.886496,
+        "FLYING"
+      ],
+      [
+        1796542793.943632,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_023850_paired_move_drone2",
+    "cache": "runs__20261206_023850_paired_move_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 696,
+      "/pidrone/heartbeat/pid_controller": 694,
+      "/pidrone/controller/trim": 693,
+      "/pidrone/battery": 137,
+      "/pidrone/state": 692,
+      "/pidrone/mode": 624,
+      "/pidrone/ekf/odometry": 692,
+      "/pidrone/localization/odometry": 687,
+      "/pidrone/localization/horizontal_velocity_fault": 627,
+      "/pidrone/ekf/status": 136,
+      "/pidrone/ekf/vertical_trace": 689,
+      "/pidrone/localization/uwb": 651,
+      "/pidrone/ekf/uwb_ranges": 668,
+      "/pidrone/imu_integrated": 687,
+      "/pidrone/imu_msp": 687,
+      "/pidrone/range": 676,
+      "/pidrone/localization/fusion_status": 134,
+      "/rosout_agg": 23,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 448,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796542734.92433,
+        "DISARMED"
+      ],
+      [
+        1796542749.940578,
+        "ARMED"
+      ],
+      [
+        1796542750.886645,
+        "FLYING"
+      ],
+      [
+        1796542795.531179,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_024448_paired_move_drone1",
+    "cache": "runs__20261206_024448_paired_move_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 728,
+      "/pidrone/imu": 726,
+      "/pidrone/range": 705,
+      "/pidrone/controller/trim": 724,
+      "/pidrone/heartbeat/pid_controller": 723,
+      "/pidrone/state": 722,
+      "/pidrone/mode": 654,
+      "/pidrone/localization/odometry": 717,
+      "/pidrone/ekf/vertical_trace": 721,
+      "/pidrone/ekf/odometry": 721,
+      "/pidrone/battery": 142,
+      "/pidrone/imu_integrated": 720,
+      "/pidrone/localization/horizontal_velocity_fault": 660,
+      "/pidrone/localization/uwb": 700,
+      "/pidrone/ekf/status": 142,
+      "/pidrone/ekf/uwb_ranges": 701,
+      "/pidrone/localization/fusion_status": 141,
+      "/rosout_agg": 23,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 467,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796543092.851176,
+        "DISARMED"
+      ],
+      [
+        1796543109.151099,
+        "ARMED"
+      ],
+      [
+        1796543110.163005,
+        "FLYING"
+      ],
+      [
+        1796543156.681598,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_024448_paired_move_drone2",
+    "cache": "runs__20261206_024448_paired_move_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 727,
+      "/pidrone/imu_msp": 726,
+      "/pidrone/controller/trim": 725,
+      "/pidrone/range": 713,
+      "/pidrone/heartbeat/pid_controller": 722,
+      "/pidrone/mode": 656,
+      "/pidrone/ekf/odometry": 717,
+      "/pidrone/localization/odometry": 715,
+      "/pidrone/ekf/vertical_trace": 715,
+      "/pidrone/localization/fusion_status": 141,
+      "/pidrone/localization/horizontal_velocity_fault": 658,
+      "/pidrone/ekf/uwb_ranges": 695,
+      "/pidrone/localization/uwb": 698,
+      "/pidrone/state": 712,
+      "/pidrone/ekf/status": 141,
+      "/pidrone/imu": 715,
+      "/pidrone/battery": 141,
+      "/rosout_agg": 25,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 444,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796543092.93086,
+        "DISARMED"
+      ],
+      [
+        1796543109.158565,
+        "ARMED"
+      ],
+      [
+        1796543110.153203,
+        "FLYING"
+      ],
+      [
+        1796543154.370246,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_032804_paired_move_drone2",
+    "cache": "runs__20261206_032804_paired_move_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 721,
+      "/pidrone/controller/trim": 719,
+      "/pidrone/mode": 647,
+      "/pidrone/heartbeat/pid_controller": 719,
+      "/pidrone/battery": 142,
+      "/pidrone/ekf/odometry": 714,
+      "/pidrone/state": 714,
+      "/pidrone/localization/odometry": 706,
+      "/pidrone/ekf/vertical_trace": 713,
+      "/pidrone/localization/horizontal_velocity_fault": 656,
+      "/pidrone/ekf/status": 141,
+      "/pidrone/localization/uwb": 629,
+      "/pidrone/ekf/uwb_ranges": 686,
+      "/pidrone/imu": 712,
+      "/pidrone/imu_integrated": 711,
+      "/pidrone/range": 702,
+      "/pidrone/localization/fusion_status": 139,
+      "/rosout_agg": 26,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 434,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796545688.843637,
+        "DISARMED"
+      ],
+      [
+        1796545704.938731,
+        "ARMED"
+      ],
+      [
+        1796545705.906178,
+        "FLYING"
+      ],
+      [
+        1796545749.228682,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_032805_paired_move_drone1",
+    "cache": "runs__20261206_032805_paired_move_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 722,
+      "/pidrone/imu_integrated": 720,
+      "/pidrone/controller/trim": 718,
+      "/pidrone/heartbeat/pid_controller": 718,
+      "/pidrone/mode": 646,
+      "/pidrone/state": 713,
+      "/pidrone/battery": 142,
+      "/pidrone/range": 695,
+      "/pidrone/ekf/odometry": 712,
+      "/pidrone/ekf/vertical_trace": 712,
+      "/pidrone/localization/odometry": 710,
+      "/pidrone/imu_msp": 715,
+      "/pidrone/ekf/status": 141,
+      "/pidrone/localization/horizontal_velocity_fault": 655,
+      "/pidrone/localization/fusion_status": 140,
+      "/pidrone/ekf/uwb_ranges": 691,
+      "/pidrone/localization/uwb": 693,
+      "/rosout_agg": 24,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 472,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796545689.340154,
+        "DISARMED"
+      ],
+      [
+        1796545704.904618,
+        "ARMED"
+      ],
+      [
+        1796545705.905595,
+        "FLYING"
+      ],
+      [
+        1796545752.940307,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_135617_paired_transport_drone1",
+    "cache": "runs__20261206_135617_paired_transport_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 886,
+      "/pidrone/imu_integrated": 884,
+      "/pidrone/controller/trim": 884,
+      "/pidrone/heartbeat/pid_controller": 882,
+      "/pidrone/mode": 798,
+      "/pidrone/ekf/odometry": 880,
+      "/pidrone/state": 877,
+      "/pidrone/localization/odometry": 876,
+      "/pidrone/ekf/vertical_trace": 876,
+      "/pidrone/localization/horizontal_velocity_fault": 805,
+      "/pidrone/ekf/status": 173,
+      "/pidrone/localization/fusion_status": 172,
+      "/pidrone/localization/uwb": 842,
+      "/pidrone/ekf/uwb_ranges": 850,
+      "/pidrone/imu_msp": 874,
+      "/pidrone/range": 847,
+      "/pidrone/battery": 172,
+      "/rosout_agg": 40,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 69,
+      "/pidrone/fly_commands": 616,
+      "/pidrone/desired/pose": 102,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796583381.680664,
+        "DISARMED"
+      ],
+      [
+        1796583397.3911543,
+        "ARMED"
+      ],
+      [
+        1796583398.397538,
+        "FLYING"
+      ],
+      [
+        1796583459.853975,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_135617_paired_transport_drone2",
+    "cache": "runs__20261206_135617_paired_transport_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 889,
+      "/pidrone/imu_msp": 888,
+      "/pidrone/imu_integrated": 887,
+      "/pidrone/range": 872,
+      "/pidrone/state": 869,
+      "/pidrone/ekf/odometry": 884,
+      "/pidrone/battery": 174,
+      "/pidrone/ekf/vertical_trace": 883,
+      "/pidrone/localization/odometry": 863,
+      "/pidrone/localization/horizontal_velocity_fault": 803,
+      "/pidrone/localization/fusion_status": 173,
+      "/pidrone/ekf/status": 173,
+      "/pidrone/heartbeat/pid_controller": 868,
+      "/pidrone/controller/trim": 867,
+      "/pidrone/mode": 793,
+      "/pidrone/localization/uwb": 732,
+      "/pidrone/ekf/uwb_ranges": 851,
+      "/rosout_agg": 40,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 67,
+      "/pidrone/fly_commands": 593,
+      "/pidrone/desired/pose": 102,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796583382.200991,
+        "DISARMED"
+      ],
+      [
+        1796583397.398586,
+        "ARMED"
+      ],
+      [
+        1796583398.39207,
+        "FLYING"
+      ],
+      [
+        1796583457.632755,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_141351_paired_transport_drone1",
+    "cache": "runs__20261206_141351_paired_transport_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 936,
+      "/pidrone/imu_integrated": 936,
+      "/pidrone/range": 909,
+      "/pidrone/controller/trim": 934,
+      "/pidrone/mode": 843,
+      "/pidrone/battery": 184,
+      "/pidrone/heartbeat/pid_controller": 933,
+      "/pidrone/ekf/odometry": 932,
+      "/pidrone/state": 930,
+      "/pidrone/ekf/vertical_trace": 931,
+      "/pidrone/ekf/status": 184,
+      "/pidrone/localization/odometry": 926,
+      "/pidrone/imu_msp": 926,
+      "/pidrone/localization/horizontal_velocity_fault": 842,
+      "/pidrone/localization/uwb": 864,
+      "/pidrone/ekf/uwb_ranges": 894,
+      "/pidrone/localization/fusion_status": 181,
+      "/rosout_agg": 36,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 76,
+      "/pidrone/fly_commands": 686,
+      "/pidrone/desired/pose": 101,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796584435.165368,
+        "DISARMED"
+      ],
+      [
+        1796584451.768118,
+        "ARMED"
+      ],
+      [
+        1796584452.775897,
+        "FLYING"
+      ],
+      [
+        1796584521.255032,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_141351_paired_transport_drone2",
+    "cache": "runs__20261206_141351_paired_transport_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 932,
+      "/pidrone/controller/trim": 930,
+      "/pidrone/heartbeat/pid_controller": 931,
+      "/pidrone/mode": 837,
+      "/pidrone/state": 926,
+      "/pidrone/ekf/odometry": 926,
+      "/pidrone/ekf/vertical_trace": 924,
+      "/pidrone/localization/uwb": 849,
+      "/pidrone/localization/horizontal_velocity_fault": 843,
+      "/pidrone/localization/odometry": 920,
+      "/pidrone/ekf/status": 182,
+      "/pidrone/ekf/uwb_ranges": 901,
+      "/pidrone/range": 910,
+      "/pidrone/imu": 923,
+      "/pidrone/imu_msp": 922,
+      "/pidrone/battery": 182,
+      "/pidrone/localization/fusion_status": 181,
+      "/rosout_agg": 39,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 75,
+      "/pidrone/fly_commands": 666,
+      "/pidrone/desired/pose": 103,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796584435.87802,
+        "DISARMED"
+      ],
+      [
+        1796584451.771373,
+        "ARMED"
+      ],
+      [
+        1796584452.769078,
+        "FLYING"
+      ],
+      [
+        1796584519.281808,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_144055_paired_transport_drone2",
+    "cache": "runs__20261206_144055_paired_transport_drone2.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 850,
+      "/pidrone/imu_msp": 848,
+      "/pidrone/imu_integrated": 848,
+      "/pidrone/range": 833,
+      "/pidrone/controller/trim": 846,
+      "/pidrone/heartbeat/pid_controller": 846,
+      "/pidrone/mode": 759,
+      "/pidrone/ekf/odometry": 839,
+      "/pidrone/state": 840,
+      "/pidrone/localization/odometry": 839,
+      "/pidrone/ekf/vertical_trace": 838,
+      "/pidrone/battery": 166,
+      "/pidrone/localization/horizontal_velocity_fault": 764,
+      "/pidrone/localization/uwb": 591,
+      "/pidrone/ekf/uwb_ranges": 784,
+      "/pidrone/localization/fusion_status": 164,
+      "/pidrone/ekf/status": 165,
+      "/rosout_agg": 35,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 75,
+      "/pidrone/fly_commands": 672,
+      "/pidrone/desired/pose": 101,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796586067.56849,
+        "DISARMED"
+      ],
+      [
+        1796586075.163245,
+        "ARMED"
+      ],
+      [
+        1796586076.126007,
+        "FLYING"
+      ],
+      [
+        1796586143.2817373,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "runs/20261206_144056_paired_transport_drone1",
+    "cache": "runs__20261206_144056_paired_transport_drone1.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_msp": 907,
+      "/pidrone/imu": 908,
+      "/pidrone/imu_integrated": 907,
+      "/pidrone/range": 881,
+      "/pidrone/battery": 179,
+      "/pidrone/ekf/odometry": 898,
+      "/pidrone/localization/odometry": 896,
+      "/pidrone/ekf/vertical_trace": 897,
+      "/pidrone/localization/horizontal_velocity_fault": 825,
+      "/pidrone/localization/uwb": 787,
+      "/pidrone/ekf/uwb_ranges": 859,
+      "/pidrone/heartbeat/pid_controller": 899,
+      "/pidrone/state": 893,
+      "/pidrone/controller/trim": 898,
+      "/pidrone/mode": 810,
+      "/pidrone/ekf/status": 177,
+      "/pidrone/localization/fusion_status": 176,
+      "/rosout_agg": 38,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 76,
+      "/pidrone/fly_commands": 680,
+      "/pidrone/desired/pose": 101,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1796586061.879541,
+        "DISARMED"
+      ],
+      [
+        1796586075.170305,
+        "ARMED"
+      ],
+      [
+        1796586076.140445,
+        "FLYING"
+      ],
+      [
+        1796586144.008583,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "hover-drone2-075m-15s-attitude-average-all-20261130T000857Z",
+    "cache": "hover-drone2-075m-15s-attitude-average-all-20261130T000857Z.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu": 3755,
+      "/pidrone/range": 663,
+      "/pidrone/mode": 613,
+      "/pidrone/localization/anchors": 666,
+      "/pidrone/imu_attitude_trace": 4777,
+      "/pidrone/imu_integrated": 5014,
+      "/pidrone/battery": 133,
+      "/pidrone/ekf/status": 135,
+      "/rosout_agg": 96,
+      "/pidrone/ekf/uwb_ranges": 633,
+      "/pidrone/localization/horizontal_velocity_fault": 596,
+      "/pidrone/localization/fusion_status": 127,
+      "/pidrone/ekf/odometry": 4376,
+      "/pidrone/coordination/preflight": 553,
+      "/pidrone/localization/odometry": 3880,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/desired/twist": 332,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1795997347.63776,
+        "DISARMED"
+      ],
+      [
+        1795997376.818403,
+        "ARMED"
+      ],
+      [
+        1795997377.912711,
+        "FLYING"
+      ],
+      [
+        1795997411.5822847,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "square-drone2-100m-075m-fast-20261130T005133Z",
+    "cache": "square-drone2-100m-075m-fast-20261130T005133Z.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/imu_integrated": 19760,
+      "/pidrone/imu": 13337,
+      "/pidrone/mode": 2093,
+      "/pidrone/localization/odometry": 18961,
+      "/pidrone/ekf/odometry": 19742,
+      "/pidrone/ekf/status": 454,
+      "/pidrone/range": 2258,
+      "/pidrone/localization/horizontal_velocity_fault": 2145,
+      "/pidrone/localization/fusion_status": 452,
+      "/pidrone/localization/anchors": 2272,
+      "/pidrone/ekf/uwb_ranges": 2259,
+      "/pidrone/coordination/preflight": 2089,
+      "/pidrone/battery": 455,
+      "/rosout_agg": 54,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/routine/path": 65,
+      "/pidrone/desired/twist": 639,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1795999912.734283,
+        "DISARMED"
+      ],
+      [
+        1796000074.091453,
+        "ARMED"
+      ],
+      [
+        1796000075.209527,
+        "FLYING"
+      ],
+      [
+        1796000138.4237142,
+        "DISARMED"
+      ]
+    ]
+  },
+  {
+    "name": "flow_capture_drone2_hover075_newprops_repeat_20261108",
+    "cache": "flow_capture_drone2_hover075_newprops_repeat_20261108.npz",
+    "complete": true,
+    "error": null,
+    "counts": {
+      "/pidrone/range": 1746,
+      "/pidrone/imu_integrated": 13081,
+      "/pidrone/heartbeat/pid_controller": 10686,
+      "/pidrone/mode": 1622,
+      "/pidrone/ekf/odometry": 13050,
+      "/pidrone/battery": 356,
+      "/pidrone/localization/odometry": 9181,
+      "/pidrone/imu_msp": 13004,
+      "/pidrone/localization/uwb": 1737,
+      "/pidrone/state": 9204,
+      "/pidrone/desired/takeoff_height": 1,
+      "/pidrone/fly_commands": 1774,
+      "/pidrone/desired/land": 1
+    },
+    "modes": [
+      [
+        1794155902.135248,
+        "DISARMED"
+      ],
+      [
+        1794155924.804839,
+        "ARMED"
+      ],
+      [
+        1794155925.914801,
+        "FLYING"
+      ],
+      [
+        1794155955.688248,
+        "DISARMED"
+      ]
+    ]
+  }
+]

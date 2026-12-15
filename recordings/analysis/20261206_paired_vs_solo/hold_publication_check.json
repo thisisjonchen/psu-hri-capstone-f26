@@ -1,0 +1,12 @@
+{
+  "solo_hover": {
+    "commands_in_10s": 101,
+    "distinct_publish_times": 100,
+    "rate_hz": 10.1
+  },
+  "paired_hold": {
+    "commands_in_10s": 402,
+    "distinct_publish_times": 201,
+    "rate_hz": 40.2
+  }
+}

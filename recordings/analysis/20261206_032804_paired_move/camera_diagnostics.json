@@ -1,0 +1,122 @@
+{
+  "runs": {
+    "20261206_032804_paired_move_drone2": {
+      "move_and_hold": {
+        "samples": 36,
+        "metrics": {
+          "camera_image_input_age_s": {
+            "median": 0.023712499999999997,
+            "p95": 0.040646,
+            "max": 0.042244
+          },
+          "fusion_horizon_lag_s": {
+            "median": 0.0578935,
+            "p95": 0.16567900000000002,
+            "max": 0.256716
+          },
+          "worker_jpeg_work_max_ms": {
+            "median": 22.70924,
+            "p95": 50.30564625,
+            "max": 71.390366
+          },
+          "worker_jpeg_wait_max_ms": {
+            "median": 33.7509615,
+            "p95": 146.6339775,
+            "max": 216.350504
+          }
+        }
+      },
+      "hold_8s": {
+        "samples": 16,
+        "metrics": {
+          "camera_image_input_age_s": {
+            "median": 0.0260895,
+            "p95": 0.0383005,
+            "max": 0.042244
+          },
+          "fusion_horizon_lag_s": {
+            "median": 0.071742,
+            "p95": 0.10977925,
+            "max": 0.12037
+          },
+          "worker_jpeg_work_max_ms": {
+            "median": 22.591773500000002,
+            "p95": 45.442004,
+            "max": 71.390366
+          },
+          "worker_jpeg_wait_max_ms": {
+            "median": 37.728064,
+            "p95": 72.05328375,
+            "max": 76.901838
+          }
+        }
+      },
+      "status_messages_move_and_hold": [
+        "Ready"
+      ]
+    },
+    "20261206_032805_paired_move_drone1": {
+      "move_and_hold": {
+        "samples": 35,
+        "metrics": {
+          "camera_image_input_age_s": {
+            "median": 0.015853,
+            "p95": 0.03127309999999999,
+            "max": 0.035726
+          },
+          "fusion_horizon_lag_s": {
+            "median": 0.050348,
+            "p95": 0.08968119999999992,
+            "max": 0.12512
+          },
+          "worker_jpeg_work_max_ms": {
+            "median": 17.025612,
+            "p95": 40.5332799,
+            "max": 50.638601
+          },
+          "worker_jpeg_wait_max_ms": {
+            "median": 26.372369,
+            "p95": 56.44736429999996,
+            "max": 75.050918
+          }
+        }
+      },
+      "hold_8s": {
+        "samples": 16,
+        "metrics": {
+          "camera_image_input_age_s": {
+            "median": 0.015898,
+            "p95": 0.028487,
+            "max": 0.030323
+          },
+          "fusion_horizon_lag_s": {
+            "median": 0.0498465,
+            "p95": 0.088171,
+            "max": 0.110824
+          },
+          "worker_jpeg_work_max_ms": {
+            "median": 17.990743000000002,
+            "p95": 40.488916249999996,
+            "max": 41.154371
+          },
+          "worker_jpeg_wait_max_ms": {
+            "median": 26.954487999999998,
+            "p95": 54.92932475,
+            "max": 65.941682
+          }
+        }
+      },
+      "status_messages_move_and_hold": [
+        "Ready"
+      ]
+    }
+  },
+  "same_camera_parameters": true,
+  "same_ekf_calibration": true,
+  "illustrative_lean_deg_for_0_1_m_s_velocity_error_at_p_1_6": 0.9344048906894017,
+  "limitations": [
+    "Camera images and camera_info were not recorded; these diagnostics do not measure tracking accuracy, feature quality or accepted-camera residuals.",
+    "Matching parameters do not establish matching physical optics, mounting, exposure timing or actual calibration accuracy.",
+    "Closed-loop data cannot establish whether camera errors lead physical oscillation or result from it."
+  ]
+}
