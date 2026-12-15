@@ -60,7 +60,7 @@ sessions and batteries.
 ## Recordings
 
 Use the local `events.jsonl` files and their `runs.csv` labels for training.
-These stay on the laptop. Git tracks [flight logs and analysis](../../recordings/README.md).
+These stay on the laptop. Git tracks [flight logs and analysis](../../recordings/).
 
 Trim and throttle readings must be at least 20 Hz. The dashboard
 saves paired hover data in `recordings/runs/` at up to 30 Hz. The usual

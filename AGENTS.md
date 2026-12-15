@@ -14,7 +14,7 @@ The ROS package, `pidrone_pkg`, is in `src/`.
 - `tools/diagnostics/`: SSH capture, recording analysis, and offline replay using the shared EKF math.
 - `tools/dashboard/`: dashboard, laptop calibration, peer relay, flight-controller maintenance, and dashboard tests.
 - `tools/migration/`: firmware bundle, Wi-Fi startup files, and all patches in `patches/`.
-- `recordings/`: [routine logs, relay logs and analysis](recordings/README.md). Raw captures stay local.
+- `recordings/`: [flight logs](recordings/runs/) and [analysis](recordings/analysis/). Raw captures stay local.
 - `src/launch/`, `src/params/`, and `src/msg/`: ROS configuration and messages.
 - `tests/`: hardware-free tests for the onboard code.
 - Bundled libraries contain third-party code. Avoid unrelated edits.

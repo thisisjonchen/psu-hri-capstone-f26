@@ -14,14 +14,15 @@ IMU and range readings, EKF details and motor commands.
 Find [saved runs](../../recordings/runs/) by timestamp and drone. Git includes
 the routine and relay logs. The raw `events.jsonl` file stays on the laptop.
 
-Combine both logs into one timeline. Times are in seconds from the first record.
+From the repository root, combine both logs into one timeline. Times are in
+seconds from the first record.
 
 ```sh
-python3 tools/diagnostics/routine_log.py recordings/runs/<time>_paired_transport_drone1 \
-    recordings/runs/<time>_paired_transport_drone2
+python3 tools/diagnostics/routine_log.py recordings/runs/20261206_173518_paired_transport_drone*
 ```
 
-Use `--every 0.1` to see every state snapshot or `--every 0` for events only.
+For another flight, pass both run folders to the same command. Use
+`--every 0.1` to see every state snapshot or `--every 0` for events only.
 
 > **Check the run header for the Git revision and limits.** The 1.5 s
 > peer timeout and 50 ms clock limit in this guide differ from those in
@@ -37,6 +38,14 @@ Use `--every 0.1` to see every state snapshot or `--every 0` for events only.
    `action_end` with the schedule.
 4. Compare the position estimates near the failure with video or recorded
    UWB and EKF data. Estimates can differ from actual positions.
+
+## Save an analysis
+
+Keep the original captures in their run folders. [EKF replay](../../src/README.md#ekf-recording-and-replay)
+needs the local `events.jsonl` file. Save reports, plots, data and scripts in
+a dated folder under [analysis/](../../recordings/analysis/) and include the run
+names. Check older scripts before running them. Some connect to hardware or
+use paths from the original laptop.
 
 ## Records
 

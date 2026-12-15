@@ -134,7 +134,7 @@ Gyro sampling and PID loop rates stay unchanged.
 
 ## EKF recording and replay
 
-Git includes [flight logs and analysis](../recordings/README.md).
+Git includes [flight logs](../recordings/runs/) and [analysis](../recordings/analysis/).
 EKF replay also needs the original local capture with `events.jsonl`.
 
 On the drone, build the C++ EKF node with `catkin_make` and source the workspace.

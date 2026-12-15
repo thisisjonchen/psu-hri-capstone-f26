@@ -19,7 +19,7 @@ We have 3 core objectives:
 
 - **Setup** · [DD24 setup](src/README.md) · [Clock synchronization](tools/clock/README.md)
 - **Operation** · [Workspace layout](diagrams/hl-diagram.png) · [Solo and paired routines](src/routines/README.md) · [Routine logs](tools/diagnostics/ROUTINE_LOGS.md)
-- **Development** · [Flight architecture](src/flight/README.md) · [Recordings and analysis](recordings/README.md) · [Payload testing and training](tools/payload/README.md)
+- **Development** · [Flight architecture](src/flight/README.md) · [Recordings and analysis](recordings/) · [Payload testing and training](tools/payload/README.md)
 
 ## System design
 

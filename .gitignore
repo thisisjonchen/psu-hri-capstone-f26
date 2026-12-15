@@ -1,12 +1,11 @@
 # Keep flight logs and analysis in Git. Raw captures stay local.
-/recordings/**
-!/recordings/**/
-!/recordings/README.md
-# Some runs link to recovered log folders.
-!/recordings/runs/*_drone[12]
-!/recordings/**/routine_log.jsonl
-!/recordings/**/relay.log
-!/recordings/analysis/**
+/recordings/*
+!/recordings/analysis/
+!/recordings/runs/
+/recordings/runs/**
+!/recordings/runs/*/
+!/recordings/runs/*/routine_log.jsonl
+!/recordings/runs/*/relay.log
 
 .vscode
 *.pyc
