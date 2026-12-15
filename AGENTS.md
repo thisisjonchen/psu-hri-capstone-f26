@@ -2,24 +2,25 @@
 
 ## Project and layout
 
-PALS is a cooperative payload-transport project using two Duckiedrone DD24 drones.
-The ROS package is `pidrone_pkg`, located in `src/` in this checkout.
+PALS uses two Duckiedrone DD24 drones to carry a shared payload.
+The ROS package, `pidrone_pkg`, is in `src/`.
 
 - `src/flight/`: flight controller communication, PID, and shared drone control.
 - `src/localization/`: UWB, ToF, and fusion nodes with their sensor and geometry helpers.
 - `src/localization/native/`: C++ EKF node and shared EKF math for flight and replay.
 - `src/perception/`: AprilTag detection and mapping.
-- `src/routines/`: dashboard-selectable flight sequences.
+- `src/routines/`: flight sequences you can select in the dashboard.
 - `src/boot/`: startup, screen configuration, and ROS bridge.
 - `tools/diagnostics/`: SSH capture, recording analysis, and offline replay using the shared EKF math.
 - `tools/dashboard/`: dashboard, laptop calibration, peer relay, flight-controller maintenance, and dashboard tests.
 - `tools/migration/`: firmware bundle, Wi-Fi startup files, and all patches in `patches/`.
+- `recordings/`: [routine logs, relay logs and analysis](recordings/README.md). Raw captures stay local.
 - `src/launch/`, `src/params/`, and `src/msg/`: ROS configuration and messages.
 - `tests/`: hardware-free tests for the onboard code.
-- Bundled libraries contain third-party code; avoid unrelated edits.
+- Bundled libraries contain third-party code. Avoid unrelated edits.
 
-Read the relevant README and implementation before changing behavior. Documentation
-can lag behind the code; verify the actual launch configuration and data path.
+Read the relevant README and code before changing behavior. The docs can
+fall behind, so check how the nodes start and how data flows between them.
 
 ## Working style
 
@@ -33,7 +34,8 @@ can lag behind the code; verify the actual launch configuration and data path.
   Separate measured observations from hypotheses and software checks from flight results.
 - Update README files only when explicitly requested or necessary to keep user-facing
   setup, usage, or operational instructions accurate.
-- Keep Markdown edits brief: current usage and essential limitations, without experiment history.
+- Keep Markdown brief and use plain language. Cover current usage and
+  essential limits. Leave out experiment history.
 - For experiments, change one relevant variable at a time and reuse existing logs
   and recordings before asking the user to repeat a completed test.
 
